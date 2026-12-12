@@ -1,0 +1,5 @@
+# Keeps Gemini CLI's file tools away from secrets files.
+# This does not stop shell commands such as `cat .env`: see HARNESS.md for the user-level policy that does.
+.env
+.env.*
+secrets/
