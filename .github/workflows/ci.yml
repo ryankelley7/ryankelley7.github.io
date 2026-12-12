@@ -37,6 +37,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      id-token: write # lets the review step fetch the GitHub OIDC token it exchanges for a short-lived Anthropic token
     env:
       PR: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -99,7 +100,11 @@ jobs:
         if: fromJSON(steps.ctx.outputs.rounds) < 3
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Workload identity federation: these are identifiers, not credentials. No API key is stored.
+          anthropic_federation_rule_id: fdrl_01NbufTp543bRrD5i7Nk7Nxf
+          anthropic_organization_id: 09041e63-b31a-4b83-9da3-d47068e2450c
+          anthropic_service_account_id: svac_01WGwSUPmATByZ6FyZuqek9q
+          anthropic_workspace_id: wrkspc_014BoiUEdmrMtmmiBUyo7sxM
           github_token: ${{ github.token }}
           prompt: |
             You are the automated reviewer for pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
