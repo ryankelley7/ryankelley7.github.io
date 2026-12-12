@@ -62,11 +62,11 @@ Then tell the agent "Follow KICKOFF.md". Kickoff ends with the GitHub settings c
 
 ## The PR review
 
-- Reviewer: `anthropics/claude-code-action@v1` on Claude Sonnet 5.5, 30 turns at most, using the `ANTHROPIC_API_KEY` repo secret. Comments appear as `github-actions[bot]`.
+- Reviewer: `anthropics/claude-code-action@v1` on Claude Sonnet 5.5, 30 turns at most. In this repo it authenticates with workload identity federation: the job exchanges its GitHub OIDC token for a short-lived Anthropic token, so no API key is stored. The template default is the `ANTHROPIC_API_KEY` repo secret. Comments appear as `github-actions[bot]`.
 - Cost: no published figure. My estimate from token prices is $0.30 to $1.50 per review. Set a monthly spend limit in the Claude Console on the workspace that holds this key.
 - Round cap: after each review the workflow posts a marker comment holding the round number and commit. At three markers it skips the reviewer and posts one "stop and rethink" comment. Rounds two and three get only the diff since the last reviewed commit, plus the list of earlier findings; "do not repeat" is a prompt instruction, so it is approximate.
 - If the review step fails (for example it runs out of turns), the `review` check goes red and no round is counted. Re-run the job.
-- Prompt injection: the reviewer reads whatever the PR contains, and text there can try to steer it. It can only read files, run `git diff`, `git log` and `git show`, and post comments; the API key is scrubbed from the commands it runs; forks and drafts are skipped; REVIEW.md comes from the base branch. What remains: a PR can edit the workflow itself, so read every change under the sensitive paths in REVIEW.md yourself, and treat the review as advice, not as a gate.
+- Prompt injection: the reviewer reads whatever the PR contains, and text there can try to steer it. It can only read files, run `git diff`, `git log` and `git show`, and post comments; credentials are scrubbed from the commands it runs; forks and drafts are skipped; REVIEW.md comes from the base branch. What remains: a PR can edit the workflow itself, so read every change under the sensitive paths in REVIEW.md yourself, and treat the review as advice, not as a gate.
 
 ## Before the first push of any repo
 

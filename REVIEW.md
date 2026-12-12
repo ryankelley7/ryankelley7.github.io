@@ -29,6 +29,7 @@ A reviewer lists every changed file under these paths in the summary. I read tho
 - `scripts/verify`
 - `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `REVIEW.md` (agent and reviewer instructions)
 - `.claude/`, `.codex/`, `.geminiignore`, `.gitignore`, `env.example` (secrets handling and tool permissions)
-- Authentication and authorization code: _path, filled in at kickoff_
-- Deploy configuration: _path, filled in at kickoff_
-- Data migrations: _path, filled in at kickoff_
+- Authentication and authorization code: none. This is a static site with no accounts.
+- Deploy configuration: `astro.config.mjs` (site URL and base path), `public/CNAME` if a custom domain is added, and the Pages deploy workflow under `.github/workflows/`
+- Data migrations: none. There is no database.
+- `public/resume.pdf` and any other published file with personal details

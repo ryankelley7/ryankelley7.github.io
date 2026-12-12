@@ -1,23 +1,120 @@
-# Spec: _feature name_
+# Spec: milestone one, personal site and project hub
 
 ## Goal
 
-_One or two sentences: what changes for the user, and why now._
+Ryan Kelley gets a live personal website at `https://ryankelley7.github.io/` that is the front door to everything he builds. It is a personal site first and a resume for recruiters second: a visitor (friend, collaborator or recruiter) should leave curious about Ryan and interested in working with him. Adding a project later means adding one file, not changing code.
 
 ## Requirements
 
-- _Observable behaviour, one per line, each one testable._
+### Page structure
+
+- The site is one page at `/` with these parts in order: intro, Projects (`#projects`), About (`#about`), Contact (`#contact`).
+- A sticky header shows "Ryan Kelley" (links to the top) and links to Projects, About, Contact and Resume. The Resume link downloads the PDF.
+- The intro's `h1` is: "I build backend systems for work and small tools for my own life."
+- The Projects section is a paired layout with two labelled lists, "For myself" and "At work". They sit side by side at viewport widths of 48rem and up, and stack below that, "For myself" first.
+- "For myself" lists every project from the content collection, newest start date first, with ties ordered by title.
+- "At work" is one sentence and a resume link, with no list of achievements: "Backend engineer at Walmart Global Tech, on the marketplace pricing anomaly detection team."
+- The About section is two short paragraphs, work then life. Draft copy, for Ryan to edit: "I'm a backend engineer living in Greenpoint, Brooklyn. I studied computer science at Georgetown and have worked at Walmart Global Tech since 2021." and "Away from work I play golf and tennis, and I cook." It has no photo and no empty photo slot.
+- The Contact section links to email (`mailto:ryan.ace.kelley@gmail.com`), GitHub (`https://github.com/ryankelley7`) and LinkedIn (`https://linkedin.com/in/ryankelley7`), each with a minimalist inline SVG icon and an accessible name, plus the resume download.
+- An unknown URL shows a 404 page in the same style with a link home.
+- All site copy other than project entries (headline, the "At work" sentence, About text, empty-list text), plus contact links and site metadata, lives in one data file, not inside components. Project copy lives in the project files.
+
+### Projects content model
+
+- Each project is one markdown file in `src/content/projects/`, validated by a schema in the Astro content config. Adding a file adds the project to the page with no code change.
+- Fields: `title`, `pitch` (one line), `builtBecause` (one line), `status` (`planned`, `in-progress`, `live` or `retired`), `links.site` (optional URL), `links.repo` (optional URL), `tech` (list), `started` (year and month), `image` (optional, with required `alt` when present).
+- A project row shows title, pitch, the built-because line, status, start year and tech.
+- A row links to `links.site` if present, otherwise `links.repo`. With neither, the row is plain text.
+- Milestone one ships exactly one entry, `nyc-golf.md`:
+  - title: NYC Public Golf
+  - pitch: "The top 50 public golf courses within two hours of Greenpoint, and which ones I've played."
+  - builtBecause: "I want to play every public golf course near me in New York, and this is the best way I've found to keep track."
+  - status: `in-progress`; no links; tech: HTML, CSS, JavaScript; started: 2026-10
+
+### Design
+
+- Minimalist and calm: generous whitespace, a narrow readable column, a neutral palette, strong typography, almost no decoration. Manual check: Ryan reviews the look in light and dark mode before merging.
+- Dark mode follows the system setting through CSS only. There is no toggle.
+- One accent colour, a deep green, is used only for links, focus rings and the status marker. Everything else is neutral.
+- Headline and project titles use one self-hosted open-licence serif (Newsreader or Source Serif 4), as a Latin-subset variable `woff2` of at most 50 KB. Body text uses the system sans-serif stack. Status, dates and tech use the system monospace stack.
+- Colours are defined once as tokens for both themes.
+- The writing is plain and first person. Manual check: Ryan reads the copy before merging.
+
+### Interactions
+
+- A project row that has a link shows its destination host and an arrow on hover and on keyboard focus.
+- The header marks the current section and sets `aria-current` on that link. The current section is the last one whose heading has scrolled past the bottom edge of the header; at the bottom of the page it is Contact; above Projects, no link is marked.
+- Clicking a header link scrolls smoothly, and the section heading lands fully visible below the sticky header.
+- With `prefers-reduced-motion: reduce`, scrolling is instant and no transitions run.
+- The page is fully usable with JavaScript disabled; only the current-section marker is lost. Shipped JavaScript is at most 2 KB.
+
+### Accessibility
+
+- Every interactive element is reachable by keyboard in a sensible order and has a visible focus state.
+- The page has a skip link, landmarks and a correct heading order.
+- Colours meet WCAG AA contrast in both light and dark themes: 4.5:1 for all text, including accent-coloured links, and 3:1 for focus rings and the status marker against their background. A test computes this from the colour tokens.
+- The layout has no horizontal scroll at 320 px wide.
+
+### SEO
+
+- The page has a title, meta description, canonical URL, Open Graph tags and Twitter card tags.
+- A static 1200×630 social preview image shows the name and headline in the site's typography.
+- The build emits a sitemap, and `robots.txt` points to it.
+- The favicon is the site's own SVG, not a framework default.
+
+### Resume
+
+- `public/resume.pdf` is a copy of the resume PDF Ryan provides from his own machine, downloaded as `Ryan_Kelley_Resume.pdf`. If the build session does not know where the file is, it asks him.
+- Before committing it, confirm it contains no phone number or street address. It was checked on 2026-12-12 and had neither.
+- The PR description names `public/resume.pdf` as a sensitive path.
+
+### Budgets and checks
+
+- Lighthouse on mobile for the built home page, taking the median of three runs: performance at least 95; accessibility, best practices and SEO 100.
+- The home page transfers at most 100 KB over the network (compressed size, as Lighthouse reports it), not counting the resume.
+- The page makes no third-party requests: no analytics, trackers, external fonts or scripts.
+- `scripts/verify` builds the site and enforces these budgets along with tests, typecheck and lint, so local runs and CI apply the same checks.
+
+### Deploy
+
+- A separate workflow builds the site and deploys it to GitHub Pages on every push to main. Ryan approved automatic deploys on merge on 2026-12-12.
+- Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request.
+- Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
 
 ## Edge cases
 
-- _An input, state or failure that needs a decided behaviour, and the decision._
+- A project with no links: plain-text row, no arrow, not focusable.
+- A project with only a repo link: the row links to the repo.
+- A missing field, an unknown status, a malformed URL or an image without `alt`: the build fails and names the file and field.
+- Zero projects: "For myself" shows one line, "Nothing here yet.", not an empty list.
+- A long title or pitch wraps inside the column.
+- Loading `/#about` directly: the section heading is visible below the header, not hidden under it.
+- JavaScript disabled: navigation, anchors and downloads all work.
+- `public/resume.pdf` missing: a test fails.
+- The system theme changes while the page is open: the page follows without a reload.
 
 ## Out of scope
 
-- _Something a reasonable person might expect that this change does not do._
+- Placeholder projects. nyc-golf is the only entry.
+- Improving or deploying nyc-golf. That happens in its own repo; its link here is added later by editing `nyc-golf.md`.
+- Reusing code from the old `Personal-Website` repo. This is a fresh start.
+- Anything taken from ummerr.com (layout, copy, tone, "living spec" framing, commit-count cards, project graph) or from Notion (logo, icons, illustrations, assets). The direction is inspired by Notion's feel only.
+- A theme toggle, contact form, analytics, comments or a CMS.
+- A work-history section. Detail stays in the resume PDF.
+
+Backlog, each with the trigger that brings it in:
+
+- `/projects` index page: more than six projects. Home then shows a featured few.
+- Project detail pages: the first project that needs a write-up. The markdown body becomes the page.
+- Writing section at `/writing`: Ryan's first drafted post.
+- Photo in the About section: when Ryan sends one.
+- Custom domain: when Ryan buys one.
+- Resume as a web page: when keeping the PDF current gets annoying.
+- Search: more than about twenty projects and posts combined.
 
 ## Definition of done
 
 - [ ] Every requirement has a test or a stated manual check.
-- [ ] `./scripts/verify` passes and its output is shown.
+- [ ] `./scripts/verify` passes, including the Lighthouse and size budgets, and its output is shown.
 - [ ] The diff has been reviewed against this spec in a fresh context.
+- [ ] After merge, checked by Ryan: Pages is enabled, the site is live at `https://ryankelley7.github.io/` and the resume downloads from it.

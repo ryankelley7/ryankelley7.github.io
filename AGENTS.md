@@ -4,18 +4,18 @@ Instructions for any coding agent working in this repository. This file is the s
 
 ## Project facts
 
-Filled in at kickoff (see KICKOFF.md). Until then, treat each value as unknown and ask me.
-
-- Stack: _not chosen yet_
-- Install: `_command_`
-- Run one test: `_command_`
-- Typecheck: `_command_`
-- Lint: `_command_`
+- Stack: Astro 7 with static output, TypeScript 6, Node 26 (pinned in `.nvmrc`), npm. Tests use Vitest. The target host is GitHub Pages at `https://ryankelley7.github.io/`.
+- Install: `npm ci`
+- Run one test: `npx vitest run tests/index.test.ts`
+- Typecheck: `npm run typecheck`
+- Lint: `npm run lint`
 - Verify (all of the above): `./scripts/verify`
 
 ## Known gotchas
 
-_None yet. Add one line per surprise that an agent could not discover by reading the code._
+- Astro 7 needs Node 22.23 or newer and this repo pins 26. If `node -v` shows something older, run `nvm use` before any npm command.
+- Keep TypeScript on 6.x. `@astrojs/check` and `typescript-eslint` do not accept TypeScript 7 yet.
+- Tests go in `tests/`. Any `.ts` file under `src/pages/` becomes a route.
 
 ## How work gets specified
 
