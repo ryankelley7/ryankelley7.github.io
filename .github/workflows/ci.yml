@@ -16,7 +16,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      # --- Stack setup: filled in at kickoff (KICKOFF.md step 5). Install the toolchain and dependencies here. ---
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
       - run: ./scripts/verify
 
   # AI review of pull requests. Runs only after verify passes; skips drafts and forks.

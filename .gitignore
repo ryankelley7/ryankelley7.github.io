@@ -20,3 +20,11 @@ Thumbs.db
 *~
 
 # Stack-specific entries are added below at kickoff
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Astro build output and generated types
+dist/
+.astro/

@@ -1,6 +1,18 @@
-# _Project name_
+# ryankelley7.github.io
 
-_One line: what this is and who it is for._
+Ryan Kelley's personal website and project hub: the front door to everything he builds, for friends, collaborators and recruiters.
+
+Built with Astro for GitHub Pages at https://ryankelley7.github.io/. The site is not live until milestone one (SPEC.md) ships.
+
+## Develop
+
+Needs Node 26 (`nvm use` reads `.nvmrc`).
+
+```sh
+npm ci          # install
+npm run dev     # local server with live reload
+npm run build   # static site in dist/
+```
 
 ## Verify
 
