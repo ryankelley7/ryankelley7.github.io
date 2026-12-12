@@ -95,6 +95,19 @@ jobs:
           fi
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "**AI review stopped.** This PR has had three review rounds, so no more automated findings will be raised here. Stop patching findings one at a time: rethink the approach, or split the PR and open a fresh one. <!-- ai-review cap -->"
 
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB makes the reviewer run its commands in a sandbox, which needs
+      # bubblewrap and socat. The action installs them itself only when allowed_non_write_users is set,
+      # so without this step every git command the reviewer runs fails and nothing gets reviewed.
+      - name: Install the reviewer's sandbox dependencies
+        if: fromJSON(steps.ctx.outputs.rounds) < 3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+          # Ubuntu 24.04 and later restrict unprivileged user namespaces through AppArmor.
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       - name: Review
         id: review
         if: fromJSON(steps.ctx.outputs.rounds) < 3
