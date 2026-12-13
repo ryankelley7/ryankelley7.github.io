@@ -1,0 +1,37 @@
+---
+// Marks the header link of the section being read. This is the only JavaScript the site ships,
+// and the page works without it.
+---
+
+<script>
+  const header = document.querySelector<HTMLElement>('[data-header]');
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-section-link]')];
+  const headings = links.map((link) =>
+    document.querySelector<HTMLElement>(`#${link.dataset.sectionLink} h2`),
+  );
+
+  function update() {
+    if (!header) return;
+    // A heading counts once its top edge has reached the header's bottom edge. Anchors land a
+    // heading exactly there, so one pixel of slack covers fractional scroll positions.
+    const line = header.getBoundingClientRect().bottom + 1;
+    let current = -1;
+    headings.forEach((heading, index) => {
+      if (heading && heading.getBoundingClientRect().top <= line) current = index;
+    });
+    // The last section is too short for its heading to reach the header, so at the bottom of
+    // the page it is the current one.
+    const page = document.documentElement;
+    if (window.scrollY > 0 && window.innerHeight + window.scrollY >= page.scrollHeight - 1) {
+      current = links.length - 1;
+    }
+    links.forEach((link, index) => {
+      if (index === current) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+  }
+
+  addEventListener('scroll', update, { passive: true });
+  addEventListener('resize', update);
+  update();
+</script>

@@ -1,0 +1,61 @@
+---
+import Header from '../components/Header.astro';
+import { site } from '../data/site';
+import { tokensCss } from '../styles/tokens';
+import '../styles/global.css';
+
+interface Props {
+  /** Page title. Defaults to the site title. */
+  title?: string;
+  /** True on the home page, where header links scroll within the page. */
+  home?: boolean;
+  /** False keeps the page out of search results and drops its canonical URL. */
+  indexable?: boolean;
+}
+
+const { title = site.title, home = false, indexable = true } = Astro.props;
+const canonical = new URL(Astro.url.pathname, site.url).href;
+const socialImage = new URL(site.socialImage.path, site.url).href;
+---
+
+<!doctype html>
+<html lang={site.language}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={site.description} />
+    {indexable ? <link rel="canonical" href={canonical} /> : <meta name="robots" content="noindex" />}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="/fonts/newsreader-latin-wght-400-700.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <style is:inline set:html={tokensCss()} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={site.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={site.description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={socialImage} />
+    <meta property="og:image:width" content={String(site.socialImage.width)} />
+    <meta property="og:image:height" content={String(site.socialImage.height)} />
+    <meta property="og:image:alt" content={site.socialImage.alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={site.description} />
+    <meta name="twitter:image" content={socialImage} />
+    <meta name="twitter:image:alt" content={site.socialImage.alt} />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{site.skipLink}</a>
+    <Header home={home} />
+    <main id="main" tabindex="-1">
+      <slot />
+    </main>
+  </body>
+</html>

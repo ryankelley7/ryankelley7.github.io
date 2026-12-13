@@ -1,0 +1,16 @@
+---
+import { site } from '../data/site';
+import Layout from '../layouts/Layout.astro';
+
+const copy = site.notFound;
+---
+
+<Layout title={`${copy.title} | ${site.name}`} indexable={false}>
+  <div class="column">
+    <section class="intro">
+      <h1>{copy.heading}</h1>
+      <p>{copy.body}</p>
+      <p><a href="/">{copy.homeLink}</a></p>
+    </section>
+  </div>
+</Layout>

@@ -1,0 +1,356 @@
+/* Colours come only from the tokens in tokens.ts (--bg, --text, --muted, --rule, --accent).
+   The accent is for links, focus rings and the status marker; everything else is neutral. */
+
+@font-face {
+  font-family: 'Newsreader';
+  src: url('/fonts/newsreader-latin-wght-400-700.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-serif: 'Newsreader', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  /* The sticky header's exact height. Anchors land just below it. */
+  --header-h: 4.75rem;
+  --gutter: clamp(1.25rem, 5vw, 2.5rem);
+}
+
+@media (min-width: 30rem) {
+  :root {
+    --header-h: 3.5rem;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: var(--header-h);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+main:focus {
+  outline: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.column {
+  width: 100%;
+  max-width: 52rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+/* Skip link: off screen until it takes keyboard focus. */
+
+.skip-link {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 20;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  transform: translateY(-300%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+/* Header */
+
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: var(--header-h);
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+
+.site-nav {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+}
+
+.site-nav a {
+  display: inline-block;
+  padding-block: 0.25rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.site-nav a:hover,
+.site-nav a[aria-current] {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.site-nav .site-name {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* The narrow gap leaves room for wider system fonts at 320 px. */
+.site-links {
+  display: flex;
+  gap: clamp(0.75rem, 4vw, 1.25rem);
+}
+
+@media (min-width: 30rem) {
+  .site-nav {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .site-nav a {
+    font-size: 0.9375rem;
+  }
+
+  .site-links {
+    gap: 1.5rem;
+  }
+}
+
+/* Sections */
+
+main {
+  padding-bottom: 7rem;
+}
+
+.intro {
+  padding-block: clamp(3.5rem, 12vw, 7.5rem) clamp(1.5rem, 6vw, 3.5rem);
+}
+
+h1 {
+  max-width: 17em;
+  font-family: var(--font-serif);
+  font-size: clamp(2.125rem, 1.4rem + 3.6vw, 3.5rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.intro p {
+  margin-top: 1.25rem;
+}
+
+section[id] {
+  margin-top: 2.5rem;
+}
+
+/* The padding keeps the heading text clear of the header when an anchor lands the heading's
+   top edge on the header's bottom edge. */
+h2 {
+  padding-block: 1.5rem 1.25rem;
+  font-size: 1.1875rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+h3 {
+  margin-bottom: 1rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.prose {
+  max-width: 36rem;
+}
+
+.prose p + p,
+.pair-side p + p {
+  margin-top: 0.875rem;
+}
+
+/* Projects: two labelled lists, stacked on narrow screens and side by side from 48rem. */
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2.75rem;
+}
+
+@media (min-width: 48rem) {
+  .pair {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 4rem;
+  }
+}
+
+.project {
+  position: relative;
+}
+
+.project + .project {
+  margin-top: 2.25rem;
+}
+
+.project-title {
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.project-title a {
+  text-decoration: none;
+}
+
+.project-title a:hover {
+  text-decoration: underline;
+}
+
+/* The title link covers the whole row, so the row is one target. */
+.project-title a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.project-pitch {
+  margin-top: 0.375rem;
+}
+
+.project-because {
+  margin-top: 0.25rem;
+  color: var(--muted);
+}
+
+.project-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1.25rem;
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+.project-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.status-marker {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.5rem;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+}
+
+/* Filled while a project is active, hollow before it starts and after it is retired. */
+.project[data-status='in-progress'] .status-marker,
+.project[data-status='live'] .status-marker {
+  background: var(--accent);
+}
+
+/* Destination host and arrow: shown on hover and on keyboard focus. */
+.project-destination {
+  color: var(--text);
+  opacity: 0;
+}
+
+.project:hover .project-destination,
+.project:focus-within .project-destination {
+  opacity: 1;
+}
+
+/* Contact */
+
+.contact-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+}
+
+.icon-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0.25rem;
+}
+
+.icon {
+  flex: none;
+}
+
+/* Motion: only when the visitor has not asked for less of it. */
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  .project-destination {
+    transition: opacity 0.15s ease-out;
+  }
+}

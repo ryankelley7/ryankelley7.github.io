@@ -13,9 +13,12 @@
     "astro": "astro",
     "test": "vitest run",
     "typecheck": "astro check",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "budgets": "astro build && node scripts/budgets.ts",
+    "social-preview": "node scripts/social-preview.ts"
   },
   "dependencies": {
+    "@astrojs/sitemap": "^3.7.8",
     "astro": "^7.5.1"
   },
   "devDependencies": {
@@ -24,6 +27,8 @@
     "eslint": "^10.17.0",
     "eslint-plugin-astro": "^3.2.3",
     "globals": "^17.15.0",
+    "lighthouse": "^13.8.0",
+    "puppeteer-core": "^26.1.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"

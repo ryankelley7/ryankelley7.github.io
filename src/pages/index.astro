@@ -1,13 +1,71 @@
 ---
+import { getCollection } from 'astro:content';
+import Icon from '../components/Icon.astro';
+import ProjectRow from '../components/ProjectRow.astro';
+import ResumeLink from '../components/ResumeLink.astro';
+import SectionMarker from '../components/SectionMarker.astro';
+import { site } from '../data/site';
+import Layout from '../layouts/Layout.astro';
+import { sortProjects } from '../lib/projects';
+
+const projects = sortProjects(await getCollection('projects'));
+const { projects: projectsCopy, about, contact } = site;
 ---
 
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
-    <title>Ryan Kelley</title>
-  </head>
-  <body>
-    <h1>Hello, world</h1>
-  </body>
-</html>
+<Layout home>
+  <div class="column">
+    <section class="intro">
+      <h1>{site.headline}</h1>
+    </section>
+
+    <section id={projectsCopy.id} aria-labelledby="projects-heading">
+      <h2 id="projects-heading">{projectsCopy.heading}</h2>
+      <div class="pair">
+        <div class="pair-main">
+          <h3>{projectsCopy.forMyself.heading}</h3>
+          {
+            projects.length > 0 ? (
+              <ul class="project-list" role="list">
+                {projects.map((project) => (
+                  <ProjectRow project={project} />
+                ))}
+              </ul>
+            ) : (
+              <p class="empty">{projectsCopy.forMyself.empty}</p>
+            )
+          }
+        </div>
+        <div class="pair-side">
+          <h3>{projectsCopy.atWork.heading}</h3>
+          <p>{projectsCopy.atWork.sentence}</p>
+          <p><ResumeLink /></p>
+        </div>
+      </div>
+    </section>
+
+    <section id={about.id} aria-labelledby="about-heading">
+      <h2 id="about-heading">{about.heading}</h2>
+      <div class="prose">
+        {about.paragraphs.map((paragraph) => <p>{paragraph}</p>)}
+      </div>
+    </section>
+
+    <section id={contact.id} aria-labelledby="contact-heading">
+      <h2 id="contact-heading">{contact.heading}</h2>
+      <ul class="contact-list" role="list">
+        {
+          contact.links.map((link) => (
+            <li>
+              <a class="icon-link" href={link.href}>
+                <Icon name={link.icon} />
+                {link.label}
+              </a>
+            </li>
+          ))
+        }
+        <li><ResumeLink /></li>
+      </ul>
+    </section>
+  </div>
+  <SectionMarker />
+</Layout>
