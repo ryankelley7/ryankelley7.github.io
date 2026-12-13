@@ -1,0 +1,49 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import { site } from '../data/site';
+import { projectDestination, startYear } from '../lib/projects';
+
+interface Props {
+  project: CollectionEntry<'projects'>;
+}
+
+const { project } = Astro.props;
+const { title, pitch, builtBecause, status, tech } = project.data;
+const destination = projectDestination(project);
+const labels = site.projects;
+---
+
+<li class="project" data-status={status}>
+  <h4 class="project-title">
+    {destination ? <a href={destination.href}>{title}</a> : title}
+  </h4>
+  <p class="project-pitch">{pitch}</p>
+  <p class="project-because">{builtBecause}</p>
+  <div class="project-foot">
+  <dl class="project-meta">
+    <div>
+      <dt class="visually-hidden">{labels.statusLabel}</dt>
+      <dd class="project-status"><span class="status-marker" aria-hidden="true"></span>{labels.status[status]}</dd>
+    </div>
+    <div>
+      <dt class="visually-hidden">{labels.startedLabel}</dt>
+      <dd>{startYear(project)}</dd>
+    </div>
+    {
+      tech.length > 0 && (
+        <div>
+          <dt class="visually-hidden">{labels.techLabel}</dt>
+          <dd>{tech.join(', ')}</dd>
+        </div>
+      )
+    }
+  </dl>
+  {
+    destination && (
+      <p class="project-destination" aria-hidden="true">
+        {destination.host} {'\u2192'}
+      </p>
+    )
+  }
+  </div>
+</li>

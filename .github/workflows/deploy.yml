@@ -1,0 +1,44 @@
+name: deploy
+# Builds the site and publishes it to GitHub Pages on every push to main.
+# Pages must be enabled once with "GitHub Actions" as its source: Settings, Pages, Source.
+# Do that before the first merge to main, or the first deploy fails and has to be re-run.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+# One deploy at a time. A newer push waits for the running deploy instead of cancelling it.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write # publish the Pages artifact
+      id-token: write # prove to Pages that the artifact came from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

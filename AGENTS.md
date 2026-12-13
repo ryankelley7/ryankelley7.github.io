@@ -9,13 +9,15 @@ Instructions for any coding agent working in this repository. This file is the s
 - Run one test: `npx vitest run tests/index.test.ts`
 - Typecheck: `npm run typecheck`
 - Lint: `npm run lint`
-- Verify (all of the above): `./scripts/verify`
+- Verify (all of the above, then a build and the Lighthouse and size budgets): `./scripts/verify`
 
 ## Known gotchas
 
 - Astro 7 needs Node 22.23 or newer and this repo pins 26. If `node -v` shows something older, run `nvm use` before any npm command.
 - Keep TypeScript on 6.x. `@astrojs/check` and `typescript-eslint` do not accept TypeScript 7 yet.
 - Tests go in `tests/`. Any `.ts` file under `src/pages/` becomes a route.
+- Verify needs Google Chrome installed: the tests and the Lighthouse budgets drive it. Set `CHROME_PATH` if it is not in the usual place.
+- The tests build the site, and copies of it under `.test-builds/`, before they run. Test the built pages, not component internals.
 
 ## How work gets specified
 

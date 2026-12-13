@@ -1,6 +1,7 @@
 #!/bin/sh
 # The single definition of "done" for this repo. Agents, CI and I all run this file.
-# It runs this project's test, typecheck and lint commands.
+# It runs this project's tests, typecheck and lint, then builds the site and enforces the
+# Lighthouse and size budgets from SPEC.md. The tests and the budgets need Google Chrome.
 # Keep `set -eu` so any failing command fails the script.
 set -eu
 cd "$(dirname "$0")/.."
@@ -8,3 +9,4 @@ cd "$(dirname "$0")/.."
 npm test
 npm run typecheck
 npm run lint
+npm run budgets

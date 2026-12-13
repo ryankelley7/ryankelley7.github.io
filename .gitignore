@@ -28,3 +28,6 @@ npm-debug.log*
 # Astro build output and generated types
 dist/
 .astro/
+
+# Throwaway site copies the tests build
+.test-builds/

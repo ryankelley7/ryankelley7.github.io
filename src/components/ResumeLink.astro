@@ -1,0 +1,8 @@
+---
+import { site } from '../data/site';
+import Icon from './Icon.astro';
+---
+
+<a class="icon-link" href={site.resume.path} download={site.resume.downloadAs}>
+  <Icon name="download" />{site.resume.linkLabel}
+</a>

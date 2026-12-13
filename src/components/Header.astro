@@ -1,0 +1,32 @@
+---
+import { site } from '../data/site';
+
+interface Props {
+  /** On the home page the links are in-page anchors; elsewhere they lead back to it. */
+  home: boolean;
+}
+
+const { home } = Astro.props;
+const prefix = home ? '' : '/';
+const sections = [site.projects, site.about, site.contact];
+---
+
+<header class="site-header" data-header>
+  <nav class="site-nav column" aria-label={site.navLabel}>
+    <a class="site-name" href={home ? '#top' : '/'}>{site.name}</a>
+    <ul class="site-links">
+      {
+        sections.map((section) => (
+          <li>
+            <a href={`${prefix}#${section.id}`} data-section-link={home ? section.id : undefined}>
+              {section.heading}
+            </a>
+          </li>
+        ))
+      }
+      <li>
+        <a href={site.resume.path} download={site.resume.downloadAs}>{site.resume.navLabel}</a>
+      </li>
+    </ul>
+  </nav>
+</header>
