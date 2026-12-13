@@ -2,6 +2,7 @@
 // (median of three runs), the home page's transfer size, and no third-party requests.
 // `npm run budgets` builds the site first.
 import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import lighthouse from 'lighthouse';
 import { launchChrome } from './lib/browser.ts';
 import { serveStatic } from './lib/static-server.ts';
@@ -13,15 +14,15 @@ const MAXIMUM_TRANSFER_BYTES = 100_000;
 type Category = keyof typeof MINIMUM_SCORES;
 const categories = Object.keys(MINIMUM_SCORES) as Category[];
 
-const dist = new URL('../dist/', import.meta.url);
-if (!existsSync(new URL('index.html', dist))) {
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+if (!existsSync(`${dist}index.html`)) {
   console.error('dist/index.html is missing. Run `npm run build` first, or use `npm run budgets`.');
   process.exit(1);
 }
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
-const server = await serveStatic(dist.pathname);
+const server = await serveStatic(dist);
 const browser = await launchChrome();
 const scores: Record<Category, number[]> = { performance: [], accessibility: [], 'best-practices': [], seo: [] };
 const transfers: number[] = [];

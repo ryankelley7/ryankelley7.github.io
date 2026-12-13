@@ -5,6 +5,7 @@ import type { Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 import { site } from '../src/data/site.ts';
 import { tokens } from '../src/styles/tokens.ts';
+import { fingerprint, readStamp, socialPreviewHtml } from '../scripts/lib/social-preview.ts';
 import { attributes, openSite, texts, type Site } from './helpers/browser.ts';
 import { root } from './helpers/build.ts';
 
@@ -165,9 +166,21 @@ describe('SEO', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
   });
 
+  test('the social preview image was drawn from the current name, headline, font and colours', async () => {
+    // The image is a committed file. It carries a fingerprint of the page it was drawn from;
+    // if this fails, run `npm run social-preview` and commit the new image.
+    const html = await socialPreviewHtml();
+    expect(html).toContain(`>${site.name}<`);
+    expect(html).toContain(`>${site.headline}<`);
+    expect(html).toContain('font-family: Newsreader');
+    const png = await readFile(join(dist, 'social-preview.png'));
+    expect(readStamp(png)).toBe(fingerprint(html));
+  });
+
   test('the build emits a sitemap that lists the home page, and robots.txt points to it', async () => {
     const robots = await readFile(join(dist, 'robots.txt'), 'utf8');
     expect(robots).toMatch(/^Sitemap: https:\/\/ryankelley7\.github\.io\/sitemap-index\.xml$/m);
+    expect(robots).not.toMatch(/^Disallow: \S/m);
     const index = await readFile(join(dist, 'sitemap-index.xml'), 'utf8');
     expect(index).toContain('<loc>https://ryankelley7.github.io/sitemap-0.xml</loc>');
     const sitemap = await readFile(join(dist, 'sitemap-0.xml'), 'utf8');
@@ -178,9 +191,12 @@ describe('SEO', () => {
     expect(await attributes(page, 'link[rel="icon"]', 'href')).toEqual(['/favicon.svg']);
     const favicon = await readFile(join(dist, 'favicon.svg'), 'utf8');
     expect(favicon).toMatch(/^<svg /);
-    // Drawn in the site's accent green, with the first letter of the name.
-    expect(favicon).toContain(tokens.light.accent);
     expect(favicon).toContain('>R</text>');
+    // Neutral token colours only: the accent is kept for links, focus rings and the status marker.
+    const colours = favicon.match(/#[0-9a-f]{3,8}\b/gi) ?? [];
+    expect(new Set(colours)).toEqual(new Set([tokens.light.text, tokens.light.bg, tokens.dark.text, tokens.dark.bg]));
+    const served = await fetch(server.url + '/favicon.svg');
+    expect(served.headers.get('content-type')).toBe('image/svg+xml');
   });
 });
 
@@ -201,6 +217,31 @@ describe('design rules that can be checked by machine', () => {
     expect(fonts).toHaveLength(1);
     expect(fonts[0]).toMatch(/\.woff2$/);
     expect((await stat(fonts[0])).size).toBeLessThanOrEqual(50_000);
+  });
+
+  test('the font is variable and holds only the Latin subset', async () => {
+    const result = await page.evaluate(() => {
+      const canvas = document.createElement('canvas').getContext('2d')!;
+      const width = (font: string, text: string) => {
+        canvas.font = font;
+        return canvas.measureText(text).width;
+      };
+      const sample = 'I build backend systems';
+      return {
+        // A variable font gets wider with each weight. A static one would give one or two widths.
+        weights: [400, 500, 600, 700].map((weight) => width(`${weight} 64px Newsreader`, sample)),
+        // A glyph the font holds measures differently from the fallback; a missing one measures the same.
+        latin: width('64px Newsreader, monospace', 'é') !== width('64px monospace', 'é'),
+        cyrillic: width('64px Newsreader, monospace', 'Ж') === width('64px monospace', 'Ж'),
+        greek: width('64px Newsreader, monospace', 'λ') === width('64px monospace', 'λ'),
+        vietnamese: width('64px Newsreader, monospace', 'ở') === width('64px monospace', 'ở'),
+      };
+    });
+    const { weights } = result;
+    expect(weights[0]).toBeLessThan(weights[1]);
+    expect(weights[1]).toBeLessThan(weights[2]);
+    expect(weights[2]).toBeLessThan(weights[3]);
+    expect(result).toMatchObject({ latin: true, cyrillic: true, greek: true, vietnamese: true });
   });
 
   test('the stylesheet takes every colour from the tokens', async () => {

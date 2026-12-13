@@ -34,7 +34,7 @@ The tests and the budgets drive the Google Chrome installed on your machine. If 
 
 ## Deploy
 
-Every push to main runs `.github/workflows/deploy.yml`, which builds the site and publishes it to GitHub Pages. Pages has to be enabled once, with "GitHub Actions" as the source: repository Settings, then Pages, then Source.
+Every push to main runs `.github/workflows/deploy.yml`, which builds the site and publishes it to GitHub Pages. Pages has to be enabled once, with "GitHub Actions" as the source: repository Settings, then Pages, then Source. Do it before the first merge to main; otherwise the first deploy fails and has to be re-run from the Actions tab.
 
 ## Font
 

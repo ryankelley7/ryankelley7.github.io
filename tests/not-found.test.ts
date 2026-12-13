@@ -1,4 +1,6 @@
 // An unknown URL gets the 404 page, in the same style, with a link home.
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Page } from 'puppeteer-core';
 import { afterAll, beforeAll, expect, inject, test } from 'vitest';
 import { attributes, openSite, texts, type Site } from './helpers/browser.ts';
@@ -45,5 +47,7 @@ test('it uses the same styles as the home page, even from a nested URL', async (
 
 test('it is kept out of search results and the sitemap', async () => {
   expect(await attributes(page, 'meta[name="robots"]', 'content')).toEqual(['noindex']);
-  expect(await page.$$eval('link[rel="canonical"]', (links) => links.length)).toBe(0);
+  expect(await page.$$eval('link[rel="canonical"], meta[property="og:url"]', (tags) => tags.length)).toBe(0);
+  const sitemap = await readFile(join(inject('site').dist, 'sitemap-0.xml'), 'utf8');
+  expect(sitemap).not.toContain('404');
 });

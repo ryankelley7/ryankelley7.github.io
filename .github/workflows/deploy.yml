@@ -1,6 +1,7 @@
 name: deploy
 # Builds the site and publishes it to GitHub Pages on every push to main.
 # Pages must be enabled once with "GitHub Actions" as its source: Settings, Pages, Source.
+# Do that before the first merge to main, or the first deploy fails and has to be re-run.
 on:
   push:
     branches: [main]

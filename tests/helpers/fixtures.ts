@@ -56,6 +56,7 @@ export const fixtures = {
   'malformed-url': { 'broken-entry.md': project({ links: { site: 'not a url' } }) },
   'script-url': { 'broken-entry.md': project({ links: { repo: 'javascript:alert(1)' } }) },
   'image-without-alt': { 'broken-entry.md': project({ image: { src: './picture.png' } }) },
+  'two-line-pitch': { 'broken-entry.md': project({ pitch: 'First line.\nSecond line.' }) },
   'bad-date': { 'broken-entry.md': project({ started: 'October 2026' }) },
 } satisfies Record<string, Record<string, string>>;
 

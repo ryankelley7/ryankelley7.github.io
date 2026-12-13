@@ -158,6 +158,7 @@ describe('a project file that breaks the schema fails the build and names the fi
     ['malformed-url', 'links.site'],
     ['script-url', 'links.repo'],
     ['image-without-alt', 'image.alt'],
+    ['two-line-pitch', 'pitch'],
     ['bad-date', 'started'],
   ] as const)('%s: %s', (name, field) => {
     const build = fixtures[name];

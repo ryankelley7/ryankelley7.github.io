@@ -32,7 +32,13 @@ export type StaticServer = { url: string; close: () => Promise<void> };
 export async function serveStatic(directory: string): Promise<StaticServer> {
   const root = resolve(directory);
   const server = createServer(async (request, response) => {
-    const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+    } catch {
+      response.writeHead(400).end('Bad request');
+      return;
+    }
     let file = normalize(join(root, pathname));
     let status = 200;
     if (file !== root && !file.startsWith(root + sep)) file = join(root, '404.html');
