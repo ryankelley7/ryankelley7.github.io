@@ -234,8 +234,10 @@ describe("record store", () => {
     const store = createRecordStore(() => storage, () => NOW);
     store.load();
     expect(store.saveBlocked).toBe(true);
+    expect(store.hasUnsavedChanges).toBe(false);
     storage.failWrites = false;
     expect(store.togglePlayed("ballyowen")).toBe(true);
+    expect(store.hasUnsavedChanges).toBe(true);
     store.load();
     expect(storage.getItem(RECORD_KEY)).toBe("{broken");
     expect(storage.length).toBe(1);
@@ -262,6 +264,17 @@ describe("record store", () => {
     store.togglePlayed("rock-spring");
     expect(store.saveFailed).toBe(false);
     expect(JSON.parse(storage.getItem(RECORD_KEY) ?? "").courses.ballyowen.played).toBe(true);
+  });
+
+  it("reports changes that could not be saved until a save works", () => {
+    const { storage, store } = setup();
+    expect(store.hasUnsavedChanges).toBe(false);
+    storage.failWrites = true;
+    store.togglePlayed("ballyowen");
+    expect(store.hasUnsavedChanges).toBe(true);
+    storage.failWrites = false;
+    store.togglePlayed("rock-spring");
+    expect(store.hasUnsavedChanges).toBe(false);
   });
 
   it("refuses to unmark a course that has rounds", () => {

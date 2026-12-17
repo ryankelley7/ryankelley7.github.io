@@ -454,7 +454,69 @@ describe("deleting a round", () => {
     del.click();
     expect(all(".rounds li")).toHaveLength(0);
     expect(saved().courses.ballyowen).toEqual({ played: true, rounds: [] });
-    expect((document.activeElement as HTMLElement).dataset.focus).toBe("open:ballyowen");
+  });
+});
+
+describe("keyboard focus when the focused control goes away", () => {
+  const focusKey = () => (document.activeElement as HTMLElement).dataset.focus;
+  const press = (el: HTMLElement) => {
+    el.focus();
+    el.click();
+  };
+
+  it("moves to the next course when a toggled course leaves the list", () => {
+    const { byText, toggleFor } = setup();
+    byText("button.chip", "Still to play").click();
+    press(toggleFor("Ballyowen"));
+    expect(document.activeElement).toBe(toggleFor("Yale Golf Course"));
+  });
+
+  it("moves to the previous course when the last listed course leaves the list", () => {
+    const { byText, toggleFor } = setup({
+      saved: { version: 1, courses: { "bethpage-black": { played: true }, ballyowen: { played: true } } },
+    });
+    byText("button.chip", "Played").click();
+    press(toggleFor("Ballyowen"));
+    expect(focusKey()).toBe("open:bethpage-black");
+  });
+
+  it("moves to the round below when a round is deleted, then to the round form", () => {
+    const { byText, all } = setup({
+      saved: {
+        version: 1,
+        courses: { ballyowen: { played: true, rounds: [round("2026-09-01"), round("2026-10-01"), round("2026-11-01")] } },
+      },
+    });
+    byText("button.name", "Ballyowen").click();
+    const deleteFor = (date: string) =>
+      all(".rounds .del").find((b) => b.getAttribute("aria-label") === `Delete round on ${date}`) as HTMLElement;
+    // Shown newest first: 11-01, 10-01, 09-01. Deleting the middle one lands on the one below it.
+    press(deleteFor("2026-10-01"));
+    expect(document.activeElement).toBe(deleteFor("2026-09-01"));
+    press(deleteFor("2026-09-01"));
+    expect(focusKey()).toBe("form:date");
+  });
+
+  it("moves to the next copy when a backup is deleted, then past the warning", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(`${CORRUPT_PREFIX}2026-11-01T00:00:00.000Z`, "a");
+    storage.setItem(`${CORRUPT_PREFIX}2026-11-02T00:00:00.000Z`, "b");
+    const { all } = setup({ storage });
+    const deleteButtons = () => all(".notice-warning button").filter((b) => b.textContent === "Delete");
+    press(deleteButtons()[0] as HTMLElement);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Download copy from 2026-11-02T00:00:00.000Z");
+    press(deleteButtons()[0] as HTMLElement);
+    expect(focusKey()).toBe("status:all");
+  });
+
+  it("moves to the list when a layout change removes or hides the focused sort control", () => {
+    const { one, byText, setWide } = setup({ wide: true });
+    byText("th button.sort", "Drive").focus();
+    setWide(false);
+    expect(focusKey()).toBe("toggle:bethpage-black");
+    one("#sort").focus();
+    setWide(true);
+    expect(focusKey()).toBe("toggle:bethpage-black");
   });
 });
 
@@ -638,6 +700,30 @@ describe("changes from another tab", () => {
     expect(listed().slice(0, 2)).toEqual(["Bally's Golf Links at Ferry Point", "Harbor Links"]);
     expect(listed()).not.toContain("Hendricks Field");
     expect(select.value).toBe("drive");
+  });
+
+  it("keeps changes this tab could not save when another tab saves", () => {
+    const { storage, toggleFor, one } = setup();
+    storage.failWrites = true;
+    toggleFor("Ballyowen").click();
+    storage.failWrites = false;
+    storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: { "rock-spring": { played: true } } }));
+    window.dispatchEvent(new StorageEvent("storage", { key: RECORD_KEY }));
+    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, played");
+    expect(toggleFor("Rock Spring").getAttribute("aria-label")).toBe("Rock Spring, not played");
+    expect(one(".notice-error").textContent).toContain("They stay on this page until you close it.");
+  });
+
+  it("keeps changes made while saving is blocked when another tab saves", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(RECORD_KEY, "{not json");
+    storage.failWrites = true;
+    const { toggleFor } = setup({ storage });
+    toggleFor("Ballyowen").click();
+    storage.failWrites = false;
+    storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: {} }));
+    window.dispatchEvent(new StorageEvent("storage", { key: RECORD_KEY }));
+    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, played");
   });
 
   it("ignores changes to other pages' keys on the shared origin", () => {

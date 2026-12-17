@@ -73,7 +73,7 @@ input, select {
 .filter-row { display: flex; flex-direction: column; gap: 4px; }
 .label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #787774; min-width: 56px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { border-radius: 999px; padding: 0 14px; }
+.chip { padding: 0 14px; }
 .chip[aria-pressed="true"] { background: #111; color: #fff; border-color: #111; }
 input[type="search"] { width: 100%; max-width: 320px; }
 
@@ -113,7 +113,6 @@ input[type="search"] { width: 100%; max-width: 320px; }
 .card-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .card-title .name { font-size: 16px; }
 .card-title .rank { line-height: 44px; font-size: 14px; }
-.card .town { margin-top: -8px; }
 .card-meta { display: flex; gap: 20px; margin: 6px 0 0; font-size: 14px; }
 .card-meta dt { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #787774; }
 .card-meta dd { margin: 0; font-variant-numeric: tabular-nums; }

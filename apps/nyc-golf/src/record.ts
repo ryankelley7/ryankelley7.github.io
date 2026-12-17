@@ -158,6 +158,8 @@ export interface RecordStore {
   readonly saveBlocked: boolean;
   /** The last save failed, for example because localStorage is unavailable or full. */
   readonly saveFailed: boolean;
+  /** A change made here could not be saved, so the record in memory is its only copy. */
+  readonly hasUnsavedChanges: boolean;
   /** Reads the saved record. Unreadable data is backed up and replaced with an empty record. */
   load(): void;
   entry(id: string): CourseEntry;
@@ -182,15 +184,24 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
   let record = emptyRecord();
   let saveBlocked = false;
   let saveFailed = false;
+  let unsaved = false;
 
-  function save(): void {
-    if (saveBlocked) return;
+  // Writes the record unless saving is blocked, and says whether it was written.
+  function write(): boolean {
+    if (saveBlocked) return false;
     try {
       storage().setItem(RECORD_KEY, JSON.stringify(record));
       saveFailed = false;
+      return true;
     } catch {
       saveFailed = true;
+      return false;
     }
+  }
+
+  // Saves a change made here. A change that cannot be written stays in memory, unsaved.
+  function save(): void {
+    unsaved = !write();
   }
 
   // A copy is never written over an earlier one: on a clash the timestamp moves on a millisecond.
@@ -213,6 +224,7 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
   }
 
   function load(): void {
+    unsaved = false;
     let store: Storage;
     let raw: string | null;
     try {
@@ -239,7 +251,7 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
       saveBlocked = true;
       return;
     }
-    save();
+    write();
   }
 
   function entry(id: string): CourseEntry {
@@ -255,6 +267,9 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     },
     get saveFailed() {
       return saveFailed;
+    },
+    get hasUnsavedChanges() {
+      return unsaved;
     },
     load,
     entry,

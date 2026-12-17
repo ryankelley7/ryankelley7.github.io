@@ -127,15 +127,24 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
   const listEl = part("list");
   const fileInput = part<HTMLInputElement>("import-file");
 
+  // Controls a keyboard user can be on, in page order, each named by a data-focus key.
+  const focusables = () =>
+    [...root.querySelectorAll<HTMLElement>("[data-focus]")].filter((el) => el.closest("[hidden]") === null);
+
   // Re-rendering replaces elements, so focus is carried over by each control's data-focus key.
-  function renderInto(container: HTMLElement, html: string, fallbackFocus: string | null = null): void {
+  // When the focused control is gone or hidden, focus moves to the nearest control that came
+  // after it, or else before it, so keyboard and screen reader users keep their place.
+  function keepingFocus(update: () => void): void {
     const active = root.ownerDocument.activeElement;
-    const focusKey = active instanceof HTMLElement && container.contains(active) ? active.dataset.focus : undefined;
-    container.innerHTML = html;
-    if (focusKey === undefined) return;
-    const find = (key: string) =>
-      [...container.querySelectorAll<HTMLElement>("[data-focus]")].find((el) => el.dataset.focus === key);
-    (find(focusKey) ?? (fallbackFocus === null ? undefined : find(fallbackFocus)))?.focus();
+    const focused = active instanceof HTMLElement && root.contains(active) ? active : null;
+    const key = focused?.dataset.focus;
+    const before = key === undefined ? [] : focusables().map((el) => el.dataset.focus);
+    update();
+    if (!focused || key === undefined || (focused.isConnected && focused.closest("[hidden]") === null)) return;
+    const at = before.indexOf(key);
+    const candidates = [key, ...before.slice(at + 1), ...before.slice(0, at).reverse()];
+    const now = new Map(focusables().map((el) => [el.dataset.focus, el]));
+    candidates.map((candidate) => now.get(candidate)).find((el) => el !== undefined)?.focus();
   }
 
   let lastNotices = "";
@@ -144,26 +153,27 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
     // Unchanged notices are left alone, so screen readers do not announce them again.
     if (html === lastNotices) return;
     lastNotices = html;
-    renderInto(noticesEl, html);
+    noticesEl.innerHTML = html;
   }
 
   function render(resetForm = false): void {
-    renderNotices();
-    statsEl.innerHTML = statsHtml();
-    renderInto(statusEl, statusChipsHtml());
-    renderInto(regionEl, regionChipsHtml());
-    sortBar.hidden = env.wide.matches;
-    sortSelect.value = state.sort;
-    dirButton.innerHTML =
-      state.dir === 1 ? `<span aria-hidden="true">↑</span> Ascending` : `<span aria-hidden="true">↓</span> Descending`;
-    const list = listCourses(COURSES, store.record, state);
-    const count = `${list.length} of ${COURSES.length} courses`;
-    if (countEl.textContent !== count) countEl.textContent = count;
-    // Typing in the round form survives a re-render, unless a round was just logged.
-    const kept = resetForm ? null : readOpenForm();
-    const form = kept && kept.id === state.open ? kept.values : defaultForm();
-    const html = env.wide.matches ? tableHtml(list, form) : cardsHtml(list, form);
-    renderInto(listEl, html, state.open === null ? null : `open:${state.open}`);
+    keepingFocus(() => {
+      renderNotices();
+      statsEl.innerHTML = statsHtml();
+      statusEl.innerHTML = statusChipsHtml();
+      regionEl.innerHTML = regionChipsHtml();
+      sortBar.hidden = env.wide.matches;
+      sortSelect.value = state.sort;
+      dirButton.innerHTML =
+        state.dir === 1 ? `<span aria-hidden="true">↑</span> Ascending` : `<span aria-hidden="true">↓</span> Descending`;
+      const list = listCourses(COURSES, store.record, state);
+      const count = `${list.length} of ${COURSES.length} courses`;
+      if (countEl.textContent !== count) countEl.textContent = count;
+      // Typing in the round form survives a re-render, unless a round was just logged.
+      const kept = resetForm ? null : readOpenForm();
+      const form = kept && kept.id === state.open ? kept.values : defaultForm();
+      listEl.innerHTML = env.wide.matches ? tableHtml(list, form) : cardsHtml(list, form);
+    });
   }
 
   function noticesHtml(): string {
@@ -313,11 +323,11 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
       .map((round, index) => ({ round, index }))
       .sort((a, b) => (a.round.date < b.round.date ? 1 : a.round.date > b.round.date ? -1 : b.index - a.index))
       .map(
-        ({ round, index }) => `<li>
+        ({ round, index }, position) => `<li>
           <span class="score">${round.score ?? "–"}</span>
           <span class="date muted">${esc(round.date)}</span>
           <span class="notes">${esc(round.notes)}</span>
-          <button type="button" class="del" data-action="delete-round" data-id="${id}" data-index="${index}" data-focus="delete:${index}" aria-label="Delete round on ${esc(round.date)}">✕</button>
+          <button type="button" class="del" data-action="delete-round" data-id="${id}" data-index="${index}" data-focus="delete:${position}" aria-label="Delete round on ${esc(round.date)}">✕</button>
         </li>`,
       )
       .join("");
@@ -484,10 +494,13 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
   // A null key means another page cleared all of localStorage.
   root.ownerDocument.defaultView?.addEventListener("storage", (event) => {
     if (event.key === null || event.key === RECORD_KEY) {
+      // Changes this tab could not save exist only here, so they are kept rather than replaced
+      // by the other tab's record, as this tab's notice promises.
+      if (store.hasUnsavedChanges) return;
       store.load();
       render();
     } else if (event.key.startsWith(CORRUPT_PREFIX)) {
-      renderNotices();
+      keepingFocus(renderNotices);
     }
   });
 
@@ -523,8 +536,8 @@ function shellHtml(): string {
       </div>
       <div class="sort-bar" data-part="sort-bar">
         <label class="label" for="sort">Sort by</label>
-        <select id="sort" data-part="sort">${sortOptions}</select>
-        <button type="button" class="sort-dir" data-action="reverse" data-part="dir"></button>
+        <select id="sort" data-part="sort" data-focus="sort-by">${sortOptions}</select>
+        <button type="button" class="sort-dir" data-action="reverse" data-part="dir" data-focus="sort-dir"></button>
       </div>
       <p class="muted small count" data-part="count" aria-live="polite"></p>
       <div data-part="list"></div>
