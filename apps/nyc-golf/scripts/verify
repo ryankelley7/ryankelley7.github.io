@@ -1,0 +1,13 @@
+#!/bin/sh
+# The single definition of "done" for this repo. Agents, CI and I all run this file.
+# It runs this project's test, typecheck and lint commands.
+# Keep `set -eu` so any failing command fails the script.
+set -eu
+cd "$(dirname "$0")/.."
+
+# --- Placeholder: KICKOFF.md step 4 replaces this block with the test, typecheck and lint commands ---
+echo "verify: not configured yet." >&2
+echo "This repo was created from the template and has not been through kickoff." >&2
+echo "Follow KICKOFF.md to wire verify to this project's tests, typecheck and lint." >&2
+exit 1
+# --- End placeholder ---

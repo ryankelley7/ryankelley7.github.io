@@ -1,0 +1,22 @@
+# Secrets
+.env
+.env.*
+secrets/
+*.pem
+*.key
+
+# Personal agent settings
+.claude/settings.local.json
+CLAUDE.local.md
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~
+
+# Stack-specific entries are added below at kickoff
