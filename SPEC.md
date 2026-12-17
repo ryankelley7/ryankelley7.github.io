@@ -14,7 +14,9 @@ NYC Public Golf now runs at its own path on this site, `https://ryankelley7.gith
 ## Edge cases
 
 - A link to another site with a path, such as `https://zebra.example.com/app`: shows `zebra.example.com →`.
-- The app is down or mid-deploy: this site still builds, and its link is unchanged. Nothing here loads anything from the app.
+- A link to this site written with `www.`, or with a doubled trailing slash, such as `https://www.ryankelley7.github.io/tool//`: shows `ryankelley7.github.io/tool →`. The label already drops `www.`, and once the custom domain in the backlog lands, its bare and `www.` forms both serve this site.
+- A link to this site's home page: shows `ryankelley7.github.io →`.
+- The app is down or mid-deploy: this site still builds, and its link is unchanged. Nothing here loads anything from the app, not even from the same origin.
 
 ## Out of scope
 

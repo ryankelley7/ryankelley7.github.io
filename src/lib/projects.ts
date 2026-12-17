@@ -21,8 +21,10 @@ export function projectDestination(project: Project): { href: string; label: str
   const href = project.data.links.site ?? project.data.links.repo;
   if (!href) return undefined;
   const url = new URL(href);
-  const host = url.host.replace(/^www\./, '');
-  const path = url.host === new URL(site.url).host ? url.pathname.replace(/\/$/, '') : '';
+  const bare = (host: string) => host.replace(/^www\./, '');
+  const host = bare(url.host);
+  // With or without www., it is the same site, so the comparison ignores it as the label does.
+  const path = host === bare(new URL(site.url).host) ? url.pathname.replace(/\/+$/, '') : '';
   return { href, label: host + path };
 }
 

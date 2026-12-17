@@ -295,6 +295,20 @@ describe('budgets that need no browser timing', () => {
     expect(requested.filter((url) => !url.startsWith(server.url + '/'))).toEqual([]);
   });
 
+  test('nothing on the page loads from the app at /nyc-golf/, which may be down or mid-deploy', async () => {
+    const fresh = await server.open({ path: '/404-warm-up' });
+    const requested: string[] = [];
+    fresh.on('request', (request) => requested.push(new URL(request.url()).pathname));
+    await fresh.goto(server.url + '/', { waitUntil: 'networkidle0' });
+    // Every resource reference, including ones a browser might load later. Plain links are fine.
+    const references = await fresh.$$eval('[src], [srcset], [data], link[href]', (elements) =>
+      elements.flatMap((element) => ['src', 'srcset', 'data', 'href'].map((name) => element.getAttribute(name) ?? '')),
+    );
+    await fresh.close();
+    expect(requested.filter((path) => path.startsWith('/nyc-golf'))).toEqual([]);
+    expect(references.filter((reference) => reference.includes('/nyc-golf'))).toEqual([]);
+  });
+
   test('nothing in the built page loads from another origin', () => {
     // Links a visitor clicks and the absolute URLs in meta tags are fine; loaded resources are not.
     const loaded = [...html.matchAll(/<(?:script|img|iframe|source|video|audio|embed|object)\b[^>]*\b(?:src|data)="([^"]+)"/g), ...html.matchAll(/<link\b(?![^>]*rel="canonical")[^>]*\bhref="([^"]+)"/g), ...html.matchAll(/url\(([^)]+)\)/g)].map((match) => match[1]);

@@ -1,4 +1,5 @@
 // Project files for the throwaway builds in global-setup.ts.
+import { site } from '../../src/data/site.ts';
 
 type Fields = Record<string, unknown>;
 
@@ -48,6 +49,12 @@ export const fixtures = {
     }),
     // The date is not quoted here, the way it is written in SPEC.md.
     'unquoted-date.md': '---\ntitle: Middle\npitch: A pitch.\nbuiltBecause: A reason.\nstatus: live\ntech: [Go]\nstarted: 2024-12\n---\n',
+  },
+  // Links to pages on this site, which show their path as well as the host.
+  'own-site': {
+    'app.md': project({ title: 'App', links: { site: `${site.url}/app/` } }),
+    'home.md': project({ title: 'Home', links: { site: `${site.url}/` } }),
+    'www.md': project({ title: 'Www', links: { site: `${site.url.replace('://', '://www.')}/tool//` } }),
   },
   empty: {},
   // Each of these must fail the build and name the file and the field.

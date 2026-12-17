@@ -1,9 +1,28 @@
 // The projects content model, checked on throwaway builds with different project files.
 import type { Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
+import { site } from '../src/data/site.ts';
 import { attributes, openSite, texts, type Site } from './helpers/browser.ts';
 
 const fixtures = inject('fixtures');
+
+describe('links to pages on this site', () => {
+  let server: Site;
+  let page: Page;
+
+  beforeAll(async () => {
+    expect(fixtures['own-site'].ok, fixtures['own-site'].output).toBe(true);
+    server = await openSite(fixtures['own-site'].dist);
+    page = await server.open();
+  });
+  afterAll(() => server?.close());
+
+  test('show the path as well as the host, with no www. or trailing slash', async () => {
+    const host = new URL(site.url).host;
+    // Rows are App, Home and Www: the same start date, so ordered by title.
+    expect(await texts(page, '.project-destination')).toEqual([`${host}/app →`, `${host} →`, `${host}/tool →`]);
+  });
+});
 
 describe('several projects', () => {
   let server: Site;
