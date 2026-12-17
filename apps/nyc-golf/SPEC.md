@@ -21,7 +21,7 @@ Record storage
   - Unknown extra fields are ignored and not kept.
 - A course with at least one round is always played. Logging a round sets `played` to true, and loading or importing sets it for every entry that has rounds. Deleting rounds never clears it.
 - Entries for course ids that are not in the course list are kept in storage and in exports, but the list, stats and region counts ignore them. A course that is removed from the data file and later restored gets its record back.
-- When another tab changes the saved record, this tab reloads it and re-renders, keeping its filters, sort and open course.
+- When another tab changes the saved record, this tab reloads it and re-renders, keeping its filters, sort and open course. The exception is a tab holding changes it could not save: it keeps them and does not reload, so they stay on the page until it is closed, as its notice says.
 
 Page text
 - The prototype's intro, help text, storage and booking notice, and data-source note are kept. The help text says "Tap" instead of "Click". The detail view keeps the "(no traffic)" qualifier on the drive time.
@@ -78,6 +78,13 @@ Hosting
 - A workflow, `.github/workflows/deploy.yml`, builds the app and deploys it to GitHub Pages on every push to main, one deploy at a time. Ryan approved deploys on merge on 2026-12-17.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request. Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
 - The app shares the `ryankelley7.github.io` origin, and so its localStorage, with the personal site and any other project served there. Every key the app stores starts with `nyc-golf-record-v1`, and it ignores storage changes to other keys.
+- GitHub Pages serves static files only. Compared with Firebase Hosting, that brings the limits below. Ryan accepted them on 2026-12-17 and will move the app to another host when one of them blocks a feature.
+  - No redirect sign-in. Google sign-in by redirect fails in browsers that block third-party storage, such as Safari, unless the app runs on its Firebase auth domain, which needs Firebase Hosting. Sign-in uses a popup instead. `ryankelley7.github.io` must be one of Firebase Auth's authorized domains, and Google's sign-in screen names the project's `firebaseapp.com` domain, not Ryan's site. Email-link sign-in is unaffected.
+  - No preview deploys. A pull request cannot be tried at its own URL before merge. It is checked locally with `npm run dev` (`npm run dev -- --host` opens it to a phone on the same Wi-Fi), and the live site changes only when main does.
+  - No custom response headers, rewrites or redirects. A Content-Security-Policy would have to be a `<meta>` tag, and the app stays one page with no routes. GitHub sends `cache-control: max-age=600`, so after a deploy a phone can show the previous version for up to 10 minutes.
+  - A public repository. Pages needs the repo to stay public on GitHub's free plan. The Firebase web config is public by design, so this exposes no secret.
+  - Two deploy paths. The workflow deploys only the app. Firestore rules and indexes, when later specs add them, are deployed separately with the Firebase CLI.
+  - A shared origin. Every page on `ryankelley7.github.io`, including the personal site, can read this app's localStorage and, once sign-in exists, Firebase's saved sign-in. Only Ryan's own code runs there.
 
 ## Edge cases
 
@@ -97,7 +104,7 @@ Hosting
 
 ## Out of scope
 
-- Sign-in, Firestore, syncing between devices and any view of friends' records. These belong to the next spec. Decisions already made for it: Google and email-link sign-in, an invite code to join the group, and friends' views covering who played each course, a leaderboard and viewing one friend's list. That interview must weigh the Spark plan's limit of 5 email-link sign-in emails a day per project. Because the app is not on Firebase Hosting, Google sign-in by redirect fails in browsers that block third-party storage, such as Safari, so that spec should use popup sign-in, and `ryankelley7.github.io` must be added to Firebase Auth's authorized domains.
+- Sign-in, Firestore, syncing between devices and any view of friends' records. These belong to the next spec. Decisions already made for it: Google and email-link sign-in, an invite code to join the group, and friends' views covering who played each course, a leaderboard and viewing one friend's list. That interview must weigh the Spark plan's limit of 5 email-link sign-in emails a day per project, and work within the GitHub Pages limits under Hosting, popup sign-in in particular.
 - Firebase project setup. Firebase Hosting is not used.
 - Linking the app from the personal site (the `ryankelley7.github.io` repo). That is a separate pull request there, after Ryan has checked the deployed app.
 - Reading the prototype's saved localStorage data. The new app runs on a different origin, so moving data means export and import.
