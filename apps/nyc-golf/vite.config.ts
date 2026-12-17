@@ -6,6 +6,8 @@ import { configDefaults, defineConfig } from "vitest/config";
 const agentWorktrees = fileURLToPath(new URL("./.claude/worktrees/", import.meta.url));
 
 export default defineConfig({
+  // GitHub Pages serves the app at https://ryankelley7.github.io/nyc-golf/, so assets load from under that path.
+  base: "/nyc-golf/",
   optimizeDeps: { entries: ["index.html"] },
   server: { watch: { ignored: (path: string) => path.startsWith(agentWorktrees) } },
   test: {
