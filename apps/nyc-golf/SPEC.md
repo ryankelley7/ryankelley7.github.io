@@ -4,6 +4,8 @@
 
 Rebuild the prototype in `prototype/` on the project stack (TypeScript, Vite, Vitest) so it is tested and works well on a phone, and fix its known rough edges. Records stay in the browser for now. This gives sign-in and sync, the next spec, a clean, typed base to build on.
 
+The app goes online at its own path on Ryan's site, `https://ryankelley7.github.io/nyc-golf/`, so he can check it on his phone before his personal site links to it.
+
 ## Requirements
 
 Course data
@@ -71,6 +73,12 @@ Fixes over the prototype
   - The played toggle's label names the course and whether it is played. Each delete-round control's label names the round's date.
 - All course and record text is HTML-escaped when rendered, including notes and imported data.
 
+Hosting
+- The app is served by GitHub Pages from this repo at `https://ryankelley7.github.io/nyc-golf/`. Vite builds it with the base path `/nyc-golf/`, so every asset loads from under that path. Ryan chose GitHub Pages over Firebase Hosting on 2026-12-17, because Firebase Hosting cannot serve a path on his site. Firebase is still the backend for sign-in and sync in later specs.
+- A workflow, `.github/workflows/deploy.yml`, builds the app and deploys it to GitHub Pages on every push to main, one deploy at a time. Ryan approved deploys on merge on 2026-12-17.
+- Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request. Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
+- The app shares the `ryankelley7.github.io` origin, and so its localStorage, with the personal site and any other project served there. Every key the app stores starts with `nyc-golf-record-v1`, and it ignores storage changes to other keys.
+
 ## Edge cases
 
 - Imported file is not JSON, is JSON but not an object, has an unknown `version`, is version 1 without a `courses` object, or contains an entry or round that fails the validator. It is rejected with a message naming the problem, and the course id where there is one. The current record is unchanged.
@@ -84,11 +92,14 @@ Fixes over the prototype
 - Searching "Bally’s" with a curly apostrophe, as iPhones type it: finds Bally's Golf Links at Ferry Point.
 - localStorage unavailable or full (for example private mode or quota exceeded): the app still renders. Saving shows a visible error that changes were not saved, and the in-memory record keeps working for the session.
 - All 50 played: the closest-unplayed stat reads "All done".
+- Another page on `ryankelley7.github.io` writes its own localStorage key: this app does not reload or re-render.
+- Opening `https://ryankelley7.github.io/nyc-golf` without the trailing slash: GitHub Pages redirects to the slash form and the app loads.
 
 ## Out of scope
 
-- Sign-in, Firestore, syncing between devices and any view of friends' records. These belong to the next spec. Decisions already made for it: Google and email-link sign-in, an invite code to join the group, and friends' views covering who played each course, a leaderboard and viewing one friend's list. That interview must weigh the Spark plan's limit of 5 email-link sign-in emails a day per project.
-- Firebase project setup and deploying to Firebase Hosting.
+- Sign-in, Firestore, syncing between devices and any view of friends' records. These belong to the next spec. Decisions already made for it: Google and email-link sign-in, an invite code to join the group, and friends' views covering who played each course, a leaderboard and viewing one friend's list. That interview must weigh the Spark plan's limit of 5 email-link sign-in emails a day per project. Because the app is not on Firebase Hosting, Google sign-in by redirect fails in browsers that block third-party storage, such as Safari, so that spec should use popup sign-in, and `ryankelley7.github.io` must be added to Firebase Auth's authorized domains.
+- Firebase project setup. Firebase Hosting is not used.
+- Linking the app from the personal site (the `ryankelley7.github.io` repo). That is a separate pull request there, after Ryan has checked the deployed app.
 - Reading the prototype's saved localStorage data. The new app runs on a different origin, so moving data means export and import.
 - Editing a logged round in place (delete and re-add instead).
 - Changing the course list, rankings or drive times, or editing courses in the app.
@@ -99,3 +110,4 @@ Fixes over the prototype
 - [ ] Every requirement has a test or a stated manual check.
 - [ ] `./scripts/verify` passes and its output is shown.
 - [ ] The diff has been reviewed against this spec in a fresh context.
+- [ ] After merge, checked by Ryan: Pages is enabled and the app works at `https://ryankelley7.github.io/nyc-golf/` on his phone.

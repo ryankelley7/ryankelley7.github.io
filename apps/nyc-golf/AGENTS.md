@@ -4,7 +4,7 @@ Instructions for any coding agent working in this repository. This file is the s
 
 ## Project facts
 
-- Stack: TypeScript + Vite front end (phone-first web app), Firebase backend (Auth, Firestore, Hosting) on the free Spark plan. Tests with Vitest, lint with ESLint + typescript-eslint. Node version in `.nvmrc`.
+- Stack: TypeScript + Vite front end (phone-first web app), hosted on GitHub Pages at `https://ryankelley7.github.io/nyc-golf/`, with a Firebase backend (Auth, Firestore) on the free Spark plan. Tests with Vitest, lint with ESLint + typescript-eslint. Node version in `.nvmrc`.
 - Install: `npm ci`
 - Run one test: `npx vitest run src/greeting.test.ts -t "greets by name"`. `-t` is a regex matched against the full "describe > test" name. A name that matches nothing runs no tests and still exits 0, so check that the summary says `1 passed`.
 - Typecheck: `npx tsc --noEmit -p tsconfig.json && npx tsc --noEmit -p tsconfig.node.json`
@@ -18,6 +18,7 @@ Instructions for any coding agent working in this repository. This file is the s
 - `.claude/worktrees/` holds agent worktrees, which are full copies of this repo. ESLint, Vitest and Vite are configured to skip it. Any new tool that scans the project must skip it too, or verify breaks whenever a worktree exists.
 - App code in `src/` is typed for the browser (`tsconfig.json`), and root config files are typed for Node (`tsconfig.node.json`). Don't use Node APIs in `src/`. Put tests next to the code they test, as `src/**/*.test.ts`: Vitest would also run a test elsewhere, but typecheck would not check it.
 - The Firebase web config (`apiKey`, `projectId` and the rest) is public by design and may be committed. Access control lives in `firestore.rules`. Admin SDK service-account keys are real secrets and must never be committed or read. This project needs none (no server code on the Spark plan, and the emulators run without one). If one is ever needed, ask me first and keep it outside the repo, because ignore patterns cannot catch every key filename.
+- The app is served under `/nyc-golf/` (Vite's `base`), on the `ryankelley7.github.io` origin it shares with Ryan's personal site. Build asset paths from that base, not from `/`. localStorage is shared across the origin, so every key the app stores starts with `nyc-golf-`.
 - Stay inside Firebase's free Spark plan: no Cloud Functions or other features that need the paid Blaze plan without asking me first. Spark allows only 5 email-link sign-in emails a day per project (Blaze allows 25,000).
 
 ## How work gets specified
