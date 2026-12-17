@@ -16,21 +16,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      # --- Stack setup: filled in at kickoff (KICKOFF.md step 5). Install the toolchain and dependencies here. ---
-      # The template repo itself has no project to verify. There, check instead that the placeholder still
-      # fails loudly, so its CI is green and its PRs get reviewed. Repos created from the template are not
-      # templates, so they run the real verify. KICKOFF.md step 5 deletes the template-only step.
-      - name: Check that the unconfigured verify fails (template repo only)
-        if: github.event.repository.is_template
-        run: |
-          if out=$(./scripts/verify 2>&1); then
-            echo "::error::scripts/verify passed in the template. It must fail until kickoff configures it."
-            exit 1
-          fi
-          echo "$out" | grep -q "not configured yet" || { echo "::error::scripts/verify failed for an unexpected reason:"; echo "$out"; exit 1; }
-          echo "scripts/verify fails with the 'not configured' message, as it should in the template."
-      - if: ${{ !github.event.repository.is_template }}
-        run: ./scripts/verify
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: ./scripts/verify
 
   # AI review of pull requests. Runs only after verify passes; skips drafts and forks.
   # A skipped run counts as a passing check, so `verify` is the real merge gate.

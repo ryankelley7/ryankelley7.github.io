@@ -1,20 +1,98 @@
-# Spec: _feature name_
+# Spec: Port the prototype to TypeScript, phone-first, with small fixes
 
 ## Goal
 
-_One or two sentences: what changes for the user, and why now._
+Rebuild the prototype in `prototype/` on the project stack (TypeScript, Vite, Vitest) so it is tested and works well on a phone, and fix its known rough edges. Records stay in the browser for now. This gives sign-in and sync, the next spec, a clean, typed base to build on.
 
 ## Requirements
 
-- _Observable behaviour, one per line, each one testable._
+Course data
+- The 50 courses in `prototype/courses.js` are copied into a typed module, `src/courses.ts`, with the same fields and values. `prototype/` stays unchanged. A `Course` type describes them: `yards` and `slope` may be null, and `note` is optional.
+- A test checks that course ids are unique, ranks run 1–50 with no gaps, and every course has a name, town, region and drive time.
+
+Record storage
+- A person's record is saved in localStorage under the name `nyc-golf-record-v1`, as `{ "version": 1, "courses": { [courseId]: { "played": boolean, "rounds": [{ "date": "YYYY-MM-DD", "score": number | null, "notes": string }] } } }`.
+- All reads and writes go through one store module, `src/record.ts`. Rendering code does not touch localStorage directly.
+- One validator decides what a well-formed record is, and loading, import and the round form all use it:
+  - A round is valid when its date is a real calendar date written `YYYY-MM-DD`, on or after 1900-01-01 (future dates are allowed), its score is null or a whole number from 18 to 200, and its notes are a string. Missing notes become an empty string, notes are trimmed, and a missing score becomes null.
+  - A course entry is valid when it is an object whose `played`, if present, is a boolean and whose `rounds`, if present, is an array of valid rounds. Missing `played` means false; missing `rounds` means none.
+  - Unknown extra fields are ignored and not kept.
+- A course with at least one round is always played. Logging a round sets `played` to true, and loading or importing sets it for every entry that has rounds. Deleting rounds never clears it.
+- Entries for course ids that are not in the course list are kept in storage and in exports, but the list, stats and region counts ignore them. A course that is removed from the data file and later restored gets its record back.
+- When another tab changes the saved record, this tab reloads it and re-renders, keeping its filters, sort and open course.
+
+Page text
+- The prototype's intro, help text, storage and booking notice, and data-source note are kept. The help text says "Tap" instead of "Click". The detail view keeps the "(no traffic)" qualifier on the drive time.
+
+Course list (same features as the prototype)
+- Stats cover all 50 courses and ignore the filters: courses played out of 50 with a percentage; top 10 and top 25 played counts; rounds logged; and the closest unplayed course by drive time, with its town and drive time. Ties for closest go to the better rank, and the stat reads "All done" when no course is left.
+- Status filter: all, still to play, played.
+- Region filter: an "All" chip first, then one chip per region, ordered by each region's best-ranked course. Each region chip shows played/total for that region across all courses.
+- Search covers course name and town. It is case-insensitive, ignores leading and trailing spaces, treats a hyphen and an en dash as the same character, and treats a straight apostrophe (') and a curly one (’) as the same character.
+- The status filter, region filter and search combine: a course is listed only if it matches all three.
+- Sorting is by rank, name, drive time, yards, slope or "your record".
+  - The list starts sorted by rank, ascending. A newly chosen sort starts ascending, and choosing the active sort again reverses it.
+  - Courses with no value for the sort key go last in both directions. Ties are broken by rank, ascending, in both directions.
+  - "Your record" orders by number of rounds, with played-but-no-rounds between unplayed and one round, so ascending puts unplayed courses first.
+  - The active sort and its direction are always visible.
+- A count line shows "N of 50 courses", where N is the number of courses listed, including an open course kept in the list (see below).
+- Each course's record summary matches the prototype: the number of rounds and the best score when it has rounds, "Played" when it is played with no rounds, and nothing otherwise.
+- Course details:
+  - Tapping a course name opens its details directly below it, and tapping it again closes them. Only one course is open at a time.
+  - The details show rankings sources, back-tee yards and slope, drive time and miles from Greenpoint, access type and holes, note (if any) and website link.
+  - Below those come the logged rounds, newest date first, with same-date rounds most recently logged first. Each round shows its score (or a dash), its date exactly as stored and its notes. With no rounds, the details say "No rounds logged yet."
+- An open course stays in the list until it is closed, even if logging a round or toggling played means it no longer matches the filters. Changing the status filter, region filter or search closes it if it no longer matches.
+- One tap on a course's toggle marks it played or unplayed.
+- Logging a round takes a date (defaults to today's local date), an optional score and optional notes. Logging marks the course played, resets the form to its defaults (date back to today, score and notes empty) and keeps the details open.
+- Deleting a round asks for confirmation first.
+- Export downloads the whole record as JSON, including entries for courses not in the list. The file is named `nyc-golf-record-YYYY-MM-DD.json` with today's local date.
+
+Phone-first layout
+- Below 640px wide, the course list shows as stacked cards. Each card shows name, town, rank, drive, yards and slope, record summary and the played toggle.
+- Below 640px, sorting is a `<select>` with the six sort options. Next to it, a button reverses the direction. The button shows the current direction (for example "↑ Ascending"), and its accessible label says the same.
+- At 640px and wider, the list is a table with sortable column headers, as in the prototype, and the active header shows ↑ or ↓.
+- At every width, every interactive control is at least 44×44 CSS pixels, because a phone turned sideways is 640px or wider and gets the table. That covers the played toggle, course names, sortable column headers, chips, buttons, the sort select and direction button, the search box, the round form's fields, the delete-round control and the website link.
+
+Fixes over the prototype
+- Import validates the whole file with the record validator before using it.
+  - It accepts a version-1 record or the prototype's unversioned export (`{ [courseId]: { played, rounds } }`), converting the latter to version 1.
+  - Before replacing the current record, it asks for confirmation. The prompt gives the counts after conversion: how many listed courses will be marked played, how many rounds those courses hold, and how many entries are for courses not in the list (these are kept but not shown).
+  - An invalid file shows an error saying what was wrong and leaves the current record unchanged. Cancelling the confirmation also leaves it unchanged, with no error.
+- Saved data that is not valid JSON, or that fails the record validator, does not crash the app.
+  - The app copies the unreadable data to `nyc-golf-record-v1-corrupt-` followed by an ISO timestamp, so an earlier copy is never overwritten. It then saves an empty record in its place and starts with that.
+  - If the copy cannot be written, the app does not save over the unreadable data for the rest of the session, and it says that changes will not be saved.
+  - While any such copy exists, every page load shows a warning with buttons to download each copy as a file or to delete it after a confirmation. The warning goes away once every copy is deleted.
+- A course that has rounds cannot be unmarked as played. Tapping its toggle shows a message (an alert is fine) saying its rounds must be deleted first. This stops the prototype's inconsistent state where a course showed rounds but counted as unplayed.
+- The round form is checked in code with the round validator, not only by the browser. A missing or invalid date, or a score that is not a whole number from 18 to 200, is rejected with a message, and the round is not saved.
+- Every control works from the keyboard and has an accessible name, so the app also works with a screen reader:
+  - Course names that open details are real buttons that report whether the details are open.
+  - Sortable column headers contain buttons, and the active column reports its sort direction. Filter chips report which one is selected.
+  - Import is a focusable button that opens the file picker.
+  - The played toggle's label names the course and whether it is played. Each delete-round control's label names the round's date.
+- All course and record text is HTML-escaped when rendered, including notes and imported data.
 
 ## Edge cases
 
-- _An input, state or failure that needs a decided behaviour, and the decision._
+- Imported file is not JSON, is JSON but not an object, has an unknown `version`, is version 1 without a `courses` object, or contains an entry or round that fails the validator. It is rejected with a message naming the problem, and the course id where there is one. The current record is unchanged.
+- Imported file with no entries, or only entries for courses not in the list: accepted after confirmation (showing 0 played and 0 rounds), so an empty backup can be restored.
+- Prototype export entry with `played: false` and at least one round: imported as played.
+- Imported round with a null or missing score: kept with `score: null`.
+- Round date in the future: allowed (the person may log a booked round).
+- Search with no matches: the list is empty and the count reads "0 of 50 courses". A trailing space added by a phone keyboard still matches.
+- Sorting by yards or slope where a course has null: that course goes last, whichever way the sort runs.
+- Logging a round while "Still to play" is selected: the course stays open, listed and counted until it is closed or the filters or search change.
+- Searching "Bally’s" with a curly apostrophe, as iPhones type it: finds Bally's Golf Links at Ferry Point.
+- localStorage unavailable or full (for example private mode or quota exceeded): the app still renders. Saving shows a visible error that changes were not saved, and the in-memory record keeps working for the session.
+- All 50 played: the closest-unplayed stat reads "All done".
 
 ## Out of scope
 
-- _Something a reasonable person might expect that this change does not do._
+- Sign-in, Firestore, syncing between devices and any view of friends' records. These belong to the next spec. Decisions already made for it: Google and email-link sign-in, an invite code to join the group, and friends' views covering who played each course, a leaderboard and viewing one friend's list. That interview must weigh the Spark plan's limit of 5 email-link sign-in emails a day per project.
+- Firebase project setup and deploying to Firebase Hosting.
+- Reading the prototype's saved localStorage data. The new app runs on a different origin, so moving data means export and import.
+- Editing a logged round in place (delete and re-add instead).
+- Changing the course list, rankings or drive times, or editing courses in the app.
+- Offline support or installing as an app (PWA).
 
 ## Definition of done
 

@@ -1,0 +1,22 @@
+{
+  "name": "nyc-golf",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Track which of the top 50 public golf courses near Greenpoint, Brooklyn you and your friends have played.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
