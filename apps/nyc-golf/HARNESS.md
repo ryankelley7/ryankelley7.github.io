@@ -5,7 +5,7 @@ For me, not for agents: no tool loads this file. It records how to use the templ
 ## New project from this template
 
 ```sh
-cd ~/AgenticDevelopment
+cd ~/Development
 gh repo create NAME --template ryankelley7/project-template --public --clone
 cd NAME                  # if the folder is empty, run: git pull origin main
 claude                   # or: codex, gemini
