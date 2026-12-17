@@ -1,6 +1,6 @@
 // The built home page, loaded in Chrome: structure, copy, links, SEO tags and static files.
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import type { Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 import { site } from '../src/data/site.ts';
@@ -68,9 +68,15 @@ describe('page structure', () => {
     const row = (await texts(page, '.project'))[0];
     expect(row).toContain("The top 50 public golf courses within two hours of Greenpoint, and which ones I've played.");
     expect(row).toContain("I want to play every public golf course near me in New York, and this is the best way I've found to keep track.");
-    expect(await texts(page, '.project dd')).toEqual(['in progress', '2026', 'HTML, CSS, JavaScript']);
-    // No links yet, so the row is plain text.
-    expect(await page.$$eval('.project a', (links) => links.length)).toBe(0);
+    expect(await texts(page, '.project dd')).toEqual(['live', '2026', 'TypeScript, Vite']);
+    // It links to the app, and a page on this site shows its path as well as the host.
+    expect(await attributes(page, '.project a', 'href')).toEqual(['https://ryankelley7.github.io/nyc-golf/']);
+    expect(await texts(page, '.project-destination')).toEqual(['ryankelley7.github.io/nyc-golf →']);
+  });
+
+  test('nothing is built at /nyc-golf/, which the nyc-golf repo serves', async () => {
+    const top = (file: string) => relative(dist, file).split(sep)[0];
+    expect((await filesUnder(dist)).filter((file) => /^nyc-golf(\.html)?$/.test(top(file)))).toEqual([]);
   });
 
   test('"At work" is one sentence and a resume link, with no list', async () => {

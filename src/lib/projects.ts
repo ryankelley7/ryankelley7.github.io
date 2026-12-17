@@ -1,4 +1,5 @@
 import type { CollectionEntry } from 'astro:content';
+import { site } from '../data/site';
 
 type Project = CollectionEntry<'projects'>;
 
@@ -11,11 +12,18 @@ export function sortProjects(projects: Project[]): Project[] {
   );
 }
 
-/** Where a project row links to: the site if there is one, otherwise the repo, otherwise nowhere. */
-export function projectDestination(project: Project): { href: string; host: string } | undefined {
+/**
+ * Where a project row links to: the site if there is one, otherwise the repo, otherwise nowhere.
+ * The label is the host, plus the path for a page on this site, which would otherwise read as
+ * the site the visitor is already on.
+ */
+export function projectDestination(project: Project): { href: string; label: string } | undefined {
   const href = project.data.links.site ?? project.data.links.repo;
   if (!href) return undefined;
-  return { href, host: new URL(href).host.replace(/^www\./, '') };
+  const url = new URL(href);
+  const host = url.host.replace(/^www\./, '');
+  const path = url.host === new URL(site.url).host ? url.pathname.replace(/\/$/, '') : '';
+  return { href, label: host + path };
 }
 
 export function startYear(project: Project): string {

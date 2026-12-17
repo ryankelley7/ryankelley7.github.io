@@ -80,6 +80,7 @@ describe('several projects', () => {
   test('a linked row shows its destination host and an arrow only on hover', async () => {
     const destination = `${row('Zebra')} .project-destination`;
     const opacity = () => page.$eval(destination, (element) => getComputedStyle(element).opacity);
+    // A link to another site shows only its host, even when the link has a path.
     expect(await texts(page, destination)).toEqual(['zebra.example.com →']);
     await page.mouse.move(0, 0);
     expect(await opacity()).toBe('0');
