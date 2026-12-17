@@ -26,9 +26,9 @@ For any reviewer of a pull request in this repo, human or AI.
 A reviewer lists every changed file under these paths in the summary. I read those changes myself before merging, whatever the review says.
 
 - `.github/` (CI, the review workflow, the branch ruleset)
-- `scripts/verify`
+- `scripts/verify`, and the configs it points each tool at: `tsconfig.json`, `tsconfig.node.json`, `eslint.config.js`, `vite.config.ts`
 - `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `REVIEW.md` (agent and reviewer instructions)
 - `.claude/`, `.codex/`, `.geminiignore`, `.gitignore`, `env.example` (secrets handling and tool permissions)
-- Authentication and authorization code: _path, filled in at kickoff_
-- Deploy configuration: _path, filled in at kickoff_
-- Data migrations: _path, filled in at kickoff_
+- Authentication and authorization code: `firestore.rules`, and `src/auth/`, where sign-in and invite-code code goes
+- Deploy configuration: `firebase.json`, `.firebaserc`, `firestore.indexes.json`
+- Data migrations: `src/record.ts`, and any other code that reads, converts or replaces saved records (import, format upgrades, the later move to Firestore)

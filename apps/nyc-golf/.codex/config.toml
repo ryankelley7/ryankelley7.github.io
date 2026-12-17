@@ -9,8 +9,13 @@ extends = ":workspace"
 
 [permissions.project.filesystem]
 glob_scan_max_depth = 3
+# The Firebase CLI keeps its login (a refresh token for your Google account) here, outside the workspace.
+"~/.config/configstore/firebase-tools.json" = "deny"
 
 [permissions.project.filesystem.":workspace_roots"]
 "**/.env" = "deny"
 "**/.env.*" = "deny"
 "secrets" = "deny"
+"**/*service-account*.json" = "deny"
+"**/*serviceAccount*.json" = "deny"
+"**/*firebase-adminsdk*.json" = "deny"
