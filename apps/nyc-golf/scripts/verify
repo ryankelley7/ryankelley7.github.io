@@ -1,13 +1,24 @@
 #!/bin/sh
 # The single definition of "done" for this repo. Agents, CI and I all run this file.
-# It runs this project's test, typecheck and lint commands.
+# It runs this project's test, typecheck, lint and build commands.
 # Keep `set -eu` so any failing command fails the script.
 set -eu
 cd "$(dirname "$0")/.."
 
-# --- Placeholder: KICKOFF.md step 4 replaces this block with the test, typecheck and lint commands ---
-echo "verify: not configured yet." >&2
-echo "This repo was created from the template and has not been through kickoff." >&2
-echo "Follow KICKOFF.md to wire verify to this project's tests, typecheck and lint." >&2
-exit 1
-# --- End placeholder ---
+if [ ! -d node_modules ]; then
+  echo "verify: node_modules is missing. Run 'npm ci' first." >&2
+  exit 1
+fi
+PATH="$(pwd)/node_modules/.bin:$PATH"
+
+# Each tool is pointed at its config explicitly, so no other config file can change what is checked.
+echo "==> test"
+vitest run --config vite.config.ts
+echo "==> typecheck"
+tsc --noEmit -p tsconfig.json
+tsc --noEmit -p tsconfig.node.json
+echo "==> lint"
+eslint --config eslint.config.js .
+echo "==> build"
+vite build --config vite.config.ts --logLevel warn
+echo "verify: all checks passed."

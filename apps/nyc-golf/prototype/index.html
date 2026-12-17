@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NYC Public Golf</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>NYC Public Golf</h1>
+      <p class="muted">The top 50 public-access courses within a 2-hour drive of Greenpoint, Brooklyn, ranked from published lists, and which ones I've played.</p>
+    </header>
+
+    <section class="stats" id="stats"></section>
+
+    <section>
+      <h2>The courses</h2>
+      <div class="filters">
+        <div class="filter-row">
+          <span class="label">Record</span>
+          <div class="chips" id="status-filter"></div>
+        </div>
+        <div class="filter-row">
+          <span class="label">Region</span>
+          <div class="chips" id="region-filter"></div>
+        </div>
+        <div class="filter-row">
+          <span class="label">Search</span>
+          <input type="search" id="search" placeholder="Course or town…">
+        </div>
+      </div>
+
+      <p class="muted small" id="count"></p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th></th>
+              <th data-sort="rank">#</th>
+              <th data-sort="name">Course</th>
+              <th data-sort="drive">Drive</th>
+              <th data-sort="yards" class="hide-sm">Yards</th>
+              <th data-sort="slope" class="hide-sm">Slope</th>
+              <th data-sort="record">Your record</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p class="muted small">Click the square to mark a course played. Click a course name for details and to log rounds.</p>
+    </section>
+
+    <footer>
+      <div class="data-actions">
+        <button id="export">Export data</button>
+        <label class="button">Import data<input type="file" id="import" accept="application/json" hidden></label>
+      </div>
+      <p class="muted small">Your record is saved in this browser. Export it to back it up or move it to another device. Before booking, check each course's residency rules and current status.</p>
+      <p class="muted small">Ranking: Golfweek Best Courses You Can Play (2026/2025 state lists) first, then Golf Digest, then GolfPass Golfers' Choice 2026. Drive times are no-traffic estimates from Greenpoint via OpenStreetMap routing (OSRM). Yardage and slope are from the back tees, gathered from course sites and GolfPass in October 2026.</p>
+    </footer>
+  </main>
+
+  <script src="courses.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
