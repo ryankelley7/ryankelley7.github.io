@@ -123,6 +123,7 @@ jobs:
           # as the CLAUDE_CODE_OAUTH_TOKEN repository secret and not shared with other repos; HARNESS.md
           # covers it under "The PR review".
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          show_full_output: true # TEMP: debugging the OAuth token, remove before merge
           github_token: ${{ github.token }}
           prompt: |
             You are the automated reviewer for pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
