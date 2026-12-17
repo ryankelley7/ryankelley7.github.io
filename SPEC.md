@@ -4,6 +4,8 @@
 
 Ryan Kelley gets a live personal website at `https://ryankelley7.github.io/` that is the front door to everything he builds. It is a personal site first and a resume for recruiters second: a visitor (friend, collaborator or recruiter) should leave curious about Ryan and interested in working with him. Adding a project later means adding one file, not changing code.
 
+Since milestone one, NYC Public Golf runs at its own path on this site, `https://ryankelley7.github.io/nyc-golf/`, deployed from the `ryankelley7/nyc-golf` repo, and its row in the Projects section links to it. Ryan checked the live app on his phone before asking for the link, on 2026-12-17.
+
 ## Requirements
 
 ### Page structure
@@ -25,11 +27,11 @@ Ryan Kelley gets a live personal website at `https://ryankelley7.github.io/` tha
 - Fields: `title`, `pitch` (one line), `builtBecause` (one line), `status` (`planned`, `in-progress`, `live` or `retired`), `links.site` (optional URL), `links.repo` (optional URL), `tech` (list), `started` (year and month), `image` (optional, with required `alt` when present).
 - A project row shows title, pitch, the built-because line, status, start year and tech.
 - A row links to `links.site` if present, otherwise `links.repo`. With neither, the row is plain text.
-- Milestone one ships exactly one entry, `nyc-golf.md`:
+- The site has exactly one entry, `nyc-golf.md`:
   - title: NYC Public Golf
   - pitch: "The top 50 public golf courses within two hours of Greenpoint, and which ones I've played."
   - builtBecause: "I want to play every public golf course near me in New York, and this is the best way I've found to keep track."
-  - status: `in-progress`; no links; tech: HTML, CSS, JavaScript; started: 2026-10
+  - status: `live`; links.site: `https://ryankelley7.github.io/nyc-golf/`; tech: TypeScript, Vite; started: 2026-10
 
 ### Design
 
@@ -42,7 +44,7 @@ Ryan Kelley gets a live personal website at `https://ryankelley7.github.io/` tha
 
 ### Interactions
 
-- A project row that has a link shows its destination host and an arrow on hover and on keyboard focus.
+- A project row that has a link shows its destination host and an arrow on hover and on keyboard focus. For a page on this site, the host is followed by the path, with no `www.` and no trailing slash, so the nyc-golf row reads `ryankelley7.github.io/nyc-golf →`. A link to another site shows only its host.
 - The header marks the current section and sets `aria-current` on that link. The current section is the last one whose heading has scrolled past the bottom edge of the header; at the bottom of the page it is Contact; above Projects, no link is marked.
 - Clicking a header link scrolls smoothly, and the section heading lands fully visible below the sticky header.
 - With `prefers-reduced-motion: reduce`, scrolling is instant and no transitions run.
@@ -80,6 +82,7 @@ Ryan Kelley gets a live personal website at `https://ryankelley7.github.io/` tha
 - A separate workflow builds the site and deploys it to GitHub Pages on every push to main. Ryan approved automatic deploys on merge on 2026-12-12.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request.
 - Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
+- This repo builds nothing at `/nyc-golf/`. That path belongs to the nyc-golf repo's own Pages site.
 
 ## Edge cases
 
@@ -92,11 +95,16 @@ Ryan Kelley gets a live personal website at `https://ryankelley7.github.io/` tha
 - JavaScript disabled: navigation, anchors and downloads all work.
 - `public/resume.pdf` missing: a test fails.
 - The system theme changes while the page is open: the page follows without a reload.
+- A link to another site with a path, such as `https://zebra.example.com/app`: shows `zebra.example.com →`.
+- A link to this site written with `www.`, or with a doubled trailing slash, such as `https://www.ryankelley7.github.io/tool//`: shows `ryankelley7.github.io/tool →`. The label already drops `www.`, and once the custom domain in the backlog lands, its bare and `www.` forms both serve this site.
+- A link to this site's home page: shows `ryankelley7.github.io →`.
+- The app at `/nyc-golf/` is down or mid-deploy: this site still builds, and its link is unchanged. Nothing here loads anything from the app, not even from the same origin.
 
 ## Out of scope
 
 - Placeholder projects. nyc-golf is the only entry.
-- Improving or deploying nyc-golf. That happens in its own repo; its link here is added later by editing `nyc-golf.md`.
+- Improving or deploying nyc-golf. That happens in its own repo; this site only links to it.
+- Listing `/nyc-golf/` in this site's sitemap, which covers only the pages this repo builds.
 - Reusing code from the old `Personal-Website` repo. This is a fresh start.
 - Anything taken from ummerr.com (layout, copy, tone, "living spec" framing, commit-count cards, project graph) or from Notion (logo, icons, illustrations, assets). The direction is inspired by Notion's feel only.
 - A theme toggle, contact form, analytics, comments or a CMS.
@@ -118,3 +126,4 @@ Backlog, each with the trigger that brings it in:
 - [ ] `./scripts/verify` passes, including the Lighthouse and size budgets, and its output is shown.
 - [ ] The diff has been reviewed against this spec in a fresh context.
 - [ ] After merge, checked by Ryan: Pages is enabled, the site is live at `https://ryankelley7.github.io/` and the resume downloads from it.
+- [ ] After the nyc-golf link merges, checked by Ryan: the NYC Public Golf row on `https://ryankelley7.github.io/` links to the app and reads `ryankelley7.github.io/nyc-golf →` on hover.
