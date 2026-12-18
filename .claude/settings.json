@@ -3,7 +3,14 @@
     "deny": [
       "Read(**/.env)",
       "Read(**/.env.*)",
-      "Read(**/secrets/**)"
+      "Read(**/secrets/**)",
+      "Read(**/*service-account*.json)",
+      "Read(**/*serviceAccount*.json)",
+      "Read(**/*firebase-adminsdk*.json)",
+      "Read(~/.config/configstore/firebase-tools.json)",
+      "Read(~/**/*service-account*.json)",
+      "Read(~/**/*serviceAccount*.json)",
+      "Read(~/**/*firebase-adminsdk*.json)"
     ]
   }
 }

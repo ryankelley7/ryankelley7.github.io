@@ -3,6 +3,7 @@
 Ryan Kelley's personal site and the apps it links to, all served from https://ryankelley7.github.io/. Each app has its own folder under `apps/`:
 
 - `apps/toastsite/`: the personal site and project hub, served at `/`.
+- `apps/nyc-golf/`: NYC Public Golf, served at `/nyc-golf/`.
 
 ## Verify
 

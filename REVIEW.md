@@ -28,7 +28,7 @@ A reviewer lists every changed file under these paths in the summary. I read tho
 - `.github/` (CI, the review workflow, the deploy workflow, the branch ruleset)
 - `scripts/verify` and `scripts/build-site` at the root (which apps get checked, and what gets deployed where), and every app's `scripts/verify`
 - Every `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, and `REVIEW.md` (agent and reviewer instructions)
-- `.claude/`, `.codex/`, `.geminiignore`, `.gitignore`, and every app's `env.example` (secrets handling and tool permissions)
+- `.claude/` at the root and in every app, `.codex/`, `.geminiignore`, `.gitignore`, and every app's `env.example` (secrets handling and tool permissions)
 
 In `apps/toastsite/`:
 
@@ -36,3 +36,10 @@ In `apps/toastsite/`:
 - Deploy configuration: `astro.config.mjs` (site URL and base path), and `public/CNAME` if a custom domain is added
 - Data migrations: none. There is no database.
 - `public/resume.pdf` and any other published file with personal details
+
+In `apps/nyc-golf/`:
+
+- The configs its `scripts/verify` points each tool at: `tsconfig.json`, `tsconfig.node.json`, `eslint.config.js`, `vite.config.ts`
+- Authentication and authorization code: `firestore.rules`, and `src/auth/`, where sign-in and invite-code code goes
+- Deploy configuration: `vite.config.ts` (its `base` must match the app's path in the root `scripts/build-site`), `firebase.json`, `.firebaserc`, `firestore.indexes.json`
+- Data migrations: `src/record.ts`, and any other code that reads, converts or replaces saved records (import, format upgrades, the later move to Firestore)

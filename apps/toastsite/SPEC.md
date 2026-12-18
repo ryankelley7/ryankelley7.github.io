@@ -4,7 +4,7 @@
 
 Ryan Kelley gets a live personal website at `https://ryankelley7.github.io/` that is the front door to everything he builds. It is a personal site first and a resume for recruiters second: a visitor (friend, collaborator or recruiter) should leave curious about Ryan and interested in working with him. Adding a project later means adding one file, not changing code.
 
-Since milestone one, NYC Public Golf runs at its own path on this site, `https://ryankelley7.github.io/nyc-golf/`, deployed from the `ryankelley7/nyc-golf` repo, and its row in the Projects section links to it. Ryan checked the live app on his phone before asking for the link, on 2026-12-17.
+Since milestone one, NYC Public Golf runs at its own path on this site, `https://ryankelley7.github.io/nyc-golf/`, deployed from `apps/nyc-golf/` in this repo, and its row in the Projects section links to it. Ryan checked the live app on his phone before asking for the link, on 2026-12-17.
 
 ## Requirements
 
@@ -82,7 +82,7 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 - A separate workflow builds the site and deploys it to GitHub Pages on every push to main. Ryan approved automatic deploys on merge on 2026-12-12.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request.
 - Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
-- This repo builds nothing at `/nyc-golf/`. That path belongs to the nyc-golf repo's own Pages site.
+- This app builds nothing at `/nyc-golf/`. That path belongs to `apps/nyc-golf/`, which the root `scripts/build-site` places there.
 
 ## Edge cases
 
@@ -103,8 +103,8 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 ## Out of scope
 
 - Placeholder projects. nyc-golf is the only entry.
-- Improving or deploying nyc-golf. That happens in its own repo; this site only links to it.
-- Listing `/nyc-golf/` in this site's sitemap, which covers only the pages this repo builds.
+- Improving or deploying nyc-golf. That happens in `apps/nyc-golf/`; this site only links to it.
+- Listing `/nyc-golf/` in this site's sitemap, which covers only the pages this app builds.
 - Reusing code from the old `Personal-Website` repo. This is a fresh start.
 - Anything taken from ummerr.com (layout, copy, tone, "living spec" framing, commit-count cards, project graph) or from Notion (logo, icons, illustrations, assets). The direction is inspired by Notion's feel only.
 - A theme toggle, contact form, analytics, comments or a CMS.

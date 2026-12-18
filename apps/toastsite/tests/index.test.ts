@@ -74,7 +74,7 @@ describe('page structure', () => {
     expect(await texts(page, '.project-destination')).toEqual(['ryankelley7.github.io/nyc-golf →']);
   });
 
-  test('nothing is built at /nyc-golf/, which the nyc-golf repo serves', async () => {
+  test('nothing is built at /nyc-golf/, which apps/nyc-golf fills', async () => {
     const top = (file: string) => relative(dist, file).split(sep)[0];
     expect((await filesUnder(dist)).filter((file) => /^nyc-golf(\.html)?$/.test(top(file)))).toEqual([]);
   });

@@ -26,6 +26,15 @@ if [ -z "$all" ]; then
   exit 1
 fi
 
+# Claude Code reads .claude/settings.json only from the folder it was started in, so each app keeps
+# an exact copy of the root's deny rules. A missing or different copy fails here, for every app.
+for app in $all; do
+  if ! cmp -s .claude/settings.json "apps/$app/.claude/settings.json"; then
+    echo "verify: apps/$app/.claude/settings.json must be an exact copy of .claude/settings.json." >&2
+    exit 1
+  fi
+done
+
 base=${VERIFY_BASE:-origin/main}
 changed=
 if git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
