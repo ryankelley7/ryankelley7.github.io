@@ -28,7 +28,7 @@ A reviewer lists every changed file under these paths in the summary. I read tho
 - `.github/` (CI, the review workflow, the deploy workflow, the branch ruleset)
 - `scripts/verify` and `scripts/build-site` at the root (which apps get checked, and what gets deployed where), and every app's `scripts/verify`
 - Every `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, and `REVIEW.md` (agent and reviewer instructions)
-- `.claude/`, `.codex/`, `.geminiignore`, `.gitignore`, and every app's `env.example` (secrets handling and tool permissions)
+- `.claude/` at the root and in every app, `.codex/`, `.geminiignore`, `.gitignore`, and every app's `env.example` (secrets handling and tool permissions)
 
 In `apps/toastsite/`:
 

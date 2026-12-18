@@ -7,7 +7,7 @@ Instructions for any coding agent working in this repository. This file holds th
 - `apps/<name>/` is one app, with its own code, tests, `package.json` and lockfile, `SPEC.md` and `AGENTS.md`. Read the app's AGENTS.md before working on it, and run its commands from its folder.
   - `apps/toastsite/`: my personal site and project hub, served at `/`.
   - `apps/nyc-golf/`: NYC Public Golf, served at `/nyc-golf/`.
-- The root holds what every app shares: these instructions, `REVIEW.md`, `HARNESS.md`, the CI and deploy workflows, the agent permission files, and `.nvmrc`, the Node version for every app.
+- The root holds what every app shares: these instructions, `REVIEW.md`, `HARNESS.md`, the CI and deploy workflows, the agent permission files, and `.nvmrc`, the Node version for every app. Each app also keeps an exact copy of `.claude/settings.json`, because Claude Code reads it only from the folder it was started in. Change the root file and the copies together: verify fails if they differ.
 - `scripts/build-site` builds every app and assembles the whole site in `_site/`, laid out as it is served. It is the only place that says which path serves each app.
 - Every app is served from the same origin, `https://ryankelley7.github.io`, so they all share its localStorage, sessionStorage, IndexedDB and cookies. Start every key an app stores with the app's folder name, and build every asset URL from the app's base path.
 
