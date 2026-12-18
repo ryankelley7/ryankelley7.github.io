@@ -4,7 +4,7 @@ For any reviewer of a pull request in this repo, human or AI.
 
 ## What to look for
 
-- Correctness first: behaviour that contradicts the SPEC.md of the app it changes (`apps/<name>/SPEC.md`), wrong results, unhandled edge cases, broken error paths, data loss.
+- Correctness first: behaviour that contradicts the spec, wrong results, unhandled edge cases, broken error paths, data loss. The spec is the SPEC.md of each app the PR changes (`apps/<name>/SPEC.md`). For a change outside `apps/`, it is the goal and edge cases in the PR description.
 - Security second: secrets in code or logs, injection, missing authorization checks, unsafe handling of untrusted input.
 - Report style only when it hides a bug. At most three nits per review, each labelled as a nit.
 

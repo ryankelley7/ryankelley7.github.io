@@ -20,7 +20,7 @@ Instructions for any coding agent working in this repository. This file holds th
 
 Run `./scripts/verify` from the repo root and show its output before saying work is done. If it fails, or you could not run it, say so and do not describe the work as finished.
 
-The root `scripts/verify` runs the `scripts/verify` of each app the branch changes, and of every app when a change touches anything outside `apps/`. An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` and nothing stack-specific.
+The root `scripts/verify` runs the `scripts/verify` of each app the branch changes, and of every app when a change touches anything outside `apps/`. Then it builds the whole site with `scripts/build-site`, as a deploy would. An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` and nothing stack-specific.
 
 ## Working rules
 

@@ -10,7 +10,7 @@ Ryan Kelley's personal site and the apps it links to, all served from https://ry
 ./scripts/verify
 ```
 
-Runs the checks of each app the current branch changes, or of every app when a change is outside `apps/`. CI runs the same script on every pull request, and on every push to main, where it checks every app.
+Runs the checks of each app the current branch changes, or of every app when a change is outside `apps/`, then builds the whole site as a deploy would. CI runs the same script on every pull request, and on every push to main, where it checks every app.
 
 ## Deploy
 
