@@ -1,0 +1,12 @@
+#!/bin/sh
+# The single definition of "done" for toastsite. The root scripts/verify runs it for agents, CI and me.
+# It runs this project's tests, typecheck and lint, then builds the site and enforces the
+# Lighthouse and size budgets from SPEC.md. The tests and the budgets need Google Chrome.
+# Keep `set -eu` so any failing command fails the script.
+set -eu
+cd "$(dirname "$0")/.."
+
+npm test
+npm run typecheck
+npm run lint
+npm run budgets

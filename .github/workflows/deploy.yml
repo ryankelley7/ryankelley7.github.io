@@ -1,5 +1,5 @@
 name: deploy
-# Builds the site and publishes it to GitHub Pages on every push to main.
+# Builds every app with scripts/build-site and publishes the assembled site to GitHub Pages on every push to main.
 # Pages must be enabled once with "GitHub Actions" as its source: Settings, Pages, Source.
 # Do that before the first merge to main, or the first deploy fails and has to be re-run.
 on:
@@ -22,11 +22,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - run: npm run build
+          cache-dependency-path: apps/*/package-lock.json
+      - run: ./scripts/build-site
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: _site
 
   deploy:
     name: deploy

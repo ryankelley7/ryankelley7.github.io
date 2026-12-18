@@ -1,0 +1,30 @@
+#!/bin/sh
+# Builds every app and assembles the whole site in _site/, laid out as it is served.
+# This is the only place that says which path serves each app, and each app's own config
+# (Astro's site and base, Vite's base) must agree with it. The deploy workflow publishes
+# _site/ as it is, so running this locally shows exactly what a deploy would serve.
+# Keep `set -eu` so any failing command fails the script.
+set -eu
+cd "$(dirname "$0")/.."
+
+rm -rf _site
+mkdir _site
+
+# app FOLDER PATH: builds apps/FOLDER and puts its dist/ at PATH on the site.
+# It installs the app's npm dependencies first when its node_modules is missing.
+app() {
+  if [ ! -d "apps/$1/node_modules" ]; then
+    (cd "apps/$1" && npm ci)
+  fi
+  (cd "apps/$1" && npm run build)
+  mkdir -p "_site$2"
+  cp -R "apps/$1/dist/." "_site$2"
+}
+
+app toastsite /
+
+# Every site needs a home page. Without one, an app line above has the wrong path.
+if [ ! -f _site/index.html ]; then
+  echo "build-site: _site/index.html is missing, so the site would have no home page." >&2
+  exit 1
+fi
