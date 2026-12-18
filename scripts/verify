@@ -35,6 +35,20 @@ for app in $all; do
   fi
 done
 
+# The template's placeholder verify must keep failing until kickoff configures it, so an app copied
+# from the template can never pass unchecked. Removing templates/app means removing this check too.
+if out=$(templates/app/scripts/verify 2>&1); then
+  echo "verify: templates/app/scripts/verify passed, but it must fail until kickoff configures it." >&2
+  exit 1
+fi
+case $out in
+  *"not configured yet"*) ;;
+  *)
+    printf 'verify: templates/app/scripts/verify failed for an unexpected reason:\n%s\n' "$out" >&2
+    exit 1
+    ;;
+esac
+
 base=${VERIFY_BASE:-origin/main}
 changed=
 if git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
