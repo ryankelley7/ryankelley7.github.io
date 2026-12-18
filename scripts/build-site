@@ -11,8 +11,14 @@ rm -rf _site
 mkdir _site
 
 # app FOLDER PATH: builds apps/FOLDER and puts its dist/ at PATH on the site.
-# It installs the app's npm dependencies first when its node_modules is missing.
+# It installs the app's npm dependencies first when its node_modules is missing. An app may not take a
+# path that an earlier app's files already use, because copying over them would mix two apps silently.
+# So list the app served at / first.
 app() {
+  if [ "$2" != / ] && [ -e "_site$2" ]; then
+    echo "build-site: $2 is already used by an earlier app, so apps/$1 cannot be served there." >&2
+    exit 1
+  fi
   if [ ! -d "apps/$1/node_modules" ]; then
     (cd "apps/$1" && npm ci)
   fi

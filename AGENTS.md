@@ -10,6 +10,7 @@ Instructions for any coding agent working in this repository. This file holds th
 - The root holds what every app shares: these instructions, `REVIEW.md`, `HARNESS.md`, the CI and deploy workflows, the agent permission files, and `.nvmrc`, the Node version for every app. Each app also keeps an exact copy of `.claude/settings.json`, because Claude Code reads it only from the folder it was started in. Change the root file and the copies together: verify fails if they differ.
 - `scripts/build-site` builds every app and assembles the whole site in `_site/`, laid out as it is served. It is the only place that says which path serves each app.
 - Every app is served from the same origin, `https://ryankelley7.github.io`, so they all share its localStorage, sessionStorage, IndexedDB and cookies. Start every key an app stores with the app's folder name, and build every asset URL from the app's base path.
+- `templates/app/` is the starting point for a new app: follow its KICKOFF.md. It is not an app, so verify and the site build skip it.
 
 ## How work gets specified
 

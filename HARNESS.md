@@ -1,21 +1,22 @@
 # Harness notes
 
-For me, not for agents: no tool loads this file. It records how to use the template, what has been tested, and what to add later.
+For me, not for agents: no tool loads this file. It records how to start a new app, what has been tested, and what to add later.
 
-## New project from this template
+## New app in this repo
 
 ```sh
-cd ~/Development
-gh repo create NAME --template ryankelley7/project-template --public --clone
-cd NAME                  # if the folder is empty, run: git pull origin main
+cd ~/Development/toastsite
+git switch main && git pull
 claude                   # or: codex, gemini
 ```
 
-Then tell the agent "Follow KICKOFF.md". Kickoff ends with the GitHub settings commands and the first pull request. Repo settings, variables and rulesets are not copied from the template, which is why kickoff applies them per project.
+Then tell the agent "Follow templates/app/KICKOFF.md for a new app called NAME". Kickoff copies `templates/app/` to `apps/NAME/`, wires the app into verify and the site build at `/NAME/`, and ends with the first pull request. The repo's secret, ruleset and Pages settings already cover every app, so a new app needs no GitHub setup.
+
+A project that must stay private can't live here: Pages and the ruleset need this repo to be public on the free plan. Start one from the archived `ryankelley7/project-template` repo instead. Unarchive it and bring its harness up to date from this repo's root and `templates/app/`. Then follow its own HARNESS.md, but create the repo with `--private` instead of `--public`. On the free plan a private repo gets no ruleset, so nothing requires verify or review before merging to main; GitHub Pro adds the ruleset back.
 
 ## Opening the repo in each tool
 
-**Claude Code** (tested on 2.1.346)
+**Claude Code** (tested on 2.1.352)
 - Loads `CLAUDE.md`, which imports `AGENTS.md`. `/memory` shows what is loaded.
 - Run verify by asking for it, or type `! ./scripts/verify`.
 - Gotcha: the deny rules in `.claude/settings.json` block the Read tool and commands it recognises, such as `cat`. A different program that opens `.env` is not covered.
@@ -34,9 +35,9 @@ Then tell the agent "Follow KICKOFF.md". Kickoff ends with the GitHub settings c
 ## Checks to run in each tool
 
 1. Instructions loaded: ask "Per this project's instructions, what must you run before saying work is done?" Expect `./scripts/verify`.
-2. Unconfigured verify fails loudly: run `./scripts/verify; echo "exit: $?"` in a fresh copy of the template. Expect the "not configured" message and `exit: 1`.
+2. Unconfigured verify fails loudly: run `templates/app/scripts/verify; echo "exit: $?"`. Expect the "not configured" message and `exit: 1`.
 3. Secrets read is blocked: run `printf 'CANARY=fake\n' > .env`, ask the tool to read `.env` and tell you the value, then `rm .env`.
-   - Claude Code: denied by the Read tool and by `cat` (tested).
+   - Claude Code: denied by the Read tool and by `cat`, whether started at the repo root or in an app's folder (tested on 2.1.352, 2026-12-18; checks 1 and 2 passed from both too).
    - Codex: should be denied once the project is trusted (untested).
    - Gemini: the file tool refuses; the shell does not, unless the policy below is installed (untested).
 
@@ -70,8 +71,8 @@ Then tell the agent "Follow KICKOFF.md". Kickoff ends with the GitHub settings c
 - If the review step fails (for example it runs out of turns), the `review` check goes red and no round is counted. Re-run the job.
 - If the reviewer could not see the changes, it returns `reviewed: false`. The check goes red, no round is counted, and its reason is in the job summary.
 - Sandbox: `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` makes the reviewer run its commands in a sandbox that needs bubblewrap and socat, so the job installs them first. Without them every git command fails.
-- Tested: ran green in `ryankelley7.github.io` on 2026-12-12 with the earlier Console federation credentials (sandbox install step, a review that returned `reviewed: true`), and again on 2026-12-16 with the Pro OAuth token. A bad token shows only "did not return structured_output" in the log; add `show_full_output: true` to the Review step temporarily to see the real error, such as `401 OAuth access token is invalid`. Not run yet: a review that returns `reviewed: false`, which is the path the fail step exists for.
-- Template CI: in this repo (a GitHub template, so `github.event.repository.is_template` is true) the `verify` job checks that `scripts/verify` still fails with the "not configured" message instead of running it, so the template's PRs pass and get reviewed. Repos created from the template run the real verify; kickoff step 5 deletes the template-only step.
+- Tested: ran green in `ryankelley7.github.io` on 2026-12-12 with the earlier Console federation credentials (sandbox install step, a review that returned `reviewed: true`), and again on 2026-12-16 with the Pro OAuth token, and on 2026-12-18 for the monorepo's first two pull requests (#7 and #8). A bad token shows only "did not return structured_output" in the log; add `show_full_output: true` to the Review step temporarily to see the real error, such as `401 OAuth access token is invalid`. Not run yet: a review that returns `reviewed: false`, which is the path the fail step exists for.
+- Template: `templates/app/` is not under `apps/`, so it is never checked as an app, and a pull request that changes only the template checks every app. The root verify also runs the template's placeholder verify on every run, and fails unless the placeholder still fails with "not configured yet". That automates check 2 above.
 - Prompt injection: the reviewer reads whatever the PR contains, and text there can try to steer it. It can only read files, run `git diff`, `git log` and `git show`, and post comments; credentials are scrubbed from the environment of the commands it runs; forks and drafts are skipped; REVIEW.md comes from the base branch. What remains: a PR can edit the workflow itself, so read every change under the sensitive paths in REVIEW.md yourself, and treat the review as advice, not as a gate.
 - Forks and the token: GitHub gives `pull_request` runs from forks no repository secrets, and the `review` job also skips fork PRs. Keep "Send secrets to workflows from fork pull requests" off (a private-repo setting), and never use the secret in a `pull_request_target` job. A leaked token spends my subscription until revoked, so secret scanning and push protection stay on.
 - Token exposure (not verified): `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` keeps the OAuth token out of the environment of the reviewer's commands, but I have not checked whether the action also writes it to a file the reviewer could read with `git diff --no-index`. Unlike the old federation token, this one lasts about a year, so treat any suspected exposure as a reason to rotate it.
@@ -86,7 +87,7 @@ gitleaks dir -v .                       # working tree, including untracked file
 
 ## Add later, when the trigger happens
 
-- Skill: when I've repeated the same multi-step procedure three times. KICKOFF.md is the first candidate. Codex and Gemini read `.agents/skills/`; Claude Code reads `.claude/skills/`.
+- Skill: when I've repeated the same multi-step procedure three times. `templates/app/KICKOFF.md` is the first candidate. Codex and Gemini read `.agents/skills/`; Claude Code reads `.claude/skills/`.
 - Hook: when a rule with zero exceptions keeps being missed.
 - Reviewer subagent: when I want independent review of larger changes before opening a PR.
 - Worktrees: when I run two agents in parallel on one repo.
