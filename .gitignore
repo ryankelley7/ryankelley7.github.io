@@ -8,6 +8,8 @@ secrets/
 # Personal agent settings
 .claude/settings.local.json
 CLAUDE.local.md
+# Agent worktrees: full copies of this repo that Claude Code creates here
+.claude/worktrees/
 
 # OS
 .DS_Store
@@ -19,7 +21,10 @@ Thumbs.db
 *.swp
 *~
 
-# Stack-specific entries are added below at kickoff
+# Stack-specific entries for every app, added at kickoff. A pattern without a leading slash matches in any folder.
+
+# The whole site, as scripts/build-site assembles it
+_site/
 
 # Node
 node_modules/

@@ -1,0 +1,54 @@
+#!/bin/sh
+# The single definition of "done" for this repo. Agents, CI and I all run this file.
+# It runs the scripts/verify of each app under apps/ that the current branch changes, compared with
+# origin/main (set VERIFY_BASE to compare with another ref). Uncommitted and untracked files count.
+# It checks every app instead when a change touches anything outside apps/ (the shared harness, the
+# workflows, these scripts), when nothing has changed, or when the base ref cannot be found.
+# Each app's own scripts/verify is the only place that knows that app's checks. This file only picks
+# the apps, and installs an app's npm dependencies first when its node_modules is missing.
+# Keep `set -eu` so any failing command fails the script.
+set -eu
+cd "$(dirname "$0")/.."
+
+all=$(find apps -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort)
+if [ -z "$all" ]; then
+  echo "verify: no apps found under apps/." >&2
+  exit 1
+fi
+
+base=${VERIFY_BASE:-origin/main}
+changed=
+if git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+  # One command at a time, so a failing git command stops the script instead of vanishing in a pipe.
+  committed=$(git diff --name-only --no-renames "$base"...HEAD)
+  uncommitted=$(git diff --name-only --no-renames HEAD)
+  untracked=$(git ls-files --others --exclude-standard)
+  changed=$(printf '%s\n%s\n%s\n' "$committed" "$uncommitted" "$untracked" | sed '/^$/d' | sort -u)
+else
+  echo "verify: $base not found, so every app is checked." >&2
+fi
+
+apps=
+if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qv '^apps/[^/][^/]*/'; then
+  # Every change is inside an app's folder, so only those apps need checking.
+  # An app the change deletes has nothing left to check.
+  for app in $(printf '%s\n' "$changed" | cut -d/ -f2 | sort -u); do
+    if [ -d "apps/$app" ]; then
+      apps="$apps $app"
+    fi
+  done
+fi
+if [ -z "$apps" ]; then
+  apps=$all
+fi
+
+echo "verify: checking" $apps
+for app in $apps; do
+  dir="apps/$app"
+  echo "==> $dir"
+  if [ -f "$dir/package-lock.json" ] && [ ! -d "$dir/node_modules" ]; then
+    (cd "$dir" && npm ci)
+  fi
+  "$dir/scripts/verify"
+done
+echo "verify: all checks passed for" $apps

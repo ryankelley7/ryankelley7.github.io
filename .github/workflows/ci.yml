@@ -16,12 +16,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The root scripts/verify compares the branch with its base to pick the apps to check.
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+          cache-dependency-path: apps/*/package-lock.json
+      # A pull request checks the apps it changes. A push to main has nothing to compare, so it checks every app.
       - run: ./scripts/verify
+        env:
+          VERIFY_BASE: origin/${{ github.base_ref || 'main' }}
 
   # AI review of pull requests. Runs only after verify passes; skips drafts and forks.
   # A skipped run counts as a passing check, so `verify` is the real merge gate.
