@@ -1,5 +1,5 @@
 #!/bin/sh
-# The single definition of "done" for this repo. Agents, CI and I all run this file.
+# The single definition of "done" for nyc-golf. The root scripts/verify runs it for agents, CI and me.
 # It runs this project's test, typecheck, lint and build commands.
 # Keep `set -eu` so any failing command fails the script.
 set -eu

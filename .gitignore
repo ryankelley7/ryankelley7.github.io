@@ -5,11 +5,11 @@ secrets/
 *.pem
 *.key
 
-# Personal agent settings
-.claude/settings.local.json
+# Personal agent settings, in whichever folder an agent was started
+**/.claude/settings.local.json
 CLAUDE.local.md
-# Agent worktrees: full copies of this repo that Claude Code creates here
-.claude/worktrees/
+# Agent worktrees: full copies of this repo that Claude Code creates
+**/.claude/worktrees/
 
 # OS
 .DS_Store
@@ -21,7 +21,7 @@ Thumbs.db
 *.swp
 *~
 
-# Stack-specific entries for every app, added at kickoff. A pattern without a leading slash matches in any folder.
+# Stack-specific entries for every app, added at kickoff. A pattern with no slash, or only a trailing one, matches in any folder.
 
 # The whole site, as scripts/build-site assembles it
 _site/
@@ -30,9 +30,27 @@ _site/
 node_modules/
 npm-debug.log*
 
-# Astro build output and generated types
+# Build output (Astro, Vite) and Astro's generated types
 dist/
 .astro/
 
-# Throwaway site copies the tests build
+# Throwaway site copies the toastsite tests build
 .test-builds/
+
+# Vitest coverage reports and Vite's local env files
+coverage/
+*.local
+
+# Logs (npm, and the Firebase CLI and emulators, which write numbered names such as firebase-debug.1.log)
+*.log
+firebase-debug.log*
+firebase-debug.*.log*
+
+# Firebase
+.firebase/
+# Emulator export staging folders, left behind when an export fails
+firebase-export-*/
+# Service-account keys. Firebase console downloads them as <project>-firebase-adminsdk-<id>-<hash>.json
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
