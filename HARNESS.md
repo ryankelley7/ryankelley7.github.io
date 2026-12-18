@@ -12,7 +12,16 @@ claude                   # or: codex, gemini
 
 Then tell the agent "Follow templates/app/KICKOFF.md for a new app called NAME". Kickoff copies `templates/app/` to `apps/NAME/`, wires the app into verify and the site build at `/NAME/`, and ends with the first pull request. The repo's secret, ruleset and Pages settings already cover every app, so a new app needs no GitHub setup.
 
-A project that must stay private can't live here: Pages and the ruleset need this repo to be public on the free plan. Start one from the archived `ryankelley7/project-template` repo instead. Unarchive it and bring its harness up to date from this repo's root and `templates/app/`. Then follow its own HARNESS.md, but create the repo with `--private` instead of `--public`. On the free plan a private repo gets no ruleset, so nothing requires verify or review before merging to main; GitHub Pro adds the ruleset back.
+A project that must stay private can't live here: Pages and the ruleset need this repo to be public on the free plan. Start it from the standalone template, kept in this repo's history as nyc-golf's first commit, which GitHub made from the template. Its files match the template's final version, except HARNESS.md: an older copy of this file, whose new-project section still points at the template repo, so skip that section.
+
+```sh
+cd ~/Development
+gh repo create NAME --private --clone &&
+  git -C toastsite archive f94525308fd48e0d920e4b291c24fd180b80a3e6:apps/nyc-golf | tar -x -C NAME &&
+  cd NAME && git add -A && git commit -m "Start from the project template" && git push -u origin HEAD:main
+```
+
+CI fails on that first push ("not configured yet") until kickoff wires up verify. Port any harness fixes made since then from this repo's root, but keep the template's own KICKOFF.md (`templates/app/KICKOFF.md` is for apps in this repo), then tell the agent "Follow KICKOFF.md". For a private repo on the free plan, kickoff's last three GitHub commands fail. That means no ruleset, so nothing requires verify or review before merging to main; GitHub Pro adds the ruleset back. It also means no secret scanning or push protection, so nothing blocks a commit that leaks the review token.
 
 ## Opening the repo in each tool
 
