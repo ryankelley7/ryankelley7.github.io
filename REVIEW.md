@@ -4,7 +4,7 @@ For any reviewer of a pull request in this repo, human or AI.
 
 ## What to look for
 
-- Correctness first: behaviour that contradicts SPEC.md, wrong results, unhandled edge cases, broken error paths, data loss.
+- Correctness first: behaviour that contradicts the SPEC.md of the app it changes (`apps/<name>/SPEC.md`), wrong results, unhandled edge cases, broken error paths, data loss.
 - Security second: secrets in code or logs, injection, missing authorization checks, unsafe handling of untrusted input.
 - Report style only when it hides a bug. At most three nits per review, each labelled as a nit.
 
@@ -25,11 +25,14 @@ For any reviewer of a pull request in this repo, human or AI.
 
 A reviewer lists every changed file under these paths in the summary. I read those changes myself before merging, whatever the review says.
 
-- `.github/` (CI, the review workflow, the branch ruleset)
-- `scripts/verify`
-- `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `REVIEW.md` (agent and reviewer instructions)
-- `.claude/`, `.codex/`, `.geminiignore`, `.gitignore`, `env.example` (secrets handling and tool permissions)
+- `.github/` (CI, the review workflow, the deploy workflow, the branch ruleset)
+- `scripts/verify` and `scripts/build-site` at the root (which apps get checked, and what gets deployed where), and every app's `scripts/verify`
+- Every `AGENTS.md`, `CLAUDE.md` and `GEMINI.md`, and `REVIEW.md` (agent and reviewer instructions)
+- `.claude/`, `.codex/`, `.geminiignore`, `.gitignore`, and every app's `env.example` (secrets handling and tool permissions)
+
+In `apps/toastsite/`:
+
 - Authentication and authorization code: none. This is a static site with no accounts.
-- Deploy configuration: `astro.config.mjs` (site URL and base path), `public/CNAME` if a custom domain is added, and the Pages deploy workflow under `.github/workflows/`
+- Deploy configuration: `astro.config.mjs` (site URL and base path), and `public/CNAME` if a custom domain is added
 - Data migrations: none. There is no database.
 - `public/resume.pdf` and any other published file with personal details

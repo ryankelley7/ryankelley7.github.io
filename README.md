@@ -1,0 +1,23 @@
+# ryankelley7.github.io
+
+Ryan Kelley's personal site and the apps it links to, all served from https://ryankelley7.github.io/. Each app has its own folder under `apps/`:
+
+- `apps/toastsite/`: the personal site and project hub, served at `/`.
+
+## Verify
+
+```sh
+./scripts/verify
+```
+
+Runs the checks of each app the current branch changes, or of every app when a change is outside `apps/`. CI runs the same script on every pull request, and on every push to main, where it checks every app.
+
+## Deploy
+
+Every push to main runs `.github/workflows/deploy.yml`, which builds every app with `scripts/build-site` and publishes the assembled `_site/` to GitHub Pages. `scripts/build-site` is the only place that says which path serves each app. Run it to see locally exactly what a deploy would serve.
+
+Pages has to be enabled once, with "GitHub Actions" as the source: repository Settings, then Pages, then Source.
+
+## Working on this repo
+
+Instructions for coding agents are in AGENTS.md, plus the AGENTS.md in each app's folder. Each app's feature spec is its SPEC.md, and the reviewer brief is REVIEW.md.

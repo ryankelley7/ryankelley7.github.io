@@ -1,4 +1,4 @@
-# ryankelley7.github.io
+# toastsite
 
 Ryan Kelley's personal website and project hub: the front door to everything he builds, for friends, collaborators and recruiters.
 
@@ -6,7 +6,7 @@ Built with Astro for GitHub Pages at https://ryankelley7.github.io/.
 
 ## Develop
 
-Needs Node 26 (`nvm use` reads `.nvmrc`).
+Needs Node 26 (`nvm use` finds the repo root's `.nvmrc`). Run these from this folder.
 
 ```sh
 npm ci          # install
@@ -20,7 +20,7 @@ npm run build   # static site in dist/
 ./scripts/verify
 ```
 
-Runs this project's tests, typecheck and lint, then builds the site and checks the budgets in SPEC.md: Lighthouse scores on mobile, transfer size and no third-party requests. CI runs the same script on every push to main and every pull request.
+Runs this project's tests, typecheck and lint, then builds the site and checks the budgets in SPEC.md: Lighthouse scores on mobile, transfer size and no third-party requests. CI runs it through the root `scripts/verify` on every pull request that changes this folder or anything outside `apps/`, and on every push to main.
 
 The tests and the budgets drive the Google Chrome installed on your machine. If it lives somewhere unusual, set `CHROME_PATH` to its binary.
 
@@ -34,7 +34,7 @@ The tests and the budgets drive the Google Chrome installed on your machine. If 
 
 ## Deploy
 
-Every push to main runs `.github/workflows/deploy.yml`, which builds the site and publishes it to GitHub Pages. Pages has to be enabled once, with "GitHub Actions" as the source: repository Settings, then Pages, then Source. Do it before the first merge to main; otherwise the first deploy fails and has to be re-run from the Actions tab.
+Every push to main runs the root deploy workflow, which builds this app with the root `scripts/build-site`, places it at `/`, and publishes the whole site to GitHub Pages.
 
 ## Font
 
@@ -42,4 +42,4 @@ The serif is Newsreader, from https://github.com/productiontype/Newsreader, unde
 
 ## Working on this repo
 
-Instructions for coding agents are in AGENTS.md. The current feature spec is SPEC.md, and the reviewer brief is REVIEW.md.
+Instructions for coding agents are in this folder's AGENTS.md and the root AGENTS.md. The current feature spec is SPEC.md, and the reviewer brief is the root REVIEW.md.

@@ -8,9 +8,13 @@ default_permissions = "project"
 extends = ":workspace"
 
 [permissions.project.filesystem]
-glob_scan_max_depth = 3
+# Caps how deep deny globs are expanded on Linux, WSL and Windows. Each app sits one folder deeper
+# here (apps/<name>/) than in a single-app repo, so this is one more than the template's 3.
+glob_scan_max_depth = 4
 
 [permissions.project.filesystem.":workspace_roots"]
 "**/.env" = "deny"
 "**/.env.*" = "deny"
 "secrets" = "deny"
+# Each app's own secrets/ folder, such as apps/<name>/secrets/.
+"**/secrets/**" = "deny"
