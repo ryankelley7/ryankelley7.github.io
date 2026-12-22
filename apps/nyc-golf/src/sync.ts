@@ -255,10 +255,13 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
 
   // Links the browser to an account that now holds everything the browser's record did at `start`.
   function adopt(start: Courses, account: Answer): void {
+    // An older version of the page may have saved here meanwhile and dropped every id. The rounds it
+    // kept are given back the ids they had, or they would all look deleted and logged again.
+    const now = store.record.courses;
+    const since = renameRounds(now, combineRecords({ courses: start, deleted: [] }, now).renamed);
     // The account may have the same rounds under other ids, so changes made since are matched to those.
     const { renamed } = combineRecords({ courses: account.courses, deleted: [] }, start);
-    const since = changesBetween(renameRounds(start, renamed), renameRounds(store.record.courses, renamed));
-    save(applyChanges(since, { courses: account.courses, deleted: [] }).courses, account);
+    save(carryOver(renameRounds(start, renamed), renameRounds(since, renamed), account.courses), account);
   }
 
   async function pass(): Promise<void> {

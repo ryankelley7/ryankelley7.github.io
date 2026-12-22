@@ -682,6 +682,24 @@ describe("a link that was lost or no longer fits", () => {
     expect(next.ids("ballyowen")).toEqual(["r1", "r2"]);
   });
 
+  it.each([
+    ["linking it", [round("x1"), round("x2", "2026-10-02")], ["r1", "r2"], (tab: Tab) => tab.sync.run()],
+    ["adding it to the account", [round("mine", "2026-11-01")], ["r1", "r2", "mine"], (tab: Tab) => tab.sync.add()],
+  ])("keeps the account's ids when an older page saves the record without any while %s", async (_, rounds, ids, link) => {
+    const tab = open("al", save(new MemoryStorage(), { ballyowen: played(...rounds) }));
+    if (rounds.length === 1) await tab.sync.run();
+    tab.backend.during = () => {
+      const unnamed = [...rounds, round("later", "2026-12-01")].map(({ date, score, notes }) => ({ date, score, notes }));
+      save(tab.storage, { ballyowen: { played: true, rounds: unnamed } });
+    };
+    await link(tab);
+    await tab.sync.run();
+    expect(tab.sync.linked).toBe(true);
+    expect(serverIds("ballyowen")).toEqual([...ids, expect.any(String)]);
+    expect(server.courses("al").ballyowen?.rounds.at(-1)?.date).toBe("2026-12-01");
+    expect(server.account("al").deleted).toEqual([]);
+  });
+
   it("does not read a missing account record as everything deleted", async () => {
     const tab = await linked();
     server.records.delete("al");
