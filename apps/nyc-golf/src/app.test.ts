@@ -77,6 +77,8 @@ function setup(options: { wide?: boolean; saved?: unknown; storage?: MemoryStora
 }
 
 const round = (date: string, score: number | null = 90, notes = "") => ({ date, score, notes });
+// Every round is saved with an id.
+const anId = expect.stringMatching(/^[0-9a-f]{32}$/);
 
 describe("page text", () => {
   it("keeps the prototype's intro, help, storage notice and data sources, with Tap for Click", () => {
@@ -316,7 +318,7 @@ describe("logging a round", () => {
     byText("button.name", "Ballyowen").click();
     expect(one<HTMLInputElement>('[name="date"]').value).toBe("2026-12-17");
     logRound({ date: "2026-10-12", score: " 84 ", notes: "  Blue tees " });
-    expect(saved().courses.ballyowen).toEqual({ played: true, rounds: [{ date: "2026-10-12", score: 84, notes: "Blue tees" }] });
+    expect(saved().courses.ballyowen).toEqual({ played: true, rounds: [{ id: anId, date: "2026-10-12", score: 84, notes: "Blue tees" }] });
     expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, played");
     expect(byText("button.name", "Ballyowen").getAttribute("aria-expanded")).toBe("true");
     expect(one<HTMLInputElement>('[name="date"]').value).toBe("2026-12-17");
@@ -329,7 +331,7 @@ describe("logging a round", () => {
     const { byText, logRound, saved } = setup();
     byText("button.name", "Ballyowen").click();
     logRound({ score: "" });
-    expect(saved().courses.ballyowen.rounds).toEqual([{ date: "2026-12-17", score: null, notes: "" }]);
+    expect(saved().courses.ballyowen.rounds).toEqual([{ id: anId, date: "2026-12-17", score: null, notes: "" }]);
   });
 
   it.each([

@@ -1,15 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   CORRUPT_PREFIX,
+  OWNER_KEY,
   RECORD_KEY,
+  REPLACED_PREFIX,
   createRecordStore,
   isRoundDate,
+  newId,
   parseImport,
+  parseRecordText,
+  recordText,
   summarizeImport,
   validateEntry,
   validateRecord,
   validateRound,
   type Result,
+  type SyncState,
 } from "./record";
 import { MemoryStorage } from "./test-helpers";
 
@@ -24,6 +30,8 @@ function error<T>(result: Result<T>): string {
 }
 
 const NOW = new Date("2026-12-17T14:00:00.000Z");
+// A round that was saved or imported without an id gets a random one.
+const anId = expect.stringMatching(/^[0-9a-f]{32}$/) as unknown as string;
 
 describe("round dates", () => {
   it("accepts real dates on or after 1900-01-01, including future ones", () => {
@@ -41,7 +49,8 @@ describe("round dates", () => {
 
 describe("validateRound", () => {
   it("keeps a valid round and drops unknown fields", () => {
-    expect(value(validateRound({ date: "2026-10-12", score: 84, notes: "Blue tees", extra: 1 }))).toStrictEqual({
+    expect(value(validateRound({ id: "r1", date: "2026-10-12", score: 84, notes: "Blue tees", extra: 1 }))).toStrictEqual({
+      id: "r1",
       date: "2026-10-12",
       score: 84,
       notes: "Blue tees",
@@ -49,8 +58,9 @@ describe("validateRound", () => {
   });
 
   it("fills a missing score with null and missing notes with an empty string, and trims notes", () => {
-    expect(value(validateRound({ date: "2026-10-12" }))).toEqual({ date: "2026-10-12", score: null, notes: "" });
+    expect(value(validateRound({ date: "2026-10-12" }))).toEqual({ id: anId, date: "2026-10-12", score: null, notes: "" });
     expect(value(validateRound({ date: "2026-10-12", score: null, notes: "  windy  " }))).toEqual({
+      id: anId,
       date: "2026-10-12",
       score: null,
       notes: "windy",
@@ -75,6 +85,49 @@ describe("validateRound", () => {
     expect(error(validateRound({ date: "2026-10-12", notes: 5 }))).toBe("the notes are not text");
     expect(error(validateRound(null))).toBe("the round is not an object");
     expect(error(validateRound([]))).toBe("the round is not an object");
+  });
+});
+
+describe("round ids", () => {
+  const idsOf = (rounds: unknown[]) => value(validateEntry({ rounds })).rounds.map((round) => round.id);
+
+  it("keeps a usable id of 1 to 64 characters", () => {
+    expect(idsOf([{ id: "a", date: "2026-10-12" }, { id: "x".repeat(64), date: "2026-10-12" }])).toEqual(["a", "x".repeat(64)]);
+  });
+
+  it("gives a missing, unusable or repeated id a new one instead of rejecting the round", () => {
+    const rounds = [undefined, "", "x".repeat(65), 7, null, "a", "a"].map((id) => ({ id, date: "2026-10-12" }));
+    const ids = idsOf(rounds);
+    expect(ids.map((id) => id === "a")).toEqual([false, false, false, false, false, true, false]);
+    expect(ids.filter((id) => id !== "a")).toEqual(Array.from({ length: 6 }, () => anId));
+    expect(new Set(ids).size).toBe(7);
+  });
+
+  it("counts an id as repeated anywhere in the same record, not only on the same course", () => {
+    const round = { id: "a", date: "2026-10-12" };
+    const record = value(validateRecord({ version: 1, courses: { one: { rounds: [round] }, two: { rounds: [round] } } }));
+    expect(record.courses.one?.rounds[0]?.id).toBe("a");
+    expect(record.courses.two?.rounds[0]?.id).toEqual(anId);
+  });
+
+  it("are random and never the same twice", () => {
+    expect(new Set(Array.from({ length: 100 }, newId)).size).toBe(100);
+  });
+});
+
+describe("the text an account holds", () => {
+  it("is the same JSON as an export, without line breaks, and reads back the same", () => {
+    const record = value(parseImport('{"__proto__":{"played":true},"ballyowen":{"rounds":[{"id":"r1","date":"2026-10-12"}]}}'));
+    const text = recordText(record.courses);
+    expect(text).not.toContain("\n");
+    expect(JSON.parse(text)).toEqual(JSON.parse(JSON.stringify(record)));
+    expect(value(parseRecordText(text))).toEqual(record);
+  });
+
+  it("is refused when it is not JSON or fails the validator", () => {
+    expect(error(parseRecordText("{oops"))).toBe("the record is not valid JSON");
+    expect(error(parseRecordText(""))).toBe("the record is not valid JSON");
+    expect(error(parseRecordText('{"version":2,"courses":{}}'))).toContain("version 2");
   });
 });
 
@@ -143,7 +196,7 @@ describe("parseImport", () => {
       ),
     );
     expect(record.version).toBe(1);
-    expect(record.courses["rock-spring"]).toEqual({ played: true, rounds: [{ date: "2026-09-01", score: null, notes: "fun" }] });
+    expect(record.courses["rock-spring"]).toEqual({ played: true, rounds: [{ id: anId, date: "2026-09-01", score: null, notes: "fun" }] });
     expect(record.courses["knoll-west"]).toEqual({ played: false, rounds: [] });
   });
 
@@ -203,7 +256,7 @@ describe("record store", () => {
     const { store } = setup(
       JSON.stringify({ version: 1, courses: { "rock-spring": { played: false, rounds: [{ date: "2026-09-01" }] } } }),
     );
-    expect(store.entry("rock-spring")).toEqual({ played: true, rounds: [{ date: "2026-09-01", score: null, notes: "" }] });
+    expect(store.entry("rock-spring")).toEqual({ played: true, rounds: [{ id: anId, date: "2026-09-01", score: null, notes: "" }] });
   });
 
   it.each([
@@ -279,15 +332,15 @@ describe("record store", () => {
 
   it("refuses to unmark a course that has rounds", () => {
     const { store } = setup();
-    store.addRound("ballyowen", { date: "2026-10-12", score: 80, notes: "" });
+    store.addRound("ballyowen", { id: "r1", date: "2026-10-12", score: 80, notes: "" });
     expect(store.togglePlayed("ballyowen")).toBe(false);
     expect(store.entry("ballyowen").played).toBe(true);
   });
 
   it("marks a course played when a round is logged, and keeps it played when rounds are deleted", () => {
     const { storage, store } = setup();
-    store.addRound("ballyowen", { date: "2026-10-12", score: 80, notes: "" });
-    store.addRound("ballyowen", { date: "2026-10-13", score: null, notes: "" });
+    store.addRound("ballyowen", { id: "r1", date: "2026-10-12", score: 80, notes: "" });
+    store.addRound("ballyowen", { id: "r2", date: "2026-10-13", score: null, notes: "" });
     store.deleteRound("ballyowen", 0);
     store.deleteRound("ballyowen", 0);
     expect(store.entry("ballyowen")).toEqual({ played: true, rounds: [] });
@@ -313,5 +366,160 @@ describe("record store", () => {
     expect(store.readCopy(`${CORRUPT_PREFIX}2026-12-02T00:00:00.000Z`)).toBe("b");
     store.deleteCopy(`${CORRUPT_PREFIX}2026-12-01T00:00:00.000Z`);
     expect(store.corruptCopies()).toEqual([`${CORRUPT_PREFIX}2026-12-02T00:00:00.000Z`]);
+  });
+});
+
+describe("new round ids in the store", () => {
+  const oldRecord = { version: 1, courses: { ballyowen: { played: true, rounds: [{ date: "2026-10-12", score: 80, notes: "" }] } } };
+
+  it("are saved straight away, so every later visit finds the same ones", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(RECORD_KEY, JSON.stringify(oldRecord));
+    const store = createRecordStore(() => storage, () => NOW);
+    store.load();
+    const id = store.entry("ballyowen").rounds[0]?.id;
+    expect(id).toEqual(anId);
+    expect(JSON.parse(storage.getItem(RECORD_KEY) ?? "").courses.ballyowen.rounds[0].id).toBe(id);
+    store.load();
+    expect(store.entry("ballyowen").rounds[0]?.id).toBe(id);
+  });
+
+  it("are not reported as a failed save when there is no room, since nothing the person did is lost", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(RECORD_KEY, JSON.stringify(oldRecord));
+    storage.failWrites = true;
+    const store = createRecordStore(() => storage, () => NOW);
+    store.load();
+    expect(store.entry("ballyowen").rounds).toHaveLength(1);
+    expect(store.saveFailed).toBe(false);
+    expect(store.hasUnsavedChanges).toBe(false);
+  });
+});
+
+describe("a record linked to an account", () => {
+  const round = { id: "r1", date: "2026-10-12", score: 80, notes: "" };
+  const courses = { ballyowen: { played: true, rounds: [round] } };
+  const link: SyncState = { uid: "al", name: "Al", joined: 5, courses };
+  const setup = (sync?: unknown) => {
+    const storage = new MemoryStorage();
+    if (sync !== undefined) storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses, sync }));
+    const store = createRecordStore(() => storage, () => NOW);
+    store.load();
+    return { storage, store, saved: () => JSON.parse(storage.getItem(RECORD_KEY) ?? "null") };
+  };
+
+  it("is saved with its link in one write, and the owner separately", () => {
+    const { storage, store, saved } = setup();
+    expect(store.commit(courses, link)).toBe(true);
+    expect(saved()).toEqual({ version: 1, courses, sync: link });
+    expect(JSON.parse(storage.getItem(OWNER_KEY) ?? "")).toEqual({ uid: "al", name: "Al" });
+    store.togglePlayed("knoll-west");
+    expect(saved().sync).toEqual(link);
+    expect(saved().courses["knoll-west"].played).toBe(true);
+  });
+
+  it("never exports the link, or keeps it in a copy set aside", () => {
+    const { storage, store } = setup(link);
+    expect(JSON.parse(store.exportText())).toEqual({ version: 1, courses });
+    const key = store.setAside() ?? "";
+    expect(key).toBe(`${REPLACED_PREFIX}2026-12-17T14:00:00.000Z`);
+    expect(JSON.parse(storage.getItem(key) ?? "")).toEqual({ version: 1, courses });
+    expect(store.setAside()).toBe(`${REPLACED_PREFIX}2026-12-17T14:00:00.001Z`);
+    expect(store.replacedCopies()).toHaveLength(2);
+    expect(store.corruptCopies()).toEqual([]);
+  });
+
+  it("changes nothing when a sync's result cannot be saved", () => {
+    const { storage, store, saved } = setup(link);
+    storage.failWrites = true;
+    expect(store.commit({}, null)).toBe(false);
+    expect(store.setAside()).toBeNull();
+    expect(store.record.courses).toEqual(courses);
+    expect(store.sync).toEqual(link);
+    expect(saved()).toEqual({ version: 1, courses, sync: link });
+    expect(store.saveFailed).toBe(false);
+  });
+
+  it("never lets a sync's result replace changes that could not be saved", () => {
+    const { storage, store } = setup(link);
+    storage.failWrites = true;
+    store.togglePlayed("knoll-west");
+    storage.failWrites = false;
+    expect(store.refresh()).toBe(false);
+    expect(store.commit({}, link)).toBe(false);
+    expect(store.entry("knoll-west").played).toBe(true);
+  });
+
+  it("reads what another tab saved when it is refreshed, and nothing when storage is unavailable", () => {
+    const { storage, store } = setup(link);
+    storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: {}, sync: link }));
+    expect(store.refresh()).toBe(true);
+    expect(store.record.courses).toEqual({});
+    const blocked = createRecordStore(() => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    }, () => NOW);
+    blocked.togglePlayed("ballyowen");
+    expect(blocked.refresh()).toBe(false);
+    expect(blocked.entry("ballyowen").played).toBe(true);
+  });
+
+  it("marks an import, so the next sync replaces the account's record", () => {
+    const { store, saved } = setup({ ...link, sent: { rounds: ["r1"], played: [] } });
+    const file = { version: 1 as const, courses: { "rock-spring": { played: true, rounds: [] } } };
+    store.replace(file);
+    expect(saved()).toEqual({ ...file, sync: { ...link, courses: file.courses, replace: anId } });
+    const first = store.sync?.replace;
+    store.replace(file);
+    expect(store.sync?.replace).not.toBe(first);
+  });
+
+  it("does not link a browser by importing", () => {
+    const { store, saved } = setup();
+    store.replace({ version: 1, courses });
+    expect(saved()).toEqual({ version: 1, courses });
+  });
+
+  it.each([
+    ["is missing", undefined],
+    ["is not an object", "al"],
+    ["has no account id", { ...link, uid: "" }],
+    ["has no name", { ...link, name: undefined }],
+    ["has no joining time", { ...link, joined: "5" }],
+    ["has no last-synced copy", { ...link, courses: undefined }],
+    ["has a last-synced copy that fails the validator", { ...link, courses: { ballyowen: { played: "yes" } } }],
+    ["has a last-synced round without an id", { ...link, courses: { ballyowen: { rounds: [{ date: "2026-10-12" }] } } }],
+    ["has a malformed list of what was sent", { ...link, sent: { rounds: [1], played: [] } }],
+    ["has a malformed import mark", { ...link, replace: true }],
+  ])("drops a link that %s, keeping the record", (_, sync) => {
+    const { store } = setup(sync ?? null);
+    expect(store.sync).toBeNull();
+    expect(store.record.courses).toEqual(courses);
+  });
+
+  it("knows whose record it is from the link, or from the saved owner when the link is lost", () => {
+    const { storage, store } = setup(link);
+    storage.setItem(OWNER_KEY, JSON.stringify({ uid: "sam", name: "Sam" }));
+    expect(store.owner).toEqual({ uid: "al", name: "Al" });
+    storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses }));
+    store.load();
+    expect(store.owner).toEqual({ uid: "sam", name: "Sam" });
+    for (const bad of ["{oops", "null", '{"uid":5,"name":"Al"}', '{"uid":"al"}']) {
+      storage.setItem(OWNER_KEY, bad);
+      expect(store.owner, bad).toBeNull();
+    }
+  });
+
+  it("tells listeners about changes made here, not about loads or syncs", () => {
+    const { store } = setup(link);
+    let changes = 0;
+    store.onChange(() => (changes += 1));
+    store.load();
+    store.commit(courses, link);
+    expect(changes).toBe(0);
+    store.togglePlayed("knoll-west");
+    store.addRound("knoll-west", round);
+    store.deleteRound("knoll-west", 0);
+    store.replace({ version: 1, courses });
+    expect(changes).toBe(4);
   });
 });
