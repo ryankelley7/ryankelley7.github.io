@@ -259,6 +259,8 @@ export interface RecordStore {
   readonly saveFailed: boolean;
   /** A change made here could not be saved, so the record in memory is its only copy. */
   readonly hasUnsavedChanges: boolean;
+  /** The saved data cannot be read, and is left as it is because nothing may be written (see hold). */
+  readonly leftUnreadable: boolean;
   /** The account this browser's record is linked to, or null. */
   readonly sync: SyncState | null;
   /** The person this record belongs to, known even when `sync` has been lost. */
@@ -500,6 +502,9 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     },
     get hasUnsavedChanges() {
       return unsaved;
+    },
+    get leftUnreadable() {
+      return leftAlone;
     },
     get sync() {
       return sync;

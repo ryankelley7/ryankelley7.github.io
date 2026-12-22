@@ -327,6 +327,11 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
         label: "copy from",
         heading: "Saved data that could not be read",
         text: `This browser held saved data the app could not read. The app kept a copy and started with an empty record. Download each copy to keep it${orDelete}.`,
+    if (store.leftUnreadable) {
+      parts.push(
+        `<p class="notice notice-warning">This browser holds saved data the app cannot read. It stays as it is while you look around.</p>`,
+      );
+    }
       }),
       copiesHtml({
         id: "replaced-heading",

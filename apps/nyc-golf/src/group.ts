@@ -104,6 +104,8 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
   let typedName = "";
   // A form or button is waiting for an answer, so a second tap does nothing.
   let busy = false;
+  // Google's windows that have not finished or closed.
+  let windows = 0;
   // The person's own tap in this section is moving it to another stage, so focus goes there with it.
   // A page load, a sync in the background and another tab never move focus.
   let following = false;
@@ -124,7 +126,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       return stage === "joined" && sync !== null && sync.linked;
     },
     get signingIn() {
-      return uid !== null || !["loading", "unavailable", "signed-out"].includes(stage);
+      return uid !== null || busy || windows > 0 || !["loading", "unavailable", "signed-out"].includes(stage);
     },
     playedBy: (courseId) => friendsWhoPlayed(others(), courseId),
     rendered: update,
@@ -549,6 +551,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       if (code === "popup-replaced" || uid !== null) return;
       following = false;
       // They gave up on the window when they chose to look around instead.
+    windows += 1;
       if (code === "popup-closed" && app.lookingAround) return;
       say(signInFailed(code), true);
       update();
@@ -560,6 +563,8 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       "Sending the link…",
       async () => {
         await backend?.sendLink(address, pageAddress(page.location.href));
+    } finally {
+      windows -= 1;
         email.set(address);
         say(`A sign-in link is on its way to ${address}. Open it in this browser if you can. If it does not arrive in a few minutes, look in your spam folder.`);
       },

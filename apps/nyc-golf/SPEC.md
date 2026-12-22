@@ -115,7 +115,7 @@ Looking around
 - Nothing is written to the record, not even the ids and copies that loading a record can save. A record this browser already holds is never changed, moved or deleted. It is shown, and Export is there whenever it holds anything. Copies of records can be downloaded but not deleted. Changes that could not be saved earlier stay on the page. A half-typed round goes, as it does when a friend's list is opened.
 - The storage notice says that nothing is saved while looking around, and that a record already here stays as it is.
 - "Sign in" ends looking around: the full choices come back, focus moves to the first of them that can be used, and the signed-out app is as it was, with the record it holds.
-- The choice is remembered in localStorage as `nyc-golf-browse-v1`, and applies from the first draw of the next visit. It is forgotten when the person signs in or presses "Sign in". Other tabs follow it both ways, except one where someone is signed in or signing in. Without storage it lasts until the page is closed.
+- The choice is remembered in localStorage as `nyc-golf-browse-v1`, and applies from the first draw of the next visit. It is forgotten when the person signs in or presses "Sign in". Other tabs follow it both ways, except one where someone is signed in or signing in, which includes a Google window that is still open and a link being sent. Without storage it lasts until the page is closed.
 - Opening a sign-in link, and an error while signing in, also end it, so they always show the full section. The one exception is a Google window left open or closed after choosing to look around: the person has given up on it, so its closing is not reported. If they finish signing in there after all, they are signed in.
 - When a production build has no Firebase project, there is no Friends section, so there is no such button and a remembered choice is ignored.
 
@@ -239,7 +239,7 @@ Hosting
 - The person was removed from the group: friends' records disappear, their own record stays in the browser, and the join form shows again.
 - Two friends with the same name: both are listed.
 - The app is opened at an address that is not an authorized domain: signing in fails with a message saying it does not work at this address, and the browser's record works as before.
-- Looking around in a browser that already holds a record: the record is shown and can be exported, and what is stored stays the same to the byte, also after a reload and after "Sign in". A record that cannot be read is left alone too, and is copied aside as usual once looking around ends.
+- Looking around in a browser that already holds a record: the record is shown and can be exported, and what is stored stays the same to the byte, also after a reload and after "Sign in". A record that cannot be read is left alone too, with a notice that says it exists and stays as it is, and is copied aside as usual once looking around ends.
 - No friends have joined yet: the leaderboard shows only the person, and says how to invite others.
 
 ## Out of scope

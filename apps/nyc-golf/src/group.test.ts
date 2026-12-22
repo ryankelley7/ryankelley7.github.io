@@ -333,6 +333,8 @@ describe("looking around", () => {
     expectFolded(page);
     expect(storage.getItem(RECORD_KEY)).toBe("{broken");
     expect(page.app.store.corruptCopies()).toEqual([]);
+    const notice = "This browser holds saved data the app cannot read. It stays as it is while you look around.";
+    expect(page.one('[data-part="notices"]').textContent).toContain(notice);
     await page.press("Sign in");
     const [copy = ""] = page.app.store.corruptCopies();
     expect(copy.startsWith(CORRUPT_PREFIX)).toBe(true);
@@ -463,6 +465,25 @@ describe("looking around", () => {
   });
 
   it("is forgotten when the person signs in, here or in another tab", async () => {
+  it.each([
+    ["Google's window is open", "signInWithGoogle", "Continue with Google"],
+    ["a sign-in link is being sent", "sendLink", "Email me a link"],
+  ] as const)("is not followed from another tab while %s", async (_, call, label) => {
+    const page = await mount();
+    let fail = () => {};
+    vi.spyOn(page.backend, call).mockReturnValueOnce(new Promise((_, reject) => (fail = () => reject(new BackendError("popup-closed")))));
+    page.one<HTMLInputElement>("#group-email").value = "al@example.test";
+    await page.press(label);
+    page.storage.setItem(BROWSE_KEY, "1");
+    tellOtherTab(BROWSE_KEY);
+    expectFull(page);
+    fail();
+    await settle();
+    expect(page.text()).toContain("The Google window closed");
+    tellOtherTab(BROWSE_KEY);
+    expect(page.app.lookingAround).toBe(true);
+  });
+
     server.addMember("al", "Al");
     const page = await mount({ storage: remembered() });
     page.backend.setPerson(AL);
