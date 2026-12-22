@@ -42,13 +42,13 @@ afterAll(async () => {
 });
 
 /** Opens the page for this person in a profile of its own, and waits until `ready` is on screen. */
-async function open(width: number, as: string, ready: string, saved?: string): Promise<Page> {
+async function open(width: number, as: string, ready: string, saved: Record<string, string> = {}): Promise<Page> {
   if (!browser) throw new Error("Chrome is not running.");
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   await page.setViewport({ width, height: 800 });
   await page.goto(url);
-  if (saved) await page.evaluate((text) => localStorage.setItem("nyc-golf-record-v1", text), saved);
+  await page.evaluate((items) => Object.entries(items).forEach(([key, value]) => localStorage.setItem(key, value)), saved);
   await page.goto(`${url}?as=${as}`);
   await page.waitForSelector(ready);
   return page;
@@ -85,7 +85,17 @@ async function sizesThatScrollSideways(page: Page): Promise<string[]> {
   return sizes;
 }
 
-const OWN_RECORD = JSON.stringify({ version: 1, courses: { ballyowen: { played: true, rounds: [] } } });
+/** Tapping a friend goes to the top of what has changed: the line naming them, then their wall. */
+async function expectAtTheLine(page: Page): Promise<void> {
+  const [line, wall] = await page.$$eval("[data-part=viewing], #played-heading", (elements) =>
+    elements.map((element) => element.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })),
+  );
+  expect(Math.abs(line?.top ?? Infinity)).toBeLessThan(1);
+  expect(wall?.top).toBeGreaterThan(line?.bottom ?? Infinity);
+  expect(wall?.bottom).toBeLessThan(800);
+}
+
+const OWN_RECORD = { "nyc-golf-record-v1": JSON.stringify({ version: 1, courses: { ballyowen: { played: true, rounds: [] } } }) };
 const JOINED = ["friend", "friend", "refresh", "rename", "sign-out"];
 
 describe.each([320, 393, 639, 640, 844, 1280])("at %i px wide", (width) => {
@@ -109,13 +119,7 @@ describe.each([320, 393, 639, 640, 844, 1280])("at %i px wide", (width) => {
     expect(await left("[data-group=board] li")).toBe(await left("[data-part=friends]"));
     await page.click("[data-uid=wide]");
     await page.waitForSelector("[data-action=back]");
-    // Tapping a friend goes to the top of what has changed: the line naming them, then their wall.
-    const [line, wall] = await page.$$eval("[data-part=viewing], #played-heading", (elements) =>
-      elements.map((element) => element.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })),
-    );
-    expect(line?.top).toBeGreaterThan(0);
-    expect(wall?.top).toBeGreaterThan(line?.bottom ?? Infinity);
-    expect(wall?.bottom).toBeLessThan(800);
+    await expectAtTheLine(page);
     await page.click("[data-action=open]");
     await page.waitForSelector(".details .rounds li");
     expect(await page.$$("[data-action=toggle], .round-form, .del")).toEqual([]);
@@ -137,4 +141,18 @@ describe.each([320, 393, 639, 640, 844, 1280])("at %i px wide", (width) => {
     expect(await sizesThatScrollSideways(page)).toEqual([]);
     await page.browserContext().close();
   });
+});
+
+it.each([0, 1, 3])("goes to the line naming a friend with %i records set aside listed above it", async (count) => {
+  const aside = Array.from({ length: count }, (_, i) => [`nyc-golf-record-v1-replaced-2026-12-0${i + 1}T10:00:00.000Z`, "{}"]);
+  const page = await open(393, "al", "[data-action=friend]", Object.fromEntries(aside));
+  expect(await page.$$("[data-action=download-copy]")).toHaveLength(count);
+  await page.click("[data-uid=sam]");
+  await page.waitForSelector("[data-action=back]");
+  await expectAtTheLine(page);
+  // From further down, where the line is held at the top of the window, another friend's is found too.
+  await page.click("[data-uid=wide]");
+  await page.waitForFunction(() => document.querySelector("[data-part=viewing]")?.textContent?.includes("WWW"));
+  await expectAtTheLine(page);
+  await page.browserContext().close();
 });
