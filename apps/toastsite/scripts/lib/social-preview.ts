@@ -3,18 +3,18 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { crc32 } from 'node:zlib';
+import { parseColors } from 'shared/colors.js';
 import { site } from '../../src/data/site.ts';
-import { tokens } from '../../src/styles/tokens.ts';
 
-const root = new URL('../../', import.meta.url);
+const shared = new URL('../../../../shared/', import.meta.url);
 const KEYWORD = 'social-preview-source';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The HTML page that is photographed: the name and headline in the site's typography. */
 export async function socialPreviewHtml(): Promise<string> {
-  const font = await readFile(new URL('public/fonts/newsreader-latin-wght-400-700.woff2', root));
-  const { bg, text, muted } = tokens.light;
+  const font = await readFile(new URL('fonts/newsreader-latin-wght-400-700.woff2', shared));
+  const { bg, text, muted } = parseColors(await readFile(new URL('base.css', shared), 'utf8')).light;
   const { width, height } = site.socialImage;
   return `<!doctype html>
 <meta charset="utf-8">

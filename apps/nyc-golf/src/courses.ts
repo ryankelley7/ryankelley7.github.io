@@ -3,12 +3,14 @@
 // the website links corrected since, which it lists.
 // drive = no-traffic minutes from Greenpoint (OSRM); yards and slope are from the back tees.
 
+export type Region = "Long Island" | "New Jersey" | "Connecticut" | "NYC" | "Hudson Valley" | "Pennsylvania";
+
 export interface Course {
   rank: number;
   id: string;
   name: string;
   town: string;
-  region: string;
+  region: Region;
   access: string;
   holes: number;
   drive: number;

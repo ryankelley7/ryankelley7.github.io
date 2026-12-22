@@ -1,7 +1,10 @@
 ---
+import 'shared/base.css';
+import font from 'shared/fonts/newsreader-latin-wght-400-700.woff2?url';
+import { inlineScript } from 'shared/html.js';
+import themeScript from 'shared/theme.js?raw';
 import Header from '../components/Header.astro';
 import { site } from '../data/site';
-import { tokensCss } from '../styles/tokens';
 import '../styles/global.css';
 
 interface Props {
@@ -27,14 +30,8 @@ const socialImage = new URL(site.socialImage.path, site.url).href;
     <meta name="description" content={site.description} />
     {indexable ? <link rel="canonical" href={canonical} /> : <meta name="robots" content="noindex" />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link
-      rel="preload"
-      href="/fonts/newsreader-latin-wght-400-700.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
-    <style is:inline set:html={tokensCss()} />
+    <script is:inline set:html={inlineScript(themeScript)} />
+    <link rel="preload" href={font} as="font" type="font/woff2" crossorigin />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={site.name} />

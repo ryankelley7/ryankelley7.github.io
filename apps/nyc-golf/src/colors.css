@@ -1,0 +1,34 @@
+/* The colours this app adds to the shared ones, each written once for both themes, as in
+   shared/base.css. Nothing else in the app names a colour, apart from its icon in public/. */
+
+:root {
+  /* One for each region. regions.ts says which is whose. */
+  --region-long-island: light-dark(#1f5a7a, #2f7499);
+  --region-new-jersey: light-dark(#56691c, #6b8026);
+  --region-connecticut: light-dark(#4a4088, #6a5fb5);
+  --region-nyc: light-dark(#a03b26, #b9503a);
+  --region-hudson-valley: light-dark(#8a5a12, #9c6c1c);
+  --region-pennsylvania: light-dark(#8a2f55, #a8466f);
+
+  /* The landscape: a day scene and a night scene. Stars and lit windows show only at night. */
+  --sky-top: light-dark(#d5e6e6, #101c22);
+  --sky-bottom: light-dark(#f6eddc, #23363a);
+  --star: light-dark(transparent, #ece6d2);
+  --sun: light-dark(#f0b64a, #ece6d2);
+  --city: light-dark(#a9bfc3, #33484e);
+  --hill-far: light-dark(#8fb09a, #27433a);
+  --hill-mid: light-dark(#5f9168, #1f4a35);
+  --hill-near: light-dark(#2f6e47, #163626);
+  --fairway: light-dark(#7fae6d, #2f6446);
+  --sand: light-dark(#efdcae, #a5966c);
+  --flag: light-dark(#a03b26, #b9503a);
+  --flagpole: light-dark(#1b1b19, #ecebe7);
+  --ball: #ffffff;
+
+  /* The tiles behind the logos: for logos made for a light and for a dark background, the same in
+     both themes; for initials; and for every logo on the wall before its course is played. */
+  --tile-light: #ffffff;
+  --tile-dark: #1d5c3f;
+  --tile-initials: light-dark(#e8f0ea, #1d2b23);
+  --tile-unplayed: light-dark(#fdfdfc, #8f8e89);
+}

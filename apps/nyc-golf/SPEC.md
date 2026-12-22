@@ -51,7 +51,7 @@ Page text
 Course list (same features as the prototype)
 - Stats cover all 50 courses and ignore the filters: courses played out of 50 with a percentage, as the logo wall's heading; top 10 and top 25 played counts; rounds logged; and the closest unplayed course by drive time, with its town and drive time. Ties for closest go to the better rank, and the stat reads "All done" when no course is left.
 - Status filter: all, still to play, played.
-- Region filter: an "All" chip first, then one chip per region, ordered by each region's best-ranked course. Each region chip shows its region's colour and played/total for that region across all courses.
+- Region filter: an "All regions" chip first, then one chip per region, ordered by each region's best-ranked course. Each region chip shows its region's colour and played/total for that region across all courses.
 - Search covers course name and town. It is case-insensitive, ignores leading and trailing spaces, treats a hyphen and an en dash as the same character, and treats a straight apostrophe (') and a curly one (’) as the same character.
 - The status filter, region filter and search combine: a course is listed only if it matches all three.
 - Sorting is by rank, name, drive time, yards, slope or "your record".

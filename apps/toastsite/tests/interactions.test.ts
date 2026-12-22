@@ -2,8 +2,8 @@
 // anchor scrolling under the sticky header, motion preferences, themes and keyboard use.
 import type { Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
-import { tokens } from '../src/styles/tokens.ts';
 import { attributes, openSite, type Site } from './helpers/browser.ts';
+import { rgb, tokens } from './helpers/tokens.ts';
 
 let server: Site;
 // The fixture with several projects is long enough for the Projects and About headings to reach
@@ -18,8 +18,6 @@ afterAll(async () => {
   await server?.close();
   await tall?.close();
 });
-
-const rgb = (hex: string) => `rgb(${[1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16)).join(', ')})`;
 
 const current = (page: Page) =>
   page.$$eval('header a[aria-current]', (links) => links.map((link) => `${link.textContent}=${link.getAttribute('aria-current')}`));
@@ -68,7 +66,7 @@ describe('layout', () => {
     }
   });
 
-  test.each([320, 360, 479, 480, 767, 768, 1280])('no horizontal scroll and nothing cut off at %i px', async (width) => {
+  test.each([320, 360, 639, 640, 767, 768, 1280])('no horizontal scroll and nothing cut off at %i px', async (width) => {
     for (const site of [server, tall]) {
       for (const path of ['/', '/missing']) {
         const page = await site.open({ width, path });
@@ -88,7 +86,7 @@ describe('layout', () => {
   });
 
   test('the header keeps to its declared height, so anchors can land below it', async () => {
-    for (const width of [320, 479, 480, 1280]) {
+    for (const width of [320, 639, 640, 1280]) {
       const page = await server.open({ width });
       const result = await page.evaluate(() => {
         const header = document.querySelector('header')!;
@@ -103,6 +101,27 @@ describe('layout', () => {
       });
       await page.close();
       expect(result, `at ${width}px`).toEqual({ height: result.declared, declared: result.declared, inside: true, tall: true });
+    }
+  });
+
+  test('the switch is at the right edge, and below 40rem the links have a row of their own', async () => {
+    for (const [width, rows] of [[320, 2], [639, 2], [640, 1], [1280, 1]]) {
+      const page = await server.open({ width });
+      const result = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const [name, links, toggle, icon] = ['.site-name', '.site-links', '.theme-switch', '.theme-switch svg'].map(box);
+        const nav = document.querySelector('.site-nav')!;
+        const edge = nav.getBoundingClientRect().right - parseFloat(getComputedStyle(nav).paddingRight);
+        const middle = (rectangle: DOMRect) => (rectangle.top + rectangle.bottom) / 2;
+        return {
+          rows: links.top >= name.bottom ? 2 : 1,
+          besideTheName: Math.abs(middle(name) - middle(toggle)) <= 1,
+          atTheEdge: Math.abs(icon.right - edge) <= 1,
+          afterTheLinks: links.top >= name.bottom || links.right <= toggle.left,
+        };
+      });
+      await page.close();
+      expect(result, `at ${width}px`).toEqual({ rows, besideTheName: true, atTheEdge: true, afterTheLinks: true });
     }
   });
 });
@@ -278,7 +297,7 @@ describe('reduced motion', () => {
 });
 
 describe('with JavaScript disabled', () => {
-  test('navigation, anchors and downloads all work; only the marker is lost', async () => {
+  test('navigation, anchors and downloads all work; only the marker and the switch are lost', async () => {
     const page = await tall.open({ javascript: false, height: 480 });
     expect(await attributes(page, 'header a', 'href')).toEqual(['#top', '#projects', '#about', '#contact', '/resume.pdf']);
     await page.click('header a[href="#about"]');
@@ -286,6 +305,7 @@ describe('with JavaScript disabled', () => {
     expect(page.url()).toBe(tall.url + '/#about');
     expect(Math.abs((await gapBelowHeader(page, 'about')).gap)).toBeLessThanOrEqual(1);
     expect(await current(page)).toEqual([]);
+    expect(await page.$eval('.theme-switch', (button) => getComputedStyle(button).display)).toBe('none');
     expect(await attributes(page, 'a[download]', 'download')).toEqual(Array(3).fill('Ryan_Kelley_Resume.pdf'));
     // Everything is in the HTML itself: all sections and every project are visible.
     const visible = await page.$$eval('main section, .project', (elements) => elements.every((element) => element.getBoundingClientRect().height > 0));
@@ -306,13 +326,35 @@ describe('themes', () => {
       header: getComputedStyle(document.querySelector('header')!).backgroundColor,
     }));
 
+  test('without JavaScript the page still follows the device', async () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const page = await server.open({ scheme, javascript: false });
+      expect(await colours(page)).toMatchObject({ bg: rgb(tokens[scheme].bg), text: rgb(tokens[scheme].text) });
+      await page.close();
+    }
+  });
+
+  test('the switch changes the whole page, and the choice carries to the next page', async () => {
+    const page = await server.open({ scheme: 'light' });
+    await page.click('.theme-switch');
+    expect(await colours(page)).toMatchObject({ bg: rgb(tokens.dark.bg), text: rgb(tokens.dark.text), link: rgb(tokens.dark.accent), header: rgb(tokens.dark.bg) });
+    await page.goto(server.url + '/missing');
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(rgb(tokens.dark.bg));
+    await page.click('.theme-switch');
+    await page.close();
+  });
+
   test('the page follows the system theme, and a change while it is open needs no reload', async () => {
     const page = await server.open({ scheme: 'light' });
     await page.evaluate(() => ((window as unknown as { marker: string }).marker = 'same document'));
     expect(await colours(page)).toMatchObject({ bg: rgb(tokens.light.bg), text: rgb(tokens.light.text), link: rgb(tokens.light.accent), header: rgb(tokens.light.bg) });
+    // The page hears of the change as it draws its next frame.
+    const shown = (name: string) => page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, { polling: 20 }, name);
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+    await shown('dark');
     expect(await colours(page)).toMatchObject({ bg: rgb(tokens.dark.bg), text: rgb(tokens.dark.text), link: rgb(tokens.dark.accent), header: rgb(tokens.dark.bg) });
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
+    await shown('light');
     expect(await colours(page)).toMatchObject({ bg: rgb(tokens.light.bg) });
     expect(await page.evaluate(() => (window as unknown as { marker: string }).marker)).toBe('same document');
     await page.close();
@@ -342,7 +384,7 @@ describe('keyboard', () => {
       expect(focused.onScreen, `${focused.text} is on screen when focused`).toBe(true);
     }
     expect(visited).toEqual(expected);
-    expect(visited.slice(0, 6)).toEqual(['Skip to content', 'Ryan Kelley', 'Projects', 'About', 'Contact', 'Resume']);
+    expect(visited.slice(0, 7)).toEqual(['Skip to content', 'Ryan Kelley', 'Projects', 'About', 'Contact', 'Resume', 'Switch to dark modeSwitch to light mode']);
     expect(visited.slice(-4)).toEqual(['Email', 'GitHub', 'LinkedIn', 'Resume (PDF)']);
     await page.close();
   });

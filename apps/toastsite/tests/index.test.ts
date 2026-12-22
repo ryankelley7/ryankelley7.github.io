@@ -4,10 +4,10 @@ import { join, relative, sep } from 'node:path';
 import type { Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 import { site } from '../src/data/site.ts';
-import { tokens } from '../src/styles/tokens.ts';
 import { fingerprint, readStamp, socialPreviewHtml } from '../scripts/lib/social-preview.ts';
 import { attributes, openSite, texts, type Site } from './helpers/browser.ts';
 import { root } from './helpers/build.ts';
+import { tokens } from './helpers/tokens.ts';
 
 const dist = inject('site').dist;
 let server: Site;
@@ -252,7 +252,9 @@ describe('design rules that can be checked by machine', () => {
 
   test('the stylesheet takes every colour from the tokens', async () => {
     const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n');
-    const allowed = new Set<string>([...Object.values(tokens.light), ...Object.values(tokens.dark)]);
+    // The build shortens a colour such as #ffffff to #fff.
+    const short = (hex: string) => hex.replace(/^#(.)\1(.)\2(.)\3$/, '#$1$2$3');
+    const allowed = new Set<string>([...Object.values(tokens.light), ...Object.values(tokens.dark)].flatMap((hex) => [hex, short(hex)]));
     const literals = css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\(/gi) ?? [];
     expect(literals.filter((literal) => !allowed.has(literal))).toEqual([]);
     expect(await filesUnder(dist).then((files) => files.filter((file) => file.endsWith('.css')))).toEqual([]);
@@ -269,9 +271,15 @@ describe('design rules that can be checked by machine', () => {
     ]);
   });
 
-  test('dark mode comes from a CSS media query, with no toggle', async () => {
-    expect(html).toContain('@media (prefers-color-scheme:dark)');
-    expect(await page.$$eval('button, input, select', (controls) => controls.length)).toBe(0);
+  test('the light and dark switch is the only control that is not a link, and sits last in the header', async () => {
+    expect(await page.$$eval('button, input, select', (controls) => controls.map((control) => control.className))).toEqual(['theme-switch']);
+    expect(await page.$eval('header nav', (nav) => nav.lastElementChild?.className)).toBe('theme-switch');
+  });
+
+  test('the theme is set by a plain script in the head, so it is there from the first paint', async () => {
+    const head = html.slice(0, html.indexOf('</head>'));
+    const script = /<script>([\s\S]*?)<\/script>/.exec(head)?.[1] ?? '';
+    expect(script).toContain('shared-theme');
   });
 });
 

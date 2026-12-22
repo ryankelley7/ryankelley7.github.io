@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from "vitest";
+import { COURSES } from "./courses";
+import { LOGO_URLS, WITHOUT_LOGO, initials, logoOf, logoTile } from "./logos";
+
+// Each file as a data: URL, which says how large the file is.
+const INLINED = import.meta.glob<string>("./logos/*", { eager: true, query: "?inline", import: "default" });
+const sizes = Object.entries(INLINED).map(([file, url]) => {
+  const base64 = url.slice(url.indexOf(",") + 1);
+  return { file, bytes: (base64.length * 3) / 4 - (base64.match(/=*$/)?.[0].length ?? 0) };
+});
+
+const course = (name: string) => {
+  const found = COURSES.find((candidate) => candidate.name === name);
+  if (!found) throw new Error(`No course is named ${name}`);
+  return found;
+};
+
+describe("logo files", () => {
+  it("cover every course except the two that show initials", () => {
+    expect(COURSES.filter((candidate) => logoOf(candidate) === null).map((candidate) => candidate.id).sort()).toEqual(
+      [...WITHOUT_LOGO].sort(),
+    );
+  });
+
+  it("are all used", () => {
+    const used = new Set(COURSES.map((candidate) => logoOf(candidate)?.url));
+    expect(Object.entries(LOGO_URLS).filter(([, url]) => !used.has(url))).toEqual([]);
+    expect(Object.keys(INLINED).sort()).toEqual(Object.keys(LOGO_URLS).sort());
+  });
+
+  it("are at most 18 KB each and 540 KB together", () => {
+    expect(sizes.filter(({ bytes }) => bytes === 0 || bytes > 18_000)).toEqual([]);
+    expect(sizes.reduce((total, { bytes }) => total + bytes, 0)).toBeLessThanOrEqual(540_000);
+  });
+
+  it("made for a dark background are the ten the spec names", () => {
+    expect(COURSES.filter((candidate) => logoOf(candidate)?.tile === "dark").map((candidate) => candidate.name).sort()).toEqual([
+      "Bally's Golf Links at Ferry Point",
+      "Casperkill",
+      "Centennial",
+      "Harbor Links",
+      "Hominy Hill",
+      "Ridgefield",
+      "Royce Brook",
+      "SkyView",
+      "The Links at Union Vale",
+      "The View at Morgan Hill",
+    ]);
+  });
+
+  it("of an organisation are shared by the courses it runs", () => {
+    const share = (...names: string[]) => new Set(names.map((name) => logoOf(course(name))?.url)).size;
+    expect(share("Ballyowen", "Crystal Springs", "Crystal Springs – Wild Turkey")).toBe(1);
+    expect(share("Neshanic Valley", "Spooky Brook", "Quail Brook")).toBe(1);
+    expect(share("Francis A. Byrne", "Hendricks Field")).toBe(1);
+    expect(share("Cherry Creek – The Links", "Cherry Creek – The Woods")).toBe(2);
+  });
+});
+
+describe("initials", () => {
+  it.each([
+    ["Bethpage Red", "BR"],
+    ["Eisenhower Park – Red", "EP"],
+    ["The Links at Union Vale", "LU"],
+    ["Bally's Golf Links at Ferry Point", "BL"],
+    ["Yale Golf Course", "Ya"],
+    ["SkyView", "Sk"],
+    ["Cherry Creek – The Links", "CC"],
+    ["The Architects Golf Club", "Ar"],
+  ])("of %s are %s", (name, expected) => {
+    expect(initials(name)).toBe(expected);
+  });
+
+  it("exist for every course", () => {
+    expect(COURSES.filter(({ name }) => initials(name).length !== 2)).toEqual([]);
+  });
+});
+
+describe("a tile", () => {
+  it("holds the logo on the background it was made for", () => {
+    const tile = logoTile(document, course("Centennial"));
+    expect(tile.className).toBe("tile tile-dark");
+    expect(tile.querySelector("img")?.getAttribute("src")).toBe(logoOf(course("Centennial"))?.url);
+    expect(logoTile(document, course("Ballyowen")).className).toBe("tile tile-light");
+  });
+
+  it("holds initials when the course has no logo, or its file fails to load", () => {
+    expect(logoTile(document, course("Bethpage Red")).outerHTML).toBe(
+      '<span aria-hidden="true" class="tile tile-initials">BR</span>',
+    );
+    const tile = logoTile(document, course("Centennial"));
+    tile.querySelector("img")?.dispatchEvent(new Event("error"));
+    expect(tile.className).toBe("tile tile-initials");
+    expect(tile.textContent).toBe("Ce");
+    expect(tile.querySelector("img")).toBeNull();
+  });
+});

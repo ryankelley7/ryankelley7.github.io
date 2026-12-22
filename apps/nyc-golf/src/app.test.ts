@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { mountApp, type AppEnv } from "./app";
 import { COURSES } from "./courses";
+import { initials, logoOf } from "./logos";
 import { CORRUPT_PREFIX, RECORD_KEY } from "./record";
 import { MemoryStorage } from "./test-helpers";
 
@@ -44,7 +45,7 @@ function setup(options: { wide?: boolean; saved?: unknown; storage?: MemoryStora
     return el;
   };
   const toggleFor = (name: string) => {
-    const el = all("button.box").find((b) => b.getAttribute("aria-label")?.startsWith(`${name},`));
+    const el = all("button.toggle").find((b) => b.getAttribute("aria-label")?.endsWith(`: ${name}`));
     if (!el) throw new Error(`No toggle for ${name}`);
     return el;
   };
@@ -79,15 +80,21 @@ function setup(options: { wide?: boolean; saved?: unknown; storage?: MemoryStora
 const round = (date: string, score: number | null = 90, notes = "") => ({ date, score, notes });
 
 describe("page text", () => {
-  it("keeps the prototype's intro, help, storage notice and data sources, with Tap for Click", () => {
+  it("keeps the prototype's intro, storage notice and data sources, and says how to mark and open a course", () => {
     const { root } = setup();
     const text = root.textContent ?? "";
     expect(text).toContain("The top 50 public-access courses within a 2-hour drive of Greenpoint, Brooklyn");
-    expect(text).toContain("Tap the square to mark a course played. Tap a course name for details and to log rounds.");
+    expect(text).toContain("Tap Mark played once you've played a course. Tap a course name for details and to log rounds.");
     expect(text).not.toContain("Click");
     expect(text).toContain("Your record is saved in this browser.");
     expect(text).toContain("Before booking, check each course's residency rules and current status.");
     expect(text).toContain("Drive times are no-traffic estimates from Greenpoint via OpenStreetMap routing (OSRM).");
+  });
+
+  it("says below the data sources that the logos belong to their owners", () => {
+    const notes = setup().all("footer p").map((p) => p.textContent);
+    expect(notes.at(-1)).toBe("Course logos belong to their owners. This site isn't affiliated with any course.");
+    expect(notes.at(-2)).toContain("Drive times are no-traffic estimates");
   });
 });
 
@@ -98,19 +105,21 @@ describe("course list", () => {
     expect(count()).toBe("50 of 50 courses");
   });
 
-  it("shows name, town, rank, drive, yards, slope and record on each card", () => {
+  it("shows logo, name, town, access type, rank, drive, yards, slope, record and toggle on each card", () => {
     const { one } = setup({ saved: { version: 1, courses: { "bethpage-black": { played: true, rounds: [round("2026-10-01", 88)] } } } });
     const card = one("li.card");
-    expect(card.querySelector("button.box")).not.toBeNull();
+    expect(card.querySelector("button.toggle")?.textContent).toBe("✓ Played");
+    expect(card.querySelector(".logo img")?.getAttribute("src")).toContain("bethpage-black");
     expect(card.querySelector(".name")?.textContent).toBe("Bethpage Black");
-    expect(card.querySelector(".town")?.textContent).toBe("Farmingdale, NY");
-    expect(card.querySelector(".rank")?.textContent).toBe("#Rank 1");
+    expect([...card.querySelectorAll(".town")].map((line) => line.textContent)).toEqual(["Farmingdale, NY", "State park"]);
+    expect(card.querySelector(".rank")?.textContent).toBe("No. Rank 1");
+    expect(card.querySelector('.rank [aria-hidden="true"]')?.textContent).toBe("No. ");
     expect([...card.querySelectorAll(".card-meta div")].map((d) => d.textContent)).toEqual(["Drive51m", "Yards7,465", "Slope155"]);
-    expect(card.querySelector(".card-record")?.textContent).toBe("1 rd · best 88");
+    expect(card.querySelector(".record")?.textContent).toBe("1 rd · best 88");
   });
 
   it("works out stats over all 50 courses, ignoring filters", () => {
-    const { one, byText } = setup({
+    const { one, all, byText } = setup({
       saved: {
         version: 1,
         courses: {
@@ -121,11 +130,14 @@ describe("course list", () => {
       },
     });
     byText("button.chip", "Still to play").click();
-    const stats = one('[data-part="stats"]').textContent?.replace(/\s+/g, " ");
-    expect(stats).toContain("Played3 / 506% of the list");
-    expect(stats).toContain("Top 102 / 10Top 25: 3 / 25");
-    expect(stats).toContain("Rounds logged3");
-    expect(stats).toContain("Closest unplayedBally's Golf Links at Ferry PointBronx, NY · 29m");
+    expect(one("h2").textContent).toBe("3 of 50 played 6% of the list");
+    const stats = all('[data-part="stats"] div').map((stat) => [...stat.children].map((line) => line.textContent));
+    expect(stats).toEqual([
+      ["Top 10", "2 of 10"],
+      ["Top 25", "3 of 25"],
+      ["Rounds logged", "3"],
+      ["Closest unplayed", "Bally's Golf Links at Ferry Point", "Bronx, NY, 29m"],
+    ]);
   });
 
   it("says All done when all 50 are played", () => {
@@ -133,17 +145,22 @@ describe("course list", () => {
     expect(one('[data-part="stats"]').textContent).toContain("Closest unplayedAll done");
   });
 
-  it("orders region chips after All by best rank, each with played/total", () => {
+  it("orders region chips after All by best rank, each with its colour and played/total", () => {
     const { all } = setup({ saved: { version: 1, courses: { "harbor-links": { played: true } } } });
     expect(all('[data-action="region"]').map((b) => b.textContent)).toEqual([
-      "All",
-      "Long Island (1/11)",
-      "New Jersey (0/21)",
-      "Connecticut (0/6)",
-      "NYC (0/1)",
-      "Hudson Valley (0/9)",
-      "Pennsylvania (0/2)",
+      "All regions",
+      "Long Island 1/11",
+      "New Jersey 0/21",
+      "Connecticut 0/6",
+      "NYC 0/1",
+      "Hudson Valley 0/9",
+      "Pennsylvania 0/2",
     ]);
+    expect(all('[data-action="region"] .dot').map((dot) => dot.getAttribute("style"))).toEqual(
+      ["accent", "region-long-island", "region-new-jersey", "region-connecticut", "region-nyc", "region-hudson-valley", "region-pennsylvania"].map(
+        (name) => `background: var(--${name})`,
+      ),
+    );
   });
 
   it("combines the status filter, region filter and search, and chips report which is selected", () => {
@@ -152,7 +169,7 @@ describe("course list", () => {
     todo.click();
     expect(byText("button.chip", "Still to play").getAttribute("aria-pressed")).toBe("true");
     expect(byText('[data-action="status"]', "All").getAttribute("aria-pressed")).toBe("false");
-    byText("button.chip", "Long Island (1/11)").click();
+    byText("button.chip", "Long Island 1/11").click();
     search("beth");
     expect(listed()).toEqual(["Bethpage Red"]);
     expect(count()).toBe("1 of 50 courses");
@@ -177,7 +194,7 @@ describe("course list", () => {
         },
       },
     });
-    const records = all("li.card").slice(0, 3).map((card) => card.querySelector(".card-record")?.textContent ?? "");
+    const records = all("li.card").slice(0, 3).map((card) => card.querySelector(".record")?.textContent ?? "");
     expect(records).toEqual(["2 rds · best 84", "Played", ""]);
   });
 });
@@ -210,15 +227,15 @@ describe("table at 640px and wider", () => {
     const { one, all, listed, byText } = setup({ wide: true });
     expect(one('[data-part="sort-bar"]').hidden).toBe(true);
     expect(all("tr.course")).toHaveLength(50);
-    expect(all("th button.sort").map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim())).toEqual([
-      "Rank",
+    expect(all("th button.sort").map((b) => b.textContent?.trim())).toEqual([
+      "Rank ↑",
       "Course",
       "Drive",
       "Yards",
       "Slope",
       "Your record",
     ]);
-    expect(one("th[aria-sort]").textContent).toContain("#");
+    expect(one("th[aria-sort]").textContent?.trim()).toBe("Rank ↑");
     expect(one("th[aria-sort]").getAttribute("aria-sort")).toBe("ascending");
     byText("th button.sort", "Course").click();
     expect(one("th[aria-sort]").textContent?.trim()).toBe("Course ↑");
@@ -227,6 +244,17 @@ describe("table at 640px and wider", () => {
     expect(one("th[aria-sort]").getAttribute("aria-sort")).toBe("descending");
     expect(one("th[aria-sort]").textContent?.trim()).toBe("Course ↓");
     expect(listed()[0]).toBe("Yale Golf Course");
+  });
+
+  it("shows the logo beside the name, the town and access under it, and the toggle at the end of the row", () => {
+    const { one } = setup({ wide: true });
+    const cells = [...one("tr.course").children];
+    expect(cells[1]?.tagName).toBe("TH");
+    expect(cells[1]?.getAttribute("scope")).toBe("row");
+    expect(cells[1]?.querySelector(".logo + div button.name")?.textContent).toBe("Bethpage Black");
+    expect(cells[1]?.querySelector(".logo img")?.getAttribute("src")).toContain("bethpage-black");
+    expect(cells[1]?.querySelector(".town")?.textContent).toBe("Farmingdale, NY · State park");
+    expect(cells.at(-1)?.querySelector("button.toggle:last-child")?.textContent).toBe("Mark played");
   });
 
   it("keeps focus on a header button after sorting", () => {
@@ -317,7 +345,7 @@ describe("logging a round", () => {
     expect(one<HTMLInputElement>('[name="date"]').value).toBe("2026-12-17");
     logRound({ date: "2026-10-12", score: " 84 ", notes: "  Blue tees " });
     expect(saved().courses.ballyowen).toEqual({ played: true, rounds: [{ date: "2026-10-12", score: 84, notes: "Blue tees" }] });
-    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, played");
+    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
     expect(byText("button.name", "Ballyowen").getAttribute("aria-expanded")).toBe("true");
     expect(one<HTMLInputElement>('[name="date"]').value).toBe("2026-12-17");
     expect(one<HTMLInputElement>('[name="score"]').value).toBe("");
@@ -391,10 +419,10 @@ describe("open course and filters", () => {
   });
 
   it("stays open when the selected chip is tapped again, since the filter has not changed", () => {
-    const { byText, all } = setup();
+    const { byText, all, toggleFor } = setup();
     byText("button.chip", "Still to play").click();
     byText("button.name", "Rock Spring").click();
-    byText("button[aria-label='Rock Spring, not played']", "").click();
+    toggleFor("Rock Spring").click();
     byText("button.chip", "Still to play").click();
     expect(all(".details")).toHaveLength(1);
   });
@@ -408,12 +436,14 @@ describe("open course and filters", () => {
 });
 
 describe("played toggle", () => {
-  it("names the course and whether it is played, and toggles in one tap", () => {
+  it("reads Mark played or ✓ Played, starts its label with those words, and toggles in one tap", () => {
     const { toggleFor, saved } = setup();
     const toggle = toggleFor("Knoll West");
-    expect(toggle.getAttribute("aria-label")).toBe("Knoll West, not played");
+    expect(toggle.getAttribute("aria-label")).toBe("Mark played: Knoll West");
+    expect(toggle.textContent).toBe("Mark played");
     toggle.click();
-    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Knoll West, played");
+    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Played: Knoll West");
+    expect(toggleFor("Knoll West").textContent).toBe("✓ Played");
     expect(saved().courses["knoll-west"]).toEqual({ played: true, rounds: [] });
     toggleFor("Knoll West").click();
     expect(saved().courses["knoll-west"]).toEqual({ played: false, rounds: [] });
@@ -434,7 +464,7 @@ describe("played toggle", () => {
     expect(env.alert).toHaveBeenCalledWith(
       "Knoll West has rounds logged, so it stays played. Delete its rounds first to mark it not played.",
     );
-    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Knoll West, played");
+    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Played: Knoll West");
     expect(saved().courses["knoll-west"].played).toBe(true);
   });
 });
@@ -468,7 +498,7 @@ describe("keyboard focus when the focused control goes away", () => {
     const { byText, toggleFor } = setup();
     byText("button.chip", "Still to play").click();
     press(toggleFor("Ballyowen"));
-    expect(document.activeElement).toBe(toggleFor("Yale Golf Course"));
+    expect(focusKey()).toBe("open:yale-golf-course");
   });
 
   it("moves to the previous course when the last listed course leaves the list", () => {
@@ -477,7 +507,7 @@ describe("keyboard focus when the focused control goes away", () => {
     });
     byText("button.chip", "Played").click();
     press(toggleFor("Ballyowen"));
-    expect(focusKey()).toBe("open:bethpage-black");
+    expect(focusKey()).toBe("toggle:bethpage-black");
   });
 
   it("moves to the round below when a round is deleted, then to the round form", () => {
@@ -513,10 +543,10 @@ describe("keyboard focus when the focused control goes away", () => {
     const { one, byText, setWide } = setup({ wide: true });
     byText("th button.sort", "Drive").focus();
     setWide(false);
-    expect(focusKey()).toBe("toggle:bethpage-black");
+    expect(focusKey()).toBe("open:bethpage-black");
     one("#sort").focus();
     setWide(true);
-    expect(focusKey()).toBe("toggle:bethpage-black");
+    expect(focusKey()).toBe("open:bethpage-black");
   });
 });
 
@@ -569,7 +599,7 @@ describe("import", () => {
     expect(saved().version).toBe(1);
     expect(saved().courses.ballyowen.played).toBe(true);
     expect(saved().courses["closed-course"].rounds).toHaveLength(1);
-    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, played");
+    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
   });
 
   it("accepts an empty backup after confirming zero counts", async () => {
@@ -647,7 +677,7 @@ describe("unreadable saved data", () => {
     expect(one(".notice-error").textContent).toContain("changes will not be saved");
     storage.failWrites = false;
     toggleFor("Ballyowen").click();
-    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, played");
+    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
     expect(storage.getItem(RECORD_KEY)).toBe("{not json");
   });
 });
@@ -668,8 +698,8 @@ describe("storage problems", () => {
     });
     expect(root.querySelectorAll("li.card")).toHaveLength(50);
     expect(root.querySelector(".notice-error")).toBeNull();
-    (root.querySelector('button.box[aria-label^="Ballyowen,"]') as HTMLElement).click();
-    expect(root.querySelector('button.box[aria-label^="Ballyowen,"]')?.getAttribute("aria-label")).toBe("Ballyowen, played");
+    (root.querySelector('button.toggle[aria-label$=": Ballyowen"]') as HTMLElement).click();
+    expect(root.querySelector('button.toggle[aria-label$=": Ballyowen"]')?.getAttribute("aria-label")).toBe("Played: Ballyowen");
     expect(root.querySelector(".notice-error")?.textContent).toContain("Your changes were not saved");
   });
 
@@ -678,7 +708,7 @@ describe("storage problems", () => {
     storage.failWrites = true;
     toggleFor("Ballyowen").click();
     expect(one(".notice-error").textContent).toContain("Your changes were not saved");
-    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, played");
+    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
     storage.failWrites = false;
     toggleFor("Knoll West").click();
     expect(all(".notice-error")).toHaveLength(0);
@@ -695,7 +725,7 @@ describe("changes from another tab", () => {
     byText("button.name", "Rock Spring").click();
     storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: { "rock-spring": { played: true }, "hendricks-field": { played: true } } }));
     window.dispatchEvent(new StorageEvent("storage", { key: RECORD_KEY }));
-    expect(toggleFor("Rock Spring").getAttribute("aria-label")).toBe("Rock Spring, played");
+    expect(toggleFor("Rock Spring").getAttribute("aria-label")).toBe("Played: Rock Spring");
     expect(byText("button.name", "Rock Spring").getAttribute("aria-expanded")).toBe("true");
     expect(listed().slice(0, 2)).toEqual(["Bally's Golf Links at Ferry Point", "Harbor Links"]);
     expect(listed()).not.toContain("Hendricks Field");
@@ -709,8 +739,8 @@ describe("changes from another tab", () => {
     storage.failWrites = false;
     storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: { "rock-spring": { played: true } } }));
     window.dispatchEvent(new StorageEvent("storage", { key: RECORD_KEY }));
-    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, played");
-    expect(toggleFor("Rock Spring").getAttribute("aria-label")).toBe("Rock Spring, not played");
+    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
+    expect(toggleFor("Rock Spring").getAttribute("aria-label")).toBe("Mark played: Rock Spring");
     expect(one(".notice-error").textContent).toContain("They stay on this page until you close it.");
   });
 
@@ -723,13 +753,110 @@ describe("changes from another tab", () => {
     storage.failWrites = false;
     storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: {} }));
     window.dispatchEvent(new StorageEvent("storage", { key: RECORD_KEY }));
-    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, played");
+    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
   });
 
   it("ignores changes to other pages' keys on the shared origin", () => {
-    const { storage, toggleFor } = setup();
+    const { storage, toggleFor, byText, one } = setup();
+    byText("button.name", "Ballyowen").click();
+    const form = one("form.round-form");
     storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: { ballyowen: { played: true } } }));
-    window.dispatchEvent(new StorageEvent("storage", { key: "toastsite-theme" }));
-    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Ballyowen, not played");
+    for (const key of ["shared-theme", "toastsite-visits"]) window.dispatchEvent(new StorageEvent("storage", { key }));
+    expect(one("form.round-form")).toBe(form);
+    expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Mark played: Ballyowen");
+  });
+});
+
+describe("logo wall", () => {
+  const wall = (all: ReturnType<typeof setup>["all"]) => all('[data-part="wall"] li');
+
+  it("shows all 50 tiles in rank order, whatever the filters are", () => {
+    const { all, byText, search } = setup();
+    const inOrder = [...COURSES].sort((a, b) => a.rank - b.rank).map((course) => logoOf(course)?.url ?? initials(course.name));
+    const shown = () => wall(all).map((tile) => tile.querySelector("img")?.getAttribute("src") ?? tile.textContent);
+    expect(shown()).toEqual(inOrder);
+    byText("button.chip", "Played").click();
+    search("no such course");
+    expect(shown()).toEqual(inOrder);
+  });
+
+  it("marks the played courses and counts them in its heading, up to all 50", async () => {
+    const { all, one, toggleFor, importText } = setup();
+    expect(one("h2").textContent).toBe("0 of 50 played 0% of the list");
+    toggleFor("Ballyowen").click();
+    expect(wall(all).flatMap((tile, index) => (tile.classList.contains("played") ? [index + 1] : []))).toEqual([
+      COURSES.find((course) => course.id === "ballyowen")?.rank,
+    ]);
+    await importText(JSON.stringify({ version: 1, courses: Object.fromEntries(COURSES.map((c) => [c.id, { played: true }])) }));
+    expect(one("h2").textContent).toBe("50 of 50 played 100% of the list");
+    expect(all('[data-part="wall"] li.played')).toHaveLength(50);
+  });
+
+  it("holds nothing to press, and is hidden from screen readers", () => {
+    const { one } = setup();
+    expect(one('[data-part="wall"]').getAttribute("aria-hidden")).toBe("true");
+    expect(one('[data-part="wall"]').querySelector("button, a, [tabindex]")).toBeNull();
+  });
+});
+
+describe("logos in the list", () => {
+  it("keeps each logo's element when the list is drawn again, so it does not blink", () => {
+    const { one, toggleFor, setWide } = setup();
+    const logo = one("li.card .logo img");
+    toggleFor("Ballyowen").click();
+    expect(one("li.card .logo img")).toBe(logo);
+    setWide(true);
+    expect(one("tr.course .logo img")).toBe(logo);
+  });
+
+  it("shows a course's initials when its logo cannot be loaded, and changes nothing else", () => {
+    const { all, one } = setup();
+    const rest = () => [...all("li.card > :not(.card-top)"), ...all(".logo ~ *")].map((el) => el.innerHTML);
+    const before = rest();
+    one("li.card .logo img").dispatchEvent(new Event("error"));
+    expect(one("li.card .logo").textContent).toBe("BB");
+    expect(rest()).toEqual(before);
+    expect(all("li.card .logo img")).toHaveLength(47);
+  });
+
+  it("hides logos from screen readers and loads each only when it is near", () => {
+    const { root } = setup();
+    const images = [...root.querySelectorAll("img")];
+    expect(images).toHaveLength(96);
+    for (const image of images) {
+      expect(image.closest('[aria-hidden="true"]')).not.toBeNull();
+      expect(image.getAttribute("loading")).toBe("lazy");
+      expect(image.getAttribute("alt")).toBe("");
+    }
+  });
+});
+
+describe("slope bars", () => {
+  const barFor = (slope: number | null) => {
+    const name = COURSES.find((course) => course.slope === slope)?.name ?? "";
+    return setup().byText("button.name", name).closest("li")?.querySelector<HTMLElement>(".slope-bar") ?? null;
+  };
+  const width = (bar: HTMLElement | null) => (bar?.firstElementChild as HTMLElement).style.width;
+
+  it("fill from 113, a course of standard difficulty, to 155, the highest slope there is", () => {
+    expect(width(barFor(155))).toBe("100%");
+    for (const slope of new Set(COURSES.flatMap((course) => course.slope ?? []))) {
+      const share = Math.round((Math.max(0, slope - 113) / 42) * 100);
+      expect(width(barFor(slope)), `slope ${slope}`).toBe(`${share}%`);
+    }
+  });
+
+  it("are left out for a course with no slope, and hidden from screen readers", () => {
+    expect(barFor(null)).toBeNull();
+    expect(barFor(155)?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("landscape", () => {
+  it("is decoration that screen readers skip, below the title and intro", () => {
+    const { one } = setup();
+    expect(one("h1").textContent).toBe("NYC Public Golf");
+    expect(one(".hero svg.landscape").getAttribute("aria-hidden")).toBe("true");
+    expect(one(".hero").lastElementChild).toBe(one("svg.landscape"));
   });
 });

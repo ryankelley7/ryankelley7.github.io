@@ -1,7 +1,7 @@
 // The course list's logic, kept free of the DOM: filters, search, sorting, stats and the small
 // formatting rules the list and details share.
 
-import type { Course } from "./courses";
+import type { Course, Region } from "./courses";
 import type { CourseEntry, GolfRecord } from "./record";
 
 export type Status = "all" | "todo" | "played";
@@ -76,8 +76,8 @@ export function listCourses(courses: readonly Course[], record: GolfRecord, stat
 }
 
 /** Regions ordered by each one's best-ranked course. */
-export function regionsByRank(courses: readonly Course[]): string[] {
-  const best = new Map<string, number>();
+export function regionsByRank(courses: readonly Course[]): Region[] {
+  const best = new Map<Region, number>();
   for (const course of courses) {
     best.set(course.region, Math.min(best.get(course.region) ?? Infinity, course.rank));
   }

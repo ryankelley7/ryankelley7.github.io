@@ -1,10 +1,11 @@
 import type { APIRoute } from 'astro';
+import baseCss from 'shared/base.css?raw';
+import { parseColors } from 'shared/colors.js';
 import { site } from '../data/site';
-import { tokens } from '../styles/tokens';
 
-// The site's own icon: the first letter of the name on a neutral square, in the token colours.
-// It follows the system theme like the page does.
-const { light, dark } = tokens;
+// The site's own icon: the first letter of the name on a neutral square, in the shared colours.
+// It follows the device's theme, because a browser tab cannot see the page's own switch.
+const { light, dark } = parseColors(baseCss);
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <style>
     rect { fill: ${light.text}; }

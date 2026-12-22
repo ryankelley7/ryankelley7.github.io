@@ -1,5 +1,6 @@
 {
   "extends": "astro/tsconfigs/strict",
-  "include": [".astro/types.d.ts", "**/*"],
-  "exclude": ["dist", ".test-builds"]
+  "include": [".astro/types.d.ts", "**/*", "../../shared/*.js"],
+  "exclude": ["dist", ".test-builds"],
+  "compilerOptions": { "paths": { "shared/*": ["../../shared/*"] } }
 }
