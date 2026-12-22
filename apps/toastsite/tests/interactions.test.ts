@@ -298,6 +298,20 @@ describe('reduced motion', () => {
 });
 
 describe('with JavaScript disabled', () => {
+  test('on a phone each header link can be pressed at its top edge, clear of the name\'s tap area', async () => {
+    const page = await tall.open({ javascript: false, width: 360, height: 640 });
+    const covered = await page.$$eval('.site-links a', (links) =>
+      links
+        .filter((link) => {
+          const box = link.getBoundingClientRect();
+          return document.elementFromPoint((box.left + box.right) / 2, box.top + 1) !== link;
+        })
+        .map((link) => link.textContent),
+    );
+    expect(covered).toEqual([]);
+    await page.close();
+  });
+
   test('navigation, anchors and downloads all work; only the marker and the switch are lost', async () => {
     const page = await tall.open({ javascript: false, height: 380 });
     expect(await attributes(page, 'header a', 'href')).toEqual(['#top', '#projects', '#about', '#contact', '/resume.pdf']);
@@ -306,7 +320,7 @@ describe('with JavaScript disabled', () => {
     expect(page.url()).toBe(tall.url + '/#about');
     expect(Math.abs((await gapBelowHeader(page, 'about')).gap)).toBeLessThanOrEqual(1);
     expect(await current(page)).toEqual([]);
-    expect(await page.$eval('.theme-switch', (button) => getComputedStyle(button).display)).toBe('none');
+    expect(await page.$eval('.theme-switch', (button) => getComputedStyle(button).visibility)).toBe('hidden');
     expect(await attributes(page, 'a[download]', 'download')).toEqual(Array(3).fill('Ryan_Kelley_Resume.pdf'));
     // Everything is in the HTML itself: all sections and every project are visible.
     const visible = await page.$$eval('main section, .project', (elements) => elements.every((element) => element.getBoundingClientRect().height > 0));

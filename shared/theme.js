@@ -1,3 +1,4 @@
+// @ts-check
 // The light and dark switch, as README.md describes it. This is a plain script, not a module:
 // put it inline in the page's <head>, so the right theme is set before anything is drawn.
 // It sets data-theme on <html>, which base.css reads, and handles a press on any .theme-switch.

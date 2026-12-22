@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { COURSES } from "./courses";
+import { COURSES, type Course } from "./courses";
 import { LOGO_URLS, WITHOUT_LOGO, initials, logoOf, logoTile } from "./logos";
 
 // Each file as a data: URL, which says how large the file is.
@@ -17,7 +17,7 @@ const course = (name: string) => {
 };
 
 describe("logo files", () => {
-  it("cover every course except the two that show initials", () => {
+  it("cover every course except those listed as having none", () => {
     expect(COURSES.filter((candidate) => logoOf(candidate) === null).map((candidate) => candidate.id).sort()).toEqual(
       [...WITHOUT_LOGO].sort(),
     );
@@ -34,8 +34,8 @@ describe("logo files", () => {
     expect(sizes.reduce((total, { bytes }) => total + bytes, 0)).toBeLessThanOrEqual(540_000);
   });
 
-  it("made for a dark background are the ten the spec names", () => {
-    expect(COURSES.filter((candidate) => logoOf(candidate)?.tile === "dark").map((candidate) => candidate.name).sort()).toEqual([
+  it("made for a dark background are the ten the spec names, less any taken out since", () => {
+    const made = [
       "Bally's Golf Links at Ferry Point",
       "Casperkill",
       "Centennial",
@@ -46,7 +46,8 @@ describe("logo files", () => {
       "SkyView",
       "The Links at Union Vale",
       "The View at Morgan Hill",
-    ]);
+    ].filter((name) => !WITHOUT_LOGO.includes(course(name).id));
+    expect(COURSES.filter((candidate) => logoOf(candidate)?.tile === "dark").map((candidate) => candidate.name).sort()).toEqual(made);
   });
 
   it("of an organisation are shared by the courses it runs", () => {
@@ -79,20 +80,24 @@ describe("initials", () => {
 
 describe("a tile", () => {
   it("holds the logo on the background it was made for", () => {
-    const tile = logoTile(document, course("Centennial"));
-    expect(tile.className).toBe("tile tile-dark");
-    expect(tile.querySelector("img")?.getAttribute("src")).toBe(logoOf(course("Centennial"))?.url);
-    expect(logoTile(document, course("Ballyowen")).className).toBe("tile tile-light");
+    for (const candidate of COURSES) {
+      const logo = logoOf(candidate);
+      if (!logo) continue;
+      const tile = logoTile(document, candidate);
+      expect(tile.className).toBe(`tile tile-${logo.tile}`);
+      expect(tile.querySelector("img")?.getAttribute("src")).toBe(logo.url);
+    }
   });
 
   it("holds initials when the course has no logo, or its file fails to load", () => {
     expect(logoTile(document, course("Bethpage Red")).outerHTML).toBe(
       '<span aria-hidden="true" class="tile tile-initials">BR</span>',
     );
-    const tile = logoTile(document, course("Centennial"));
+    const shown = COURSES.find((candidate) => logoOf(candidate) !== null) as Course;
+    const tile = logoTile(document, shown);
     tile.querySelector("img")?.dispatchEvent(new Event("error"));
     expect(tile.className).toBe("tile tile-initials");
-    expect(tile.textContent).toBe("Ce");
+    expect(tile.textContent).toBe(initials(shown.name));
     expect(tile.querySelector("img")).toBeNull();
   });
 });

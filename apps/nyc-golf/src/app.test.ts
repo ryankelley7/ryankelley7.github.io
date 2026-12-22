@@ -1,13 +1,30 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mountApp, type AppEnv } from "./app";
-import { COURSES } from "./courses";
-import { initials, logoOf } from "./logos";
+import { COURSES, type Course } from "./courses";
+import { initials, logoOf, logoTile } from "./logos";
 import { CORRUPT_PREFIX, RECORD_KEY } from "./record";
 import { MemoryStorage } from "./test-helpers";
 
 // 17 December 2026, 9:30 in the morning, local time.
 const NOW = new Date(2026, 11, 17, 9, 30);
+
+// The page reaches storage only through the store module, which gets it from AppEnv. In these tests
+// any use of the browser's own localStorage throws and is counted, so code that goes around the
+// store fails them even if it catches the error.
+const directUse = vi.fn((): never => {
+  throw new Error("The page used localStorage directly instead of going through src/record.ts.");
+});
+beforeAll(() => {
+  const traps = { get: directUse, set: directUse, has: directUse, ownKeys: directUse, deleteProperty: directUse };
+  vi.stubGlobal("localStorage", new Proxy({}, traps));
+});
+afterEach(() => {
+  expect(directUse).not.toHaveBeenCalled();
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 
 function setup(options: { wide?: boolean; saved?: unknown; storage?: MemoryStorage } = {}) {
   const storage = options.storage ?? new MemoryStorage();
@@ -109,7 +126,7 @@ describe("course list", () => {
     const { one } = setup({ saved: { version: 1, courses: { "bethpage-black": { played: true, rounds: [round("2026-10-01", 88)] } } } });
     const card = one("li.card");
     expect(card.querySelector("button.toggle")?.textContent).toBe("✓ Played");
-    expect(card.querySelector(".logo img")?.getAttribute("src")).toContain("bethpage-black");
+    expect(card.querySelector(".logo")?.innerHTML).toBe(logoTile(document, COURSES[0] as Course).outerHTML);
     expect(card.querySelector(".name")?.textContent).toBe("Bethpage Black");
     expect([...card.querySelectorAll(".town")].map((line) => line.textContent)).toEqual(["Farmingdale, NY", "State park"]);
     expect(card.querySelector(".rank")?.textContent).toBe("No. Rank 1");
@@ -252,7 +269,7 @@ describe("table at 640px and wider", () => {
     expect(cells[1]?.tagName).toBe("TH");
     expect(cells[1]?.getAttribute("scope")).toBe("row");
     expect(cells[1]?.querySelector(".logo + div button.name")?.textContent).toBe("Bethpage Black");
-    expect(cells[1]?.querySelector(".logo img")?.getAttribute("src")).toContain("bethpage-black");
+    expect(cells[1]?.querySelector(".logo")?.innerHTML).toBe(logoTile(document, COURSES[0] as Course).outerHTML);
     expect(cells[1]?.querySelector(".town")?.textContent).toBe("Farmingdale, NY · State park");
     expect(cells.at(-1)?.querySelector("button.toggle:last-child")?.textContent).toBe("Mark played");
   });
@@ -272,6 +289,7 @@ describe("table at 640px and wider", () => {
     expect(all("li.card")).toHaveLength(0);
     expect(all("tr.course")).toHaveLength(50);
     expect(one("tr.detail").textContent).toContain("crystalgolfresort.com/golf/courses/ballyowen");
+    expect(byText("button.name", "Ballyowen").closest("tr")?.nextElementSibling).toBe(one("tr.detail"));
     setWide(false);
     expect(all("li.card")).toHaveLength(50);
   });
@@ -418,6 +436,17 @@ describe("open course and filters", () => {
     expect(all(".details")).toHaveLength(0);
   });
 
+  it.each([
+    ["status", "Played"],
+    ["region", "NYC 0/1"],
+  ])("closes when a new %s filter hides it", (_, chip) => {
+    const { byText, all, listed } = setup();
+    byText("button.name", "Rock Spring").click();
+    byText("button.chip", chip).click();
+    expect(listed()).not.toContain("Rock Spring");
+    expect(all(".details")).toHaveLength(0);
+  });
+
   it("stays open when the selected chip is tapped again, since the filter has not changed", () => {
     const { byText, all, toggleFor } = setup();
     byText("button.chip", "Still to play").click();
@@ -558,6 +587,16 @@ describe("escaping", () => {
     byText("button.name", "Ballyowen").click();
     expect(one(".rounds .notes").textContent).toBe(attack);
     expect(one(".rounds").querySelector("img")).toBeNull();
+  });
+
+  it("keeps notes typed in the form as text when the list re-renders", () => {
+    const attack = '"><img src=x onerror="alert(1)">';
+    const { byText, one, root, toggleFor } = setup();
+    byText("button.name", "Ballyowen").click();
+    one<HTMLInputElement>('[name="notes"]').value = attack;
+    toggleFor("Rock Spring").click();
+    expect(one<HTMLInputElement>('[name="notes"]').value).toBe(attack);
+    expect(root.querySelector("img:not(.tile img)")).toBeNull();
   });
 });
 
@@ -812,17 +851,20 @@ describe("logos in the list", () => {
   it("shows a course's initials when its logo cannot be loaded, and changes nothing else", () => {
     const { all, one } = setup();
     const rest = () => [...all("li.card > :not(.card-top)"), ...all(".logo ~ *")].map((el) => el.innerHTML);
-    const before = rest();
-    one("li.card .logo img").dispatchEvent(new Event("error"));
-    expect(one("li.card .logo").textContent).toBe("BB");
+    const [before, logos] = [rest(), all("li.card .logo img").length];
+    const image = one("li.card .logo img");
+    const card = image.closest("li");
+    image.dispatchEvent(new Event("error"));
+    expect(card?.querySelector(".logo")?.textContent).toBe(initials(card?.querySelector(".name")?.textContent ?? ""));
     expect(rest()).toEqual(before);
-    expect(all("li.card .logo img")).toHaveLength(47);
+    expect(all("li.card .logo img")).toHaveLength(logos - 1);
   });
 
   it("hides logos from screen readers and loads each only when it is near", () => {
     const { root } = setup();
     const images = [...root.querySelectorAll("img")];
-    expect(images).toHaveLength(96);
+    // One on the wall and one in the list for each course that has a logo.
+    expect(images).toHaveLength(2 * COURSES.filter((course) => logoOf(course) !== null).length);
     for (const image of images) {
       expect(image.closest('[aria-hidden="true"]')).not.toBeNull();
       expect(image.getAttribute("loading")).toBe("lazy");

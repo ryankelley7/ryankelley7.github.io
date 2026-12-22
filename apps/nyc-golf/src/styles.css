@@ -211,18 +211,16 @@ dt,
 /* Shown below 640px, where there are no table headers. */
 .sort-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
 
+/* The select shrinks a long way before the button has to go onto a line of its own. */
 .sort-bar .field {
-  flex: 0 1 12rem;
-  min-width: 5rem;
-}
-
-.sort-bar .small,
-.sort-dir {
-  flex: none;
+  flex: 1 1 4.5rem;
+  max-width: 12rem;
+  padding-inline: 0.5rem;
 }
 
 /* Shared by cards and table rows */
@@ -332,7 +330,14 @@ dt,
   line-height: 1.4;
 }
 
-/* Table, at 640px and wider */
+/* Table, at 640px and wider. In large text it scrolls on its own, so the page does not. The space
+   around it is for focus rings, which the scrolling box would cut off. */
+
+.table-wrap {
+  margin: -6px;
+  padding: 6px;
+  overflow-x: auto;
+}
 
 table {
   width: 100%;
@@ -573,7 +578,8 @@ footer {
   }
 
   .slope-bar {
-    background: GrayText;
+    outline: 1px solid CanvasText;
+    background: Canvas;
     forced-color-adjust: none;
   }
 

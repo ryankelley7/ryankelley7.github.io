@@ -97,7 +97,7 @@ Fixes over the prototype
 
 Hosting
 - The app is served by GitHub Pages at `https://ryankelley7.github.io/nyc-golf/`, from `apps/nyc-golf/` in the `ryankelley7.github.io` repo. Vite builds it with the base path `/nyc-golf/`, so every asset loads from under that path. Ryan chose GitHub Pages over Firebase Hosting on 2026-12-17, because Firebase Hosting cannot serve a path on his site. Firebase is still the backend for sign-in and sync in later specs.
-- The repo's deploy workflow, `.github/workflows/deploy.yml`, builds every app with `scripts/build-site`, which places this one at `/nyc-golf/`, and deploys the whole site to GitHub Pages on every push to main, one deploy at a time. Ryan approved deploys on merge on 2026-12-17.
+- The repo's deploy workflow, `.github/workflows/deploy.yml`, builds every app with `scripts/build-site`, which places this one at `/nyc-golf/`, and deploys the whole site to GitHub Pages on every push to main, one deploy at a time. Ryan approved deploys on merge on 2026-12-17. Manual check: after a merge, the deploy run in the repo's Actions tab succeeds.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request. Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
 - The app shares the `ryankelley7.github.io` origin, and so its localStorage, with the personal site and any other project served there. Every key the app stores starts with `nyc-golf-record-v1`, apart from the shared style's `shared-theme` (see Look), and it ignores storage changes to other keys.
 - GitHub Pages serves static files only. Compared with Firebase Hosting, that brings the limits below. Ryan accepted them on 2026-12-17 and will move the app to another host when one of them blocks a feature.
@@ -126,7 +126,7 @@ Hosting
 - Every course is played: every logo on the wall is in colour and its heading reads "50 of 50 played".
 - A long course name wraps beside its logo, and the logo keeps its size.
 - A logo file is missing or cannot be read: its tile shows the course's initials, and nothing else changes.
-- Opening `https://ryankelley7.github.io/nyc-golf` without the trailing slash: GitHub Pages redirects to the slash form and the app loads.
+- Opening `https://ryankelley7.github.io/nyc-golf` without the trailing slash: GitHub Pages redirects to the slash form and the app loads. Manual check, again whenever the host changes: open that address.
 
 ## Out of scope
 
@@ -142,8 +142,8 @@ Hosting
 
 ## Definition of done
 
-- [ ] Every requirement has a test or a stated manual check.
-- [ ] `./scripts/verify` passes and its output is shown.
-- [ ] The diff has been reviewed against this spec in a fresh context.
+- [x] Every requirement has a test or a stated manual check.
+- [x] `./scripts/verify` passes and its output is shown.
+- [x] The diff has been reviewed against this spec in a fresh context.
 - [x] After merge, checked by Ryan: Pages is enabled and the app works at `https://ryankelley7.github.io/nyc-golf/` on his phone.
 - [ ] After the shared style merges, checked by Ryan: both themes and the switch look right on his phone and his computer.

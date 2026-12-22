@@ -1,6 +1,7 @@
 // @ts-check
 // Takes the shared style into an app built with Vite: the theme script, the font's preload and the
-// header go into index.html. The app imports the stylesheets itself.
+// header go into index.html, and the font's licence into the build. The app imports the stylesheets
+// itself.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { headerHtml, inlineScript } from './html.js';
@@ -8,6 +9,7 @@ import { headerHtml, inlineScript } from './html.js';
 /** @param {{ app: string }} options The app's name, as the header shows it. */
 export function sharedStyle({ app }) {
   const script = inlineScript(readFileSync(new URL('./theme.js', import.meta.url), 'utf8'));
+  const licence = readFileSync(new URL('./fonts/newsreader-OFL.txt', import.meta.url), 'utf8');
   let base = '/';
   return {
     name: 'shared-style',
@@ -16,6 +18,10 @@ export function sharedStyle({ app }) {
     /** @param {{ base: string }} config */
     configResolved(config) {
       base = config.base;
+    },
+    /** @this {{ emitFile: (file: { type: 'asset', fileName: string, source: string }) => unknown }} */
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'assets/newsreader-OFL.txt', source: licence });
     },
     /**
      * @param {string} html

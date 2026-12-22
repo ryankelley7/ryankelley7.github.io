@@ -4,7 +4,7 @@ import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from 'puppeteer-core';
 import { headerHtml, inlineScript } from 'shared/html.js';
-import { contrast, parseColors } from 'shared/colors.js';
+import { colorLiterals, contrast, parseColors } from 'shared/colors.js';
 import { sharedStyle } from 'shared/vite.js';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { openSite, type PageOptions, type Site } from './helpers/browser.ts';
@@ -93,6 +93,12 @@ test('colours are read from CSS with a value for each theme', () => {
   });
 });
 
+test('colours written out in a stylesheet are found, and variables, other words and the device\'s colours are not', () => {
+  const css = `.red { color: crimson; border: 1px solid #ABC } a:hover { background: rgb(1 2 3); fill:white }
+    /* green: gold; */ .tan { color: var(--red-dot); white-space: nowrap; outline: 2px solid CanvasText; background: none }`;
+  expect(colorLiterals(css)).toEqual(['crimson', '#ABC', 'rgb(', 'white']);
+});
+
 describe.each(['light', 'dark'] as const)('%s theme', (name) => {
   const colors = tokens[name];
   const surfaces = ['bg', 'card', 'error-bg', 'warning-bg'];
@@ -127,8 +133,7 @@ test('each colour is defined once, and the rules use only those', () => {
   const names = [...css.matchAll(/^\s*--([\w-]+):\s*light-dark\(/gm)].map((match) => match[1]);
   expect(new Set(names).size).toBe(names.length);
   expect(names.sort()).toEqual(Object.keys(tokens.light).sort());
-  const rules = css.replace(/^\s*--[\w-]+:.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
-  expect(rules.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\(/gi)).toBeNull();
+  expect(colorLiterals(css.replace(/^\s*--[\w-]+:.*$/gm, ''))).toEqual([]);
 });
 
 describe('the light and dark switch', () => {
@@ -234,7 +239,7 @@ describe('the light and dark switch', () => {
     for (const [scheme, expected] of [['light', light], ['dark', dark]] as const) {
       const page = await open({ scheme, javascript: false });
       expect((await theme(page)).bg).toBe(expected.bg);
-      expect(await page.$eval('.theme-switch', (button) => getComputedStyle(button).display)).toBe('none');
+      expect(await page.$eval('.theme-switch', (button) => getComputedStyle(button).visibility)).toBe('hidden');
     }
   });
 

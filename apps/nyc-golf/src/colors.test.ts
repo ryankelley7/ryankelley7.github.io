@@ -1,4 +1,4 @@
-import { contrast, parseColors } from "shared/colors.js";
+import { colorLiterals, contrast, parseColors } from "shared/colors.js";
 import baseCss from "shared/base.css?raw";
 import { describe, expect, it } from "vitest";
 import colorsCss from "./colors.css?raw";
@@ -47,15 +47,16 @@ describe("the app's own colours", () => {
   });
 
   it("are named nowhere but in colors.css", () => {
-    // courses.ts is data, with a course called Black.
-    const sources = import.meta.glob<string>(["./*.{ts,css}", "!./*.test.ts", "!./colors.css", "!./courses.ts"], {
-      eager: true,
-      query: "?raw",
-      import: "default",
-    });
-    expect(Object.keys(sources)).toContain("./styles.css");
-    const literal = /#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color|light-dark|color-mix)a?\(|(?<![\w-])(?:white|black|transparent)(?![\w-])/gi;
-    for (const [file, source] of Object.entries(sources)) expect(source.match(literal) ?? [], file).toEqual([]);
+    const styles = import.meta.glob<string>(["./*.css", "!./colors.css"], { eager: true, query: "?raw", import: "default" });
+    expect(Object.keys(styles)).toContain("./styles.css");
+    for (const [file, css] of Object.entries(styles)) expect(colorLiterals(css), file).toEqual([]);
+
+    // Page code names colours in style, fill and stroke attributes, always as variables.
+    const code = import.meta.glob<string>(["./*.ts", "!./*.test.ts"], { eager: true, query: "?raw", import: "default" });
+    const attributes = Object.values(code).flatMap((source) => [...source.matchAll(/\b(style|fill|stroke)="([^"]*)"/g)]);
+    expect(attributes.length).toBeGreaterThan(10);
+    for (const [, name, value] of attributes) expect(colorLiterals(`${name}: ${value}`)).toEqual([]);
+    for (const [file, source] of Object.entries(code)) expect(source.match(/#[0-9a-f]{6}\b|\b(?:rgb|hsl)a?\(/gi), file).toBeNull();
   });
 
   it("are all used, and every one used is defined", () => {

@@ -10,8 +10,8 @@ It is plain CSS and JavaScript with no build step and no dependencies. `apps/toa
 | `controls.css` | Buttons, chips, fields, cards and notices. It needs `base.css` |
 | `theme.js` | The script behind the switch |
 | `html.js` | `headerHtml()`, the header's markup, and `inlineScript()`, which shortens `theme.js` for putting in a page |
-| `vite.js` | `sharedStyle()`, a Vite plugin that puts the script, the header and the font's preload into `index.html` |
-| `colors.js` | `parseColors()` and `contrast()`, for tests and for code that cannot use CSS variables |
+| `vite.js` | `sharedStyle()`, a Vite plugin that puts the script, the header and the font's preload into `index.html`, and the font's licence beside the font |
+| `colors.js` | `parseColors()`, for code that cannot use CSS variables, and `contrast()` and `colorLiterals()`, for tests |
 | `fonts/` | Newsreader, the title font, with its licence |
 
 ## Take it into an app
@@ -41,9 +41,9 @@ import 'shared/controls.css';
 
 TypeScript needs `"allowJs": true` to read the types in these files' comments. `apps/nyc-golf/` is an example.
 
-**Astro.** Import the stylesheets in the layout, put `inlineScript()` of `shared/theme.js?raw` in the head with `is:inline`, and `headerHtml({ app: 'My App' })` at the top of the body with `set:html`. Two settings in `astro.config.mjs` go with it: `server.fs.allow`, or the dev server refuses files outside the app, and `build.cssTarget`, or older phones get colours they cannot read. `apps/toastsite/` is an example.
+**Astro.** Import the stylesheets in the layout, put `inlineScript()` of `shared/theme.js?raw` in the head with `is:inline`, and `headerHtml({ app: 'My App' })` at the top of the body with `set:html`. Two settings in `astro.config.mjs` go with it: `server.fs.allow`, or the dev server refuses files outside the app, and `build.cssTarget`, or older phones get colours they cannot read. Serve the font's licence too, as a page that returns `shared/fonts/newsreader-OFL.txt?raw`. `apps/toastsite/` is an example.
 
-**Anything else.** Copy the files into the app's build, not into its source. Link the stylesheets, put the text of `theme.js` in an inline `<script>` in the `<head>`, and write the output of `headerHtml()` at the top of the `<body>`.
+**Anything else.** Copy the files into the app's build, not into its source, with the font's licence. Link the stylesheets, put the text of `theme.js` in an inline `<script>` in the `<head>`, and write the output of `headerHtml()` at the top of the `<body>`.
 
 ## Colours
 
@@ -60,7 +60,7 @@ Use the variables, never the values. Each one has a light and a dark value, defi
 
 Text has a contrast of at least 4.5:1 on what is behind it in both themes, and control edges and focus rings at least 3:1. `apps/toastsite/tests/shared.test.ts` computes this from the values.
 
-Add a colour to an app only when none here fits. Define it once in the app's own stylesheet, as `--name: light-dark(#light, #dark)`, and test its contrast with `colors.js`. If a second app needs it, move it here.
+Add a colour to an app only when none here fits. Define it once in the app's own stylesheet, as `--name: light-dark(#light, #dark)`. Test its contrast with `contrast()`, and that nothing else writes a colour out with `colorLiterals()`. If a second app needs it, move it here.
 
 ## Type and layout
 
@@ -101,4 +101,4 @@ Add a colour to an app only when none here fits. Define it once in the app's own
 
 ## Font
 
-Newsreader is from https://github.com/productiontype/Newsreader, under the SIL Open Font License in `fonts/newsreader-OFL.txt`. The file here is the Latin subset with its weight range narrowed to 400 to 700, which keeps it under 50 KB.
+Newsreader is from https://github.com/productiontype/Newsreader, under the SIL Open Font License in `fonts/newsreader-OFL.txt`, which has to go with every copy of it. The file here is the Latin subset with its weight range narrowed to 400 to 700, which keeps it under 50 KB.

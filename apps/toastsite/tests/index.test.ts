@@ -3,11 +3,12 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import type { Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
+import { colorLiterals } from 'shared/colors.js';
 import { site } from '../src/data/site.ts';
 import { fingerprint, readStamp, socialPreviewHtml } from '../scripts/lib/social-preview.ts';
 import { attributes, openSite, texts, type Site } from './helpers/browser.ts';
 import { root } from './helpers/build.ts';
-import { tokens } from './helpers/tokens.ts';
+import { sharedFile, tokens } from './helpers/tokens.ts';
 
 const dist = inject('site').dist;
 let server: Site;
@@ -69,6 +70,9 @@ describe('page structure', () => {
     expect(row).toContain("The top 50 public golf courses within two hours of Greenpoint, and which ones I've played.");
     expect(row).toContain("I want to play every public golf course near me in New York, and this is the best way I've found to keep track.");
     expect(await texts(page, '.project dd')).toEqual(['live', '2026', 'TypeScript, Vite']);
+    // The page shows only the year, but the month decides the order once there are more projects.
+    const entry = await readFile(join(root, 'src/content/projects/nyc-golf.md'), 'utf8');
+    expect(entry).toMatch(/^started: "2026-10"$/m);
     // It links to the app, and a page on this site shows its path as well as the host.
     expect(await attributes(page, '.project a', 'href')).toEqual(['https://ryankelley7.github.io/nyc-golf/']);
     expect(await texts(page, '.project-destination')).toEqual(['ryankelley7.github.io/nyc-golf →']);
@@ -247,13 +251,16 @@ describe('design rules that can be checked by machine', () => {
     expect(result).toMatchObject({ latin: true, cyrillic: true, greek: true, vietnamese: true });
   });
 
+  test("the font's licence is served with it", async () => {
+    expect(await readFile(join(dist, 'fonts/newsreader-OFL.txt'), 'utf8')).toBe(sharedFile('fonts/newsreader-OFL.txt'));
+  });
+
   test('the stylesheet takes every colour from the tokens', async () => {
     const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n');
     // The build shortens a colour such as #ffffff to #fff.
     const short = (hex: string) => hex.replace(/^#(.)\1(.)\2(.)\3$/, '#$1$2$3');
     const allowed = new Set<string>([...Object.values(tokens.light), ...Object.values(tokens.dark)].flatMap((hex) => [hex, short(hex)]));
-    const literals = css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\(/gi) ?? [];
-    expect(literals.filter((literal) => !allowed.has(literal))).toEqual([]);
+    expect(colorLiterals(css).filter((literal) => !allowed.has(literal))).toEqual([]);
     expect(await filesUnder(dist).then((files) => files.filter((file) => file.endsWith('.css')))).toEqual([]);
   });
 

@@ -230,10 +230,11 @@ textarea {
 }
 
 /* The light and dark switch. It shows only when theme.js has run, with the icon and the name of
-   the theme a press changes to. */
+   the theme a press changes to. Until then it keeps its place, so the header has the same layout. */
 
 .theme-switch {
-  display: none;
+  display: grid;
+  visibility: hidden;
   flex: none;
   place-items: center;
   width: 44px;
@@ -247,7 +248,7 @@ textarea {
 }
 
 :root[data-theme] .theme-switch {
-  display: grid;
+  visibility: visible;
 }
 
 :root[data-theme='light'] .to-light,

@@ -1,12 +1,13 @@
 // Checks the built app: what the shared style puts in the page, where the page loads files from and
-// how much the look adds to it. It sits outside src/ because it needs Node.
+// how much the look adds to it.
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build, type Rolldown } from "vite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { LANDSCAPE } from "./src/landscape";
+import { LANDSCAPE } from "../src/landscape";
 
-const root = fileURLToPath(new URL(".", import.meta.url));
+const root = fileURLToPath(new URL("..", import.meta.url));
 /** Every file of the build but those copied from public/, by name. */
 const files = new Map<string, Uint8Array>();
 const text = (name: string) => Buffer.from(files.get(name) ?? "").toString();
@@ -46,11 +47,15 @@ describe("the built page", () => {
     const styled = [...text(only(".css")).matchAll(/url\(["']?([^"')]+)/g)].map(([, url]) => url);
     expect(styled).toHaveLength(1);
     const logos = [...text(only(".js")).matchAll(/["'`]([^"'`]+\.webp)["'`]/g)].map(([, url]) => url);
-    expect(new Set(logos.filter((url) => !url?.startsWith("./logos/"))).size).toBe(43);
+    expect(new Set(logos.filter((url) => !url?.startsWith("./logos/"))).size).toBe(readdirSync(`${root}src/logos`).length);
     for (const url of [...linked, ...styled, ...logos.filter((url) => !url?.startsWith("./logos/"))]) {
       expect(url).toMatch(/^\/nyc-golf\//);
     }
     expect(text(only(".css"))).not.toContain("@import");
+  });
+
+  it("carries the font's licence beside the font", () => {
+    expect(text("assets/newsreader-OFL.txt")).toBe(readFileSync(`${root}../../shared/fonts/newsreader-OFL.txt`, "utf8"));
   });
 
   it("adds at most 60 KB for the shared style and the landscape, compressed", () => {
