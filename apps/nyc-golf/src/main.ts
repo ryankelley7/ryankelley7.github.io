@@ -1,5 +1,8 @@
 import "./styles.css";
-import { mountApp } from "./app";
+import "./friends.css";
+import { mountApp, type AppEnv } from "./app";
+import { signInSetup } from "./auth/config";
+import { mountGroup } from "./group";
 
 function downloadText(filename: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -15,12 +18,21 @@ function downloadText(filename: string, text: string): void {
 
 const root = document.getElementById("app");
 if (root) {
-  mountApp(root, {
+  const env: AppEnv = {
     storage: () => window.localStorage,
     now: () => new Date(),
     confirm: (message) => window.confirm(message),
     alert: (message) => window.alert(message),
     download: downloadText,
     wide: window.matchMedia("(min-width: 640px)"),
-  });
+  };
+  const app = mountApp(root, env);
+  // The page is rendered and usable by now. Firebase is most of the app's size, so it loads after that.
+  const setup = signInSetup(import.meta.env.MODE);
+  if (setup) {
+    mountGroup(app, env, async () => {
+      const { createFirebaseBackend } = await import("./auth/firebase");
+      return createFirebaseBackend(setup);
+    });
+  }
 }

@@ -1,0 +1,26 @@
+/* The Friends section. It reuses the buttons, cards, notices and colors in styles.css. */
+
+.friends p { margin: 0 0 12px; }
+.friends .notice p { margin: 0; }
+.friends .cards + p { margin-top: 12px; }
+.friends [data-group="question"], .friends [data-group="status"], .friends [data-group="message"] { margin-bottom: 12px; }
+.friends h3 { margin: 0; font-size: 16px; font-weight: 600; color: #111; }
+.friends .primary { background: #111; color: #fff; border-color: #111; }
+
+.group-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.notice .group-actions { margin: 8px 0 0; }
+
+.group-form { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0 0 12px; }
+.group-form input { width: 100%; max-width: 320px; }
+
+.group-board-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 20px 0 8px; }
+.group-position { flex: none; width: 28px; line-height: 44px; text-align: center; color: #787774; font-variant-numeric: tabular-nums; }
+.group-self { display: block; font-size: 16px; line-height: 44px; font-weight: 600; color: #111; overflow-wrap: anywhere; }
+.group-self .muted { font-weight: 400; }
+.friends .name { font-size: 16px; overflow-wrap: anywhere; }
+.friends .card-meta { margin-top: 0; }
+
+/* Whose record is on show stays in sight while the list below it scrolls. */
+[data-part="viewing"] { position: sticky; top: 0; z-index: 1; margin-top: 16px; background: #fff; border-bottom: 1px solid #e9e9e7; }
+.group-viewing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 0; }
+.group-viewing p { margin: 0; overflow-wrap: anywhere; }

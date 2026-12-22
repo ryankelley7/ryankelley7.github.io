@@ -6,6 +6,7 @@ import { COURSES, type Course } from "./courses";
 import {
   SORT_KEYS,
   chooseSort,
+  entryOf,
   formatDrive,
   initialState,
   listCourses,
@@ -18,13 +19,17 @@ import {
 } from "./list";
 import {
   CORRUPT_PREFIX,
+  OWNER_KEY,
   RECORD_KEY,
+  REPLACED_PREFIX,
   createRecordStore,
   parseImport,
   summarizeImport,
   validateRound,
   type CourseEntry,
+  type GolfRecord,
   type ImportSummary,
+  type RecordStore,
 } from "./record";
 
 export interface WideQuery {
@@ -43,12 +48,41 @@ export interface AppEnv {
   wide: WideQuery;
 }
 
+/** What the Friends section adds to the rest of the page. Without one, the page is the signed-out app. */
+export interface Group {
+  /** The friend whose record the list and stats show, or null for the person's own. */
+  readonly viewing: { name: string; record: GolfRecord } | null;
+  /** The person's record is saved in their account as well as in this browser. */
+  readonly inAccount: boolean;
+  /** The friends who have played a course, with the summary the list uses. */
+  playedBy(courseId: string): { name: string; summary: string }[];
+  /** The page has re-rendered, so the section may need to as well. */
+  rendered(): void;
+  /** Another tab changed the saved record, or whose it is. */
+  savedElsewhere(): void;
+}
+
+/** The mounted page, as the Friends section uses it. */
+export interface App {
+  readonly root: HTMLElement;
+  readonly store: RecordStore;
+  render(): void;
+  /** The list now shows someone else's record, so the open course closes if the filters no longer match it. */
+  recordShown(): void;
+  /** Runs an update that replaces elements, keeping keyboard focus in place. */
+  keepingFocus(update: () => void): void;
+  /** Adds the Friends section's group to the page and renders it. */
+  setGroup(group: Group): void;
+}
+
 const TEXT = {
   intro:
     "The top 50 public-access courses within a 2-hour drive of Greenpoint, Brooklyn, ranked from published lists, and which ones I've played.",
   help: "Tap the square to mark a course played. Tap a course name for details and to log rounds.",
   storage:
     "Your record is saved in this browser. Export it to back it up or move it to another device. Before booking, check each course's residency rules and current status.",
+  storageJoined:
+    "Your record is saved in your account and in this browser, and the group can see it. Export it to keep a backup of your own. Before booking, check each course's residency rules and current status.",
   sources:
     "Ranking: Golfweek Best Courses You Can Play (2026/2025 state lists) first, then Golf Digest, then GolfPass Golfers' Choice 2026. Drive times are no-traffic estimates from Greenpoint via OpenStreetMap routing (OSRM). Yardage and slope are from the back tees, gathered from course sites and GolfPass in October 2026.",
 };
@@ -76,23 +110,29 @@ const COLUMN_HEADINGS: Record<SortKey, string> = {
 };
 
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const esc = (value: string | number): string => String(value).replace(/[&<>"']/g, (ch) => ENTITIES[ch] ?? ch);
+export const esc = (value: string | number): string => String(value).replace(/[&<>"']/g, (ch) => ENTITIES[ch] ?? ch);
 
 const dash = (value: number | null): string => (value === null ? "–" : value.toLocaleString("en-US"));
 const displayUrl = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "");
-const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
+export const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 
 function localDate(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function importPrompt(summary: ImportSummary): string {
-  return [
+function importPrompt(summary: ImportSummary, account: string | undefined): string {
+  const lines = [
     "Replace your record with this file?",
     `${plural(summary.played, "listed course")} will be marked played, holding ${plural(summary.rounds, "round")}.`,
     `${plural(summary.unlisted, "entry", "entries")} for courses not in the list will be kept but not shown.`,
-  ].join("\n\n");
+  ];
+  if (account !== undefined) {
+    lines.push(
+      `This browser is linked to ${account}'s account. At the next sync, that account will hold exactly what this file holds, whatever other devices have changed.`,
+    );
+  }
+  return lines.join("\n\n");
 }
 
 interface FormValues {
@@ -101,9 +141,12 @@ interface FormValues {
   notes: string;
 }
 
-export function mountApp(root: HTMLElement, env: AppEnv): void {
+export function mountApp(root: HTMLElement, env: AppEnv): App {
   const store = createRecordStore(env.storage, env.now);
   store.load();
+  let group: Group | null = null;
+  // The record the list and stats show: the person's own, or the friend's they are looking at.
+  const shown = (): GolfRecord => group?.viewing?.record ?? store.record;
   const state = initialState();
   const listedIds = new Set(COURSES.map((course) => course.id));
   const courseById = new Map(COURSES.map((course) => [course.id, course]));
@@ -126,6 +169,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
   const countEl = part("count");
   const listEl = part("list");
   const fileInput = part<HTMLInputElement>("import-file");
+  const recordOption = sortSelect.querySelector<HTMLOptionElement>('[value="record"]');
 
   // Controls a keyboard user can be on, in page order, each named by a data-focus key.
   const focusables = () =>
@@ -139,12 +183,18 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
     const focused = active instanceof HTMLElement && root.contains(active) ? active : null;
     const key = focused?.dataset.focus;
     const before = key === undefined ? [] : focusables().map((el) => el.dataset.focus);
+    const caret = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd] : null;
     update();
     if (!focused || key === undefined || (focused.isConnected && focused.closest("[hidden]") === null)) return;
     const at = before.indexOf(key);
     const candidates = [key, ...before.slice(at + 1), ...before.slice(0, at).reverse()];
     const now = new Map(focusables().map((el) => [el.dataset.focus, el]));
-    candidates.map((candidate) => now.get(candidate)).find((el) => el !== undefined)?.focus();
+    const next = candidates.map((candidate) => now.get(candidate)).find((el) => el !== undefined);
+    next?.focus();
+    // A field someone is typing in keeps the caret where it was. Only text fields have one.
+    if (caret && caret[0] !== null && next instanceof HTMLInputElement && next.dataset.focus === key) {
+      next.setSelectionRange(caret[0] ?? null, caret[1] ?? null);
+    }
   }
 
   let lastNotices = "";
@@ -159,20 +209,27 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
   function render(resetForm = false): void {
     keepingFocus(() => {
       renderNotices();
+      const viewing = group?.viewing ?? null;
       statsEl.innerHTML = statsHtml();
+      statsEl.setAttribute("aria-label", viewing ? `${viewing.name}'s progress` : "Your progress");
+      if (recordOption) recordOption.textContent = viewing ? "Record" : SORT_LABELS.record;
+      part("import").hidden = viewing !== null;
+      part("help").hidden = viewing !== null;
+      part("storage-note").textContent = group?.inAccount ? TEXT.storageJoined : TEXT.storage;
       statusEl.innerHTML = statusChipsHtml();
       regionEl.innerHTML = regionChipsHtml();
       sortBar.hidden = env.wide.matches;
       sortSelect.value = state.sort;
       dirButton.innerHTML =
         state.dir === 1 ? `<span aria-hidden="true">↑</span> Ascending` : `<span aria-hidden="true">↓</span> Descending`;
-      const list = listCourses(COURSES, store.record, state);
+      const list = listCourses(COURSES, shown(), state);
       const count = `${list.length} of ${COURSES.length} courses`;
       if (countEl.textContent !== count) countEl.textContent = count;
       // Typing in the round form survives a re-render, unless a round was just logged.
       const kept = resetForm ? null : readOpenForm();
       const form = kept && kept.id === state.open ? kept.values : defaultForm();
       listEl.innerHTML = env.wide.matches ? tableHtml(list, form) : cardsHtml(list, form);
+      group?.rendered();
     });
   }
 
@@ -187,27 +244,56 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
         `<p class="notice notice-error" role="alert">Your changes were not saved: this browser's storage is unavailable or full. They stay on this page until you close it. Export your record to keep them.</p>`,
       );
     }
-    const copies = store.corruptCopies();
-    if (copies.length > 0) {
-      const items = copies
-        .map((key) => {
-          const when = esc(key.slice(CORRUPT_PREFIX.length));
-          return `<li><span class="copy-name">Copy from ${when}</span>
-            <button type="button" data-action="download-copy" data-key="${esc(key)}" data-focus="download:${esc(key)}" aria-label="Download copy from ${when}">Download</button>
-            <button type="button" data-action="delete-copy" data-key="${esc(key)}" data-focus="delete-copy:${esc(key)}" aria-label="Delete copy from ${when}">Delete</button></li>`;
-        })
-        .join("");
-      parts.push(`<section class="notice notice-warning" aria-labelledby="copies-heading">
-        <h2 id="copies-heading">Saved data that could not be read</h2>
-        <p>This browser held saved data the app could not read. The app kept a copy and started with an empty record. Download each copy to keep it, or delete it.</p>
-        <ul class="copies" role="list">${items}</ul>
-      </section>`);
-    }
+    parts.push(
+      copiesHtml({
+        id: "copies-heading",
+        prefix: CORRUPT_PREFIX,
+        keys: store.corruptCopies(),
+        label: "copy from",
+        heading: "Saved data that could not be read",
+        text: "This browser held saved data the app could not read. The app kept a copy and started with an empty record. Download each copy to keep it, or delete it.",
+      }),
+      copiesHtml({
+        id: "replaced-heading",
+        prefix: REPLACED_PREFIX,
+        keys: store.replacedCopies(),
+        label: "record set aside on",
+        heading: "Records set aside",
+        text: "An account's record replaced a record this browser held, and the app kept a copy of the old one. Download each copy to keep it, or delete it. Import data can read a downloaded copy.",
+      }),
+    );
     return parts.join("");
   }
 
+  interface Copies {
+    id: string;
+    prefix: string;
+    keys: string[];
+    /** Names one copy in its buttons, followed by its timestamp. */
+    label: string;
+    heading: string;
+    text: string;
+  }
+
+  function copiesHtml({ id, prefix, keys, label, heading, text }: Copies): string {
+    if (keys.length === 0) return "";
+    const items = keys
+      .map((key) => {
+        const name = `${label} ${esc(key.slice(prefix.length))}`;
+        return `<li><span class="copy-name">${name.charAt(0).toUpperCase()}${name.slice(1)}</span>
+          <button type="button" data-action="download-copy" data-key="${esc(key)}" data-focus="download:${esc(key)}" aria-label="Download ${name}">Download</button>
+          <button type="button" data-action="delete-copy" data-key="${esc(key)}" data-focus="delete-copy:${esc(key)}" aria-label="Delete ${name}">Delete</button></li>`;
+      })
+      .join("");
+    return `<section class="notice notice-warning" aria-labelledby="${id}">
+      <h2 id="${id}">${heading}</h2>
+      <p>${text}</p>
+      <ul class="copies" role="list">${items}</ul>
+    </section>`;
+  }
+
   function statsHtml(): string {
-    const p = progress(COURSES, store.record);
+    const p = progress(COURSES, shown());
     const stat = (label: string, value: string, sub: string, small = false) =>
       `<div class="stat"><span class="label">${label}</span><span class="value${small ? " value-small" : ""}">${value}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</div>`;
     return [
@@ -231,7 +317,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
   function regionChipsHtml(): string {
     const chips = regions.map((region) => {
       const inRegion = COURSES.filter((course) => course.region === region);
-      const played = inRegion.filter((course) => store.entry(course.id).played).length;
+      const played = inRegion.filter((course) => entryOf(shown(), course.id).played).length;
       return chipHtml("region", region, `${region} (${played}/${inRegion.length})`, state.region === region);
     });
     return [chipHtml("region", "all", "All", state.region === "all"), ...chips].join("");
@@ -239,6 +325,8 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
 
   function toggleHtml(course: Course, entry: CourseEntry): string {
     const label = `${course.name}, ${entry.played ? "played" : "not played"}`;
+    // Nothing in a friend's record can be changed, so the mark is not a button.
+    if (group?.viewing) return `<span class="box${entry.played ? " on" : ""}" role="img" aria-label="${esc(label)}"></span>`;
     return `<button type="button" class="box${entry.played ? " on" : ""}" data-action="toggle" data-id="${esc(course.id)}" data-focus="toggle:${esc(course.id)}" aria-label="${esc(label)}"></button>`;
   }
 
@@ -247,23 +335,30 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
     return `<button type="button" class="name" data-action="open" data-id="${esc(course.id)}" data-focus="open:${esc(course.id)}" aria-expanded="${open}"${controls}>${esc(course.name)}</button>`;
   }
 
+  // How many friends have played a course, or nothing when none have.
+  function friendsHtml(course: Course): string {
+    const count = group?.playedBy(course.id).length ?? 0;
+    return count > 0 ? `<span class="town">Played by ${plural(count, "friend")}</span>` : "";
+  }
+
   function headingHtml(key: SortKey): string {
     const active = state.sort === key;
     const sort = active ? ` aria-sort="${state.dir === 1 ? "ascending" : "descending"}"` : "";
     const arrow = active ? `<span aria-hidden="true"> ${state.dir === 1 ? "↑" : "↓"}</span>` : "";
     const label = key === "rank" ? ` aria-label="Rank"` : "";
-    return `<th scope="col"${sort}><button type="button" class="sort" data-action="sort" data-sort="${key}" data-focus="sort:${key}"${label}>${COLUMN_HEADINGS[key]}${arrow}</button></th>`;
+    const text = key === "record" && group?.viewing ? "Record" : COLUMN_HEADINGS[key];
+    return `<th scope="col"${sort}><button type="button" class="sort" data-action="sort" data-sort="${key}" data-focus="sort:${key}"${label}>${text}${arrow}</button></th>`;
   }
 
   function tableHtml(list: Course[], form: FormValues): string {
     const rows = list
       .map((course) => {
-        const entry = store.entry(course.id);
+        const entry = entryOf(shown(), course.id);
         const open = state.open === course.id;
         const row = `<tr class="course">
           <td class="cell-toggle">${toggleHtml(course, entry)}</td>
           <td class="rank">${course.rank}</td>
-          <td class="cell-name">${nameHtml(course, open)}<span class="town">${esc(course.town)}</span></td>
+          <td class="cell-name">${nameHtml(course, open)}<span class="town">${esc(course.town)}</span>${friendsHtml(course)}</td>
           <td>${formatDrive(course.drive)}</td>
           <td>${dash(course.yards)}</td>
           <td>${dash(course.slope)}</td>
@@ -281,7 +376,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
   function cardsHtml(list: Course[], form: FormValues): string {
     const cards = list
       .map((course) => {
-        const entry = store.entry(course.id);
+        const entry = entryOf(shown(), course.id);
         const open = state.open === course.id;
         const summary = recordSummary(entry);
         return `<li class="card">
@@ -289,7 +384,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
             ${toggleHtml(course, entry)}
             <div class="card-body">
               <div class="card-title">${nameHtml(course, open)}<span class="rank"><span aria-hidden="true">#</span><span class="visually-hidden">Rank </span>${course.rank}</span></div>
-              <span class="town">${esc(course.town)}</span>
+              <span class="town">${esc(course.town)}</span>${friendsHtml(course)}
               <dl class="card-meta">
                 <div><dt>Drive</dt><dd>${formatDrive(course.drive)}</dd></div>
                 <div><dt>Yards</dt><dd>${dash(course.yards)}</dd></div>
@@ -318,6 +413,11 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
       "Website",
       `<a class="site-link" href="${esc(course.url)}" target="_blank" rel="noopener" data-focus="site">${esc(displayUrl(course.url))}</a>`,
     ]);
+    const friends = group?.playedBy(course.id) ?? [];
+    if (friends.length > 0) {
+      info.push(["Friends", friends.map((friend) => `${esc(friend.name)}: ${esc(friend.summary)}`).join("<br>")]);
+    }
+    const readOnly = Boolean(group?.viewing);
     // Newest date first; on the same date, the most recently logged first.
     const rounds = entry.rounds
       .map((round, index) => ({ round, index }))
@@ -327,14 +427,19 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
           <span class="score">${round.score ?? "–"}</span>
           <span class="date muted">${esc(round.date)}</span>
           <span class="notes">${esc(round.notes)}</span>
-          <button type="button" class="del" data-action="delete-round" data-id="${id}" data-index="${index}" data-focus="delete:${position}" aria-label="Delete round on ${esc(round.date)}">✕</button>
+          ${readOnly ? "" : `<button type="button" class="del" data-action="delete-round" data-id="${id}" data-index="${index}" data-focus="delete:${position}" aria-label="Delete round on ${esc(round.date)}">✕</button>`}
         </li>`,
       )
       .join("");
     return `<div class="details" id="details-${id}">
       <dl class="info">${info.map(([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`).join("")}</dl>
       ${rounds ? `<ul class="rounds" role="list">${rounds}</ul>` : `<p class="muted small no-rounds">No rounds logged yet.</p>`}
-      <form class="round-form" data-id="${id}" novalidate>
+      ${readOnly ? "" : roundFormHtml(id, form)}
+    </div>`;
+  }
+
+  function roundFormHtml(id: string, form: FormValues): string {
+    return `<form class="round-form" data-id="${id}" novalidate>
         <label class="visually-hidden" for="round-date">Date</label>
         <input type="date" id="round-date" name="date" value="${esc(form.date)}" data-focus="form:date">
         <label class="visually-hidden" for="round-score">Score</label>
@@ -343,8 +448,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
         <input type="text" id="round-notes" name="notes" placeholder="Notes (tees, who you played with…)" value="${esc(form.notes)}" data-focus="form:notes">
         <button type="submit" data-focus="form:submit">Add round</button>
         <p class="form-error" role="alert"></p>
-      </form>
-    </div>`;
+      </form>`;
   }
 
   function formValues(form: HTMLFormElement): FormValues {
@@ -364,7 +468,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
   // Changing a filter or the search closes the open course if it no longer matches.
   function closeIfHidden(): void {
     const open = state.open === null ? undefined : courseById.get(state.open);
-    if (open && !matchesFilters(open, store.record, state)) state.open = null;
+    if (open && !matchesFilters(open, shown(), state)) state.open = null;
   }
 
   async function importFile(file: File): Promise<void> {
@@ -380,7 +484,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
       env.alert(`Import failed: ${result.error}. Your record has not changed.`);
       return;
     }
-    if (!env.confirm(importPrompt(summarizeImport(result.value, listedIds)))) return;
+    if (!env.confirm(importPrompt(summarizeImport(result.value, listedIds), store.sync?.name))) return;
     store.replace(result.value);
     render();
   }
@@ -444,7 +548,13 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
         break;
       }
       case "delete-copy":
-        if (env.confirm("Delete this copy of the unreadable data? It cannot be recovered.")) {
+        if (
+          env.confirm(
+            key.startsWith(REPLACED_PREFIX)
+              ? "Delete this record that was set aside? It cannot be recovered."
+              : "Delete this copy of the unreadable data? It cannot be recovered.",
+          )
+        ) {
           store.deleteCopy(key);
           render();
         }
@@ -499,7 +609,10 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
       if (store.hasUnsavedChanges) return;
       store.load();
       render();
-    } else if (event.key.startsWith(CORRUPT_PREFIX)) {
+      group?.savedElsewhere();
+    } else if (event.key === OWNER_KEY) {
+      group?.savedElsewhere();
+    } else if (event.key.startsWith(CORRUPT_PREFIX) || event.key.startsWith(REPLACED_PREFIX)) {
       keepingFocus(renderNotices);
     }
   });
@@ -507,6 +620,18 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
   env.wide.addEventListener("change", () => render());
 
   render();
+
+  return {
+    root,
+    store,
+    render: () => render(),
+    recordShown: closeIfHidden,
+    keepingFocus,
+    setGroup(next) {
+      group = next;
+      render();
+    },
+  };
 }
 
 function shellHtml(): string {
@@ -517,7 +642,9 @@ function shellHtml(): string {
       <p class="muted intro">${esc(TEXT.intro)}</p>
     </header>
     <div data-part="notices"></div>
+    <div data-part="viewing" hidden></div>
     <section class="stats" data-part="stats" aria-label="Your progress"></section>
+    <section class="friends" data-part="friends" aria-labelledby="friends-heading" hidden></section>
     <section class="courses" aria-labelledby="courses-heading">
       <h2 id="courses-heading">The courses</h2>
       <div class="filters">
@@ -541,15 +668,15 @@ function shellHtml(): string {
       </div>
       <p class="muted small count" data-part="count" aria-live="polite"></p>
       <div data-part="list"></div>
-      <p class="muted small">${esc(TEXT.help)}</p>
+      <p class="muted small" data-part="help">${esc(TEXT.help)}</p>
     </section>
     <footer>
       <div class="data-actions">
         <button type="button" data-action="export">Export data</button>
-        <button type="button" data-action="import">Import data</button>
+        <button type="button" data-action="import" data-part="import">Import data</button>
         <input type="file" class="visually-hidden" accept="application/json,.json" tabindex="-1" aria-hidden="true" data-part="import-file">
       </div>
-      <p class="muted small">${esc(TEXT.storage)}</p>
+      <p class="muted small" data-part="storage-note"></p>
       <p class="muted small">${esc(TEXT.sources)}</p>
     </footer>`;
 }
