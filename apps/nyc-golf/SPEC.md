@@ -155,7 +155,7 @@ Focus in the Friends section
   - on "Change name", the name field, and on "Cancel" or after saving, the "Change name" button
   - on "Send a new link", the email field
   - on "Try again" or after signing out, the first control of the next step, the question if there is one, or the heading
-- Opening a sign-in link counts as the person's own tap. Any other page load, a sync in the background and another tab never move focus. Nor does anything here once the person has moved on to another part of the page.
+- Opening a sign-in link counts as the person's own tap. Any other page load, a sync in the background and another tab never move focus. Nor does anything here once the person has moved on to another part of the page: another part has focus, or their last tap or key press was there. Safari on an iPhone does not move focus to a button that is tapped, so focus alone does not tell.
 - If the control that has focus goes away for any other reason, focus stays in the section.
 
 Backend

@@ -38,9 +38,9 @@ beforeEach(() => {
   server = new FakeServer();
   for (const target of [window, document]) {
     const add = target.addEventListener.bind(target);
-    vi.spyOn(target, "addEventListener").mockImplementation((type: string, listener: unknown) => {
-      add(type, listener as EventListener);
-      cleanUp.push(() => target.removeEventListener(type, listener as EventListener));
+    vi.spyOn(target, "addEventListener").mockImplementation((type: string, listener: unknown, options?: unknown) => {
+      add(type, listener as EventListener, options as boolean);
+      cleanUp.push(() => target.removeEventListener(type, listener as EventListener, options as boolean));
     });
   }
 });
@@ -1198,6 +1198,47 @@ describe("keyboard focus", () => {
     await tap(page, "Continue with Google");
     expect(page.all('input[name="code"]')).toHaveLength(1);
     expect(focused()).toBe("search");
+  });
+
+  describe.each([
+    // Safari on an iPhone does not focus a button that is tapped, so nothing has focus after either of these.
+    ["a tap", (page: Page) => page.toggleFor("Ballyowen").click()],
+    ["a key press", () => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }))],
+  ])("is left alone once %s has landed on another part of the page", (_, moveOn) => {
+    it.each([
+      ["signing in", null, "Continue with Google", "You are signed in as Al."],
+      ["refreshing", AL, "Refresh", "This account is not in the group any more."],
+      ["saving a name", AL, "Save name", "You are signed in as Al."],
+      ["signing out", AL, "Sign out", "You are signed out."],
+      ["trying a sync again", AL, "Try again", "Add this browser's record to your account?"],
+    ])("while %s", async (_, person, label, text) => {
+      server.addMember("al", "Al");
+      const page = await mount({
+        person,
+        courses: label === "Try again" ? { ballyowen: played() } : undefined,
+        load: (backend) => {
+          if (label === "Try again") vi.spyOn(backend, "updateAccount").mockRejectedValueOnce(new BackendError("offline"));
+          return Promise.resolve(backend);
+        },
+      });
+      if (label === "Save name") await tap(page, "Change name", false);
+      if (label === "Refresh") server.remove("al");
+      page.backend.during = () => {
+        moveOn(page);
+        (document.activeElement as HTMLElement).blur();
+      };
+      await tap(page, label, false);
+      expect(page.text()).toContain(text);
+      expect(focused()).toBe("");
+    });
+
+    it("but follows the next tap in the section", async () => {
+      server.addMember("al", "Al");
+      const page = await mount({ person: AL });
+      moveOn(page);
+      await tap(page, "Change name", false);
+      expect(focused()).toBe("group:name");
+    });
   });
 
   it("stays in the section when something else takes away the control that has it", async () => {

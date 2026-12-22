@@ -106,6 +106,9 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
   // The person's own tap in this section is moving it to another stage, so focus goes there with it.
   // A page load, a sync in the background and another tab never move focus.
   let following = false;
+  // The person's last tap or key press was on another part of the page. What has focus does not always
+  // tell: Safari on an iPhone leaves it where it was when a button is tapped.
+  let elsewhere = false;
 
   // --- What the rest of the page shows ---
 
@@ -327,6 +330,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
   // reader reads it. Someone who has gone on to another part of the page is left there.
   function moveTo(key: string): void {
     const { activeElement, body } = page.document;
+    if (elsewhere) return;
     if (activeElement !== null && activeElement !== body && !section.contains(activeElement)) return;
     const target = section.querySelector<HTMLElement>(`[data-focus="${key}"]`);
     target?.focus();
@@ -678,6 +682,12 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     viewingEl.style.position = "static";
     viewingEl.scrollIntoView?.();
     viewingEl.style.position = "";
+  }
+
+  // Seen on the way down, so that a tap here counts before the handler below acts on it.
+  for (const type of ["click", "keydown"]) {
+    const note = ({ target }: Event) => (elsewhere = !(target instanceof Node && section.contains(target)));
+    page.document.addEventListener(type, note, true);
   }
 
   root.addEventListener("click", (event) => {
