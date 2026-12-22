@@ -4,7 +4,7 @@
 
 Friends in a small invited group sign in, keep one record across their devices, and see each other's records: who has played each course, a leaderboard, and any one friend's list. Until now each record has lived only in its owner's browser, so the README's promise that friends can see each other's records was not yet true.
 
-Nobody loses anything they have logged. The app still works in full without signing in, and a record already saved in a browser moves into its owner's account when they join.
+Nobody loses anything they have logged. The app still works in full without signing in, and a record already saved in a browser moves into its owner's account when they join. Someone who only wants to see the site can choose to look around, and then nothing can be changed or saved.
 
 This spec keeps every requirement of the first milestone (the TypeScript, phone-first port of the prototype, live since December 2026) and changes only what sign-in and sync affect.
 
@@ -100,14 +100,24 @@ Fixes over the prototype
 - All course and record text is HTML-escaped when rendered, including notes and imported data.
 
 Signing in
-- Signing in is optional. Signed out, the app does everything it did before, and nothing leaves the browser.
-- A Friends section sits between the stats and the course list. Signed out, it says what signing in gives, and offers "Continue with Google" and an email field that sends a sign-in link. There are no passwords.
+- Signing in is optional. Signed out, the app does everything it did before, and nothing leaves the browser, unless the person has chosen to look around (see Looking around).
+- A Friends section sits between the stats and the course list. Signed out, it says what signing in gives, and offers "Continue with Google", an email field that sends a sign-in link, and "Look around without signing in". There are no passwords.
 - Google sign-in uses a popup. The Firebase code loads after the first render, and the sign-in controls stay disabled until it is ready, because a phone browser blocks a popup that does not open directly from a tap. For the same reason, on phones and in Safari, Firebase fetches Google's sign-in script and a hidden page from the project's `firebaseapp.com` address when it loads. That sends nothing from the record.
 - Email sign-in sends a link to the address typed. The app keeps that address in localStorage as `nyc-golf-email-v1` until sign-in finishes, so opening the link in the same browser signs the person in with no more typing. Opened in another browser, the app asks for the address again. The link's parameters are removed from the page address once used.
 - The same email address gives the same account through Google or a link. If Firebase refuses Google because the address already signs in by link, the app says to use an email link instead.
 - The person stays signed in on that browser until they sign out.
 - Nothing in sign-in or sync depends on the host. Email links return to whatever address the app is open at, the site's address is not written into the sign-in code, and a new address needs only an entry in Firebase's authorized domains. The same build works on GitHub Pages and on Vercel.
 - The project stays on Firebase's free Spark plan, which sends at most 5 sign-in emails a day for the whole project. Google is therefore the first, larger option. When the limit is reached, the app says that no more sign-in emails can be sent today and suggests Google.
+
+Looking around
+- "Look around without signing in" folds the Friends section down to its heading, one short line and a "Sign in" button. The line says that nothing is saved while looking around, and that signing in keeps a record and shows friends' records. Focus and the page move to "The courses" heading.
+- Looking around is look-only. Searching, filtering, sorting, opening courses and following links work as usual. A course cannot be marked played, a round cannot be logged or deleted, and nothing can be imported. The list is drawn as a friend's is, with plain text in place of the played buttons, and without the line that names a friend. A tap on a control that is out of date changes nothing either.
+- Nothing is written to the record, not even the ids and copies that loading a record can save. A record this browser already holds is never changed, moved or deleted. It is shown, and Export is there whenever it holds anything. Copies of records can be downloaded but not deleted. Changes that could not be saved earlier stay on the page. A half-typed round goes, as it does when a friend's list is opened.
+- The storage notice says that nothing is saved while looking around, and that a record already here stays as it is.
+- "Sign in" ends looking around: the full choices come back, focus moves to the first of them that can be used, and the signed-out app is as it was, with the record it holds.
+- The choice is remembered in localStorage as `nyc-golf-browse-v1`, and applies from the first draw of the next visit. It is forgotten when the person signs in or presses "Sign in". Other tabs follow it both ways, except one where someone is signed in or signing in. Without storage it lasts until the page is closed.
+- Opening a sign-in link, and an error while signing in, also end it, so they always show the full section. The one exception is a Google window left open or closed after choosing to look around: the person has given up on it, so its closing is not reported. If they finish signing in there after all, they are signed in.
+- When a production build has no Firebase project, there is no Friends section, so there is no such button and a remembered choice is ignored.
 
 Joining the group
 - There is one group and one invite code. After signing in for the first time, a person enters the code and a name of 1 to 30 characters, prefilled from their Google account when there is one. Capital letters and surrounding spaces do not matter, in what is typed or in the stored code: the access rule lowercases and trims both before comparing them.
@@ -229,6 +239,7 @@ Hosting
 - The person was removed from the group: friends' records disappear, their own record stays in the browser, and the join form shows again.
 - Two friends with the same name: both are listed.
 - The app is opened at an address that is not an authorized domain: signing in fails with a message saying it does not work at this address, and the browser's record works as before.
+- Looking around in a browser that already holds a record: the record is shown and can be exported, and what is stored stays the same to the byte, also after a reload and after "Sign in". A record that cannot be read is left alone too, and is copied aside as usual once looking around ends.
 - No friends have joined yet: the leaderboard shows only the person, and says how to invite others.
 
 ## Out of scope

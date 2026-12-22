@@ -13,6 +13,12 @@ export function withoutLink(address: string): string {
   return url.href;
 }
 
+/** Whether the page was opened from a sign-in link. Firebase decides whether the link is any good. */
+export function hasLink(address: string): boolean {
+  const { searchParams } = new URL(address);
+  return searchParams.get("mode") === "signIn" && searchParams.has("oobCode");
+}
+
 /** Where a sign-in link opens: the page as it is served now, on whatever host that is. */
 export function pageAddress(address: string): string {
   const url = new URL(address);

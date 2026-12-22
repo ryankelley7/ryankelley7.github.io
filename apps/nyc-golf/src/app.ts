@@ -2,6 +2,7 @@
 // every interaction. The browser facilities that tests replace (storage, dialogs, downloads and
 // the layout query) come in through AppEnv. All course and record text is escaped with esc().
 
+import { BROWSE_KEY, browseChoice } from "./browse";
 import { COURSES, type Course } from "./courses";
 import { LANDSCAPE } from "./landscape";
 import {
@@ -20,6 +21,7 @@ import {
   type Status,
 } from "./list";
 import { logoTile } from "./logos";
+import { isEmpty } from "./merge";
 import {
   CORRUPT_PREFIX,
   OWNER_KEY,
@@ -58,6 +60,8 @@ export interface Group {
   readonly viewing: { name: string; record: GolfRecord } | null;
   /** The person's record is saved in their account as well as in this browser. */
   readonly inAccount: boolean;
+  /** Someone is signed in or signing in here, so this tab does not follow another that starts looking around. */
+  readonly signingIn: boolean;
   /** The friends who have played a course, with the summary the list uses. */
   playedBy(courseId: string): { name: string; summary: string }[];
   /** The page has re-rendered, so the section may need to as well. */
@@ -71,6 +75,10 @@ export interface App {
   readonly root: HTMLElement;
   readonly store: RecordStore;
   render(): void;
+  /** The person chose to look around without signing in, so nothing can be changed or saved. */
+  readonly lookingAround: boolean;
+  /** Starts or ends looking around, and remembers it in this browser. */
+  lookAround(on: boolean): void;
   /** The list now shows someone else's record, so the open course closes if the filters no longer match it. */
   recordShown(): void;
   /** Runs an update that replaces elements, keeping keyboard focus in place. */
@@ -83,11 +91,16 @@ const TEXT = {
   intro:
     "The top 50 public-access courses within a 2-hour drive of Greenpoint, Brooklyn, ranked from published lists, and which ones I've played.",
   wall: "Every course's logo, in rank order. A logo gets its color and a ring when you mark the course played.",
+  wallLooking: "Every course's logo, in rank order. The courses that have been played have their color and a ring.",
   help: "Tap Mark played once you've played a course. Tap a course name for details and to log rounds.",
+  helpLooking: "Tap a course name for details.",
   storage:
     "Your record is saved in this browser. Export it to back it up or move it to another device. Before booking, check each course's residency rules and current status.",
   storageJoined:
     "Your record is saved in your account and in this browser, and the group can see it. Export it to keep a backup of your own. Before booking, check each course's residency rules and current status.",
+  storageLooking: "Nothing is saved while you look around.",
+  storageLeftAlone: "The record already in this browser stays as it is, and you can export it.",
+  beforeBooking: "Before booking, check each course's residency rules and current status.",
   sources:
     "Ranking: Golfweek Best Courses You Can Play (2026/2025 state lists) first, then Golf Digest, then GolfPass Golfers' Choice 2026. Drive times are no-traffic estimates from Greenpoint via OpenStreetMap routing (OSRM). Yardage and slope are from the back tees, gathered from course sites and GolfPass in October 2026.",
   logos: "Course logos belong to their owners. This site isn't affiliated with any course.",
@@ -114,6 +127,9 @@ const COLUMN_HEADINGS: Record<SortKey, string> = {
   slope: "Slope",
   record: "Your record",
 };
+
+/** The actions that change a record or a copy of one. None of them does anything while looking around. */
+const CHANGES = ["toggle", "delete-round", "import", "delete-copy"];
 
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (value: string | number): string => String(value).replace(/[&<>"']/g, (ch) => ENTITIES[ch] ?? ch);
@@ -158,10 +174,18 @@ interface FormValues {
   notes: string;
 }
 
-export function mountApp(root: HTMLElement, env: AppEnv): App {
+/** `canSignIn` says that a Friends section is on its way. Without one, there is nothing to choose instead of. */
+export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App {
   const store = createRecordStore(env.storage, env.now);
+  const choice = browseChoice(env.storage);
+  // Known before anything is read or drawn, so that looking around never changes what is saved, and
+  // the controls for changing it never appear.
+  let lookingAround = canSignIn && choice.read();
+  store.hold(lookingAround);
   store.load();
   let group: Group | null = null;
+  // Nothing in the record on show can be changed.
+  const readOnly = () => lookingAround || Boolean(group?.viewing);
   // The record the list and stats show: the person's own, or the friend's they are looking at.
   const shown = (): GolfRecord => group?.viewing?.record ?? store.record;
   const state = initialState();
@@ -245,14 +269,18 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
       const totals = progress(COURSES, shown());
       playedEl.innerHTML = `${totals.played} of ${totals.total} played <span class="percent">${totals.percent}% of the list</span>`;
       for (const { course, item } of wall) item.classList.toggle("played", entryOf(shown(), course.id).played);
+      const wallText = lookingAround ? TEXT.wallLooking : TEXT.wall;
       part("wall-note").textContent = viewing
         ? `Every course's logo, in rank order. The courses ${viewing.name} has played have their color and a ring.`
-        : TEXT.wall;
+        : wallText;
       statsEl.innerHTML = statsHtml(totals);
       if (recordOption) recordOption.textContent = viewing ? "Record" : SORT_LABELS.record;
-      part("import").hidden = viewing !== null;
+      part("import").hidden = readOnly();
+      const holding = store.hasUnsavedChanges || !isEmpty(store.record.courses);
+      part("export").hidden = lookingAround && !holding;
       part("help").hidden = viewing !== null;
-      part("storage-note").textContent = group?.inAccount ? TEXT.storageJoined : TEXT.storage;
+      part("help").textContent = lookingAround ? TEXT.helpLooking : TEXT.help;
+      part("storage-note").textContent = storageNote(holding);
       statusEl.innerHTML = statusChipsHtml();
       regionEl.innerHTML = regionChipsHtml();
       sortBar.hidden = env.wide.matches;
@@ -274,6 +302,11 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
     });
   }
 
+  function storageNote(holding: boolean): string {
+    if (!lookingAround) return group?.inAccount ? TEXT.storageJoined : TEXT.storage;
+    return [TEXT.storageLooking, ...(holding ? [TEXT.storageLeftAlone] : []), TEXT.beforeBooking].join(" ");
+  }
+
   function noticesHtml(): string {
     const parts: string[] = [];
     if (store.saveBlocked) {
@@ -285,6 +318,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
         `<p class="notice notice-error" role="alert">Your changes were not saved: this browser's storage is unavailable or full. They stay on this page until you close it. Export your record to keep them.</p>`,
       );
     }
+    const orDelete = lookingAround ? "" : ", or delete it";
     parts.push(
       copiesHtml({
         id: "copies-heading",
@@ -292,7 +326,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
         keys: store.corruptCopies(),
         label: "copy from",
         heading: "Saved data that could not be read",
-        text: "This browser held saved data the app could not read. The app kept a copy and started with an empty record. Download each copy to keep it, or delete it.",
+        text: `This browser held saved data the app could not read. The app kept a copy and started with an empty record. Download each copy to keep it${orDelete}.`,
       }),
       copiesHtml({
         id: "replaced-heading",
@@ -300,7 +334,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
         keys: store.replacedCopies(),
         label: "record set aside on",
         heading: "Records set aside",
-        text: "An account's record replaced a record this browser held, and the app kept a copy of the old one. Download each copy to keep it, or delete it. Import data can read a downloaded copy.",
+        text: `An account's record replaced a record this browser held, and the app kept a copy of the old one. Download each copy to keep it${orDelete}. Import data can read a downloaded copy.`,
       }),
     );
     return parts.join("");
@@ -323,7 +357,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
         const name = `${label} ${esc(key.slice(prefix.length))}`;
         return `<li><span class="copy-name">${name.charAt(0).toUpperCase()}${name.slice(1)}</span>
           <button type="button" class="button" data-action="download-copy" data-key="${esc(key)}" data-focus="download:${esc(key)}" aria-label="Download ${name}">Download</button>
-          <button type="button" class="button" data-action="delete-copy" data-key="${esc(key)}" data-focus="delete-copy:${esc(key)}" aria-label="Delete ${name}">Delete</button></li>`;
+          ${lookingAround ? "" : `<button type="button" class="button" data-action="delete-copy" data-key="${esc(key)}" data-focus="delete-copy:${esc(key)}" aria-label="Delete ${name}">Delete</button>`}</li>`;
       })
       .join("");
     return `<section class="notice notice-warning" aria-labelledby="${id}">
@@ -366,8 +400,8 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
   }
 
   function toggleHtml(course: Course, entry: CourseEntry): string {
-    // Nothing in a friend's record can be changed, so the mark is plain text.
-    if (group?.viewing) {
+    // Where nothing can be changed, the mark is plain text.
+    if (readOnly()) {
       return entry.played
         ? `<span class="mark mark-played"><span aria-hidden="true">✓</span> Played</span>`
         : `<span class="mark">Not played</span>`;
@@ -466,7 +500,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
     if (friends.length > 0) {
       info.push(["Friends", friends.map((friend) => `${esc(friend.name)}: ${esc(friend.summary)}`).join("<br>")]);
     }
-    const readOnly = Boolean(group?.viewing);
+    const fixed = readOnly();
     // Newest date first; on the same date, the most recently logged first.
     const rounds = [...entry.rounds]
       .reverse()
@@ -476,14 +510,14 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
           <span class="score">${round.score ?? "–"}</span>
           <span class="date">${esc(round.date)}</span>
           <span class="notes">${esc(round.notes)}</span>
-          ${readOnly ? "" : `<button type="button" class="del" data-action="delete-round" data-id="${id}" data-round="${esc(round.id)}" data-focus="delete:${esc(round.id)}" aria-label="Delete round on ${esc(round.date)}">✕</button>`}
+          ${fixed ? "" : `<button type="button" class="del" data-action="delete-round" data-id="${id}" data-round="${esc(round.id)}" data-focus="delete:${esc(round.id)}" aria-label="Delete round on ${esc(round.date)}">✕</button>`}
         </li>`,
       )
       .join("");
     return `<div class="details" id="details-${id}">
       <dl class="info">${info.map(([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`).join("")}</dl>
       ${rounds ? `<ul class="rounds" role="list">${rounds}</ul>` : `<p class="small no-rounds">No rounds logged yet.</p>`}
-      ${readOnly ? "" : roundFormHtml(id, form)}
+      ${fixed ? "" : roundFormHtml(id, form)}
     </div>`;
   }
 
@@ -528,6 +562,8 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
       env.alert("Import failed: the file could not be read. Your record has not changed.");
       return;
     }
+    // They may have started looking around while the file was being read.
+    if (lookingAround) return;
     const result = parseImport(text);
     if (!result.ok) {
       env.alert(`Import failed: ${result.error}. Your record has not changed.`);
@@ -543,8 +579,9 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
   root.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-action]") : null;
     if (!target) return;
-    const { id = "", value = "", key = "" } = target.dataset;
-    switch (target.dataset.action) {
+    const { id = "", value = "", key = "", action = "" } = target.dataset;
+    if (lookingAround && CHANGES.includes(action)) return render();
+    switch (action) {
       case "toggle":
         // A mark that has already changed is now what this tap asked for, so it only has to be shown.
         if (String(store.entry(id).played) !== target.dataset.played || store.togglePlayed(id)) render();
@@ -619,6 +656,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !form.classList.contains("round-form")) return;
     event.preventDefault();
+    if (lookingAround) return render();
     const values = formValues(form);
     const score = values.score.trim();
     const result = validateRound({
@@ -650,12 +688,23 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
   fileInput.addEventListener("change", () => {
     const file = fileInput.files?.[0];
     fileInput.value = "";
-    if (file) void importFile(file);
+    if (file && !lookingAround) void importFile(file);
   });
+
+  function setLookingAround(on: boolean): void {
+    if (on === lookingAround) return;
+    lookingAround = on;
+    store.hold(on);
+    render();
+  }
 
   // The origin is shared with other pages on ryankelley7.github.io, so only this app's keys count.
   // A null key means another page cleared all of localStorage.
   root.ownerDocument.defaultView?.addEventListener("storage", (event) => {
+    if (canSignIn && (event.key === null || event.key === BROWSE_KEY)) {
+      const on = choice.read();
+      if (!on || !group?.signingIn) setLookingAround(on);
+    }
     if (event.key === null || event.key === RECORD_KEY) {
       // Changes this tab could not save exist only here, so they are kept rather than replaced
       // by the other tab's record, as this tab's notice promises.
@@ -678,6 +727,13 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
     root,
     store,
     render: () => render(),
+    get lookingAround() {
+      return lookingAround;
+    },
+    lookAround(on) {
+      choice.save(on);
+      setLookingAround(on);
+    },
     recordShown: closeIfHidden,
     keepingFocus,
     setGroup(next) {
@@ -708,7 +764,7 @@ function shellHtml(): string {
       </section>
       <section class="friends" data-part="friends" aria-labelledby="friends-heading" hidden></section>
       <section class="courses" aria-labelledby="courses-heading">
-        <h2 class="serif" id="courses-heading">The courses</h2>
+        <h2 class="serif" id="courses-heading" tabindex="-1">The courses</h2>
         <div class="chips" role="group" aria-label="Record" data-part="status"></div>
         <div class="chips" role="group" aria-label="Region" data-part="region"></div>
         <div class="search">
@@ -726,7 +782,7 @@ function shellHtml(): string {
       </section>
       <footer>
         <div class="data-actions">
-          <button type="button" class="button" data-action="export">Export data</button>
+          <button type="button" class="button" data-action="export" data-part="export">Export data</button>
           <button type="button" class="button" data-action="import" data-part="import">Import data</button>
           <input type="file" class="visually-hidden" accept="application/json,.json" tabindex="-1" aria-hidden="true" data-part="import-file">
         </div>

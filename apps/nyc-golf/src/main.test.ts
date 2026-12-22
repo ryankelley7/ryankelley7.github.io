@@ -51,10 +51,27 @@ describe("the page as it starts", () => {
     });
   });
 
+  it("ignores a remembered choice to look around when there is no signing in", async () => {
+    localStorage.setItem("nyc-golf-browse-v1", "1");
+    await open("production", true);
+    expect(document.querySelectorAll("button.toggle")).toHaveLength(50);
+    document.querySelector<HTMLElement>('button.toggle[aria-label="Mark played: Ballyowen"]')?.click();
+    expect(localStorage.getItem("nyc-golf-record-v1")).toContain("ballyowen");
+    window.dispatchEvent(new StorageEvent("storage", { key: "nyc-golf-browse-v1" }));
+    expect(document.querySelectorAll("button.toggle")).toHaveLength(50);
+  });
+
   it("offers signing in, and loads Firebase, on the dev server", async () => {
     await open("development", false);
     expect(friends()?.hidden).toBe(false);
     expect(friends()?.textContent).toContain("Continue with Google");
     expect(loadFirebase).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies a remembered choice to look around when there is signing in", async () => {
+    localStorage.setItem("nyc-golf-browse-v1", "1");
+    await open("development", false);
+    expect(document.querySelectorAll("button.toggle")).toHaveLength(0);
+    expect(friends()?.textContent).toContain("Nothing is saved while you look around.");
   });
 });

@@ -3,7 +3,7 @@
 // through a Backend, and to the rest of the page only through App. All text from people is escaped.
 
 import { esc, plural, type App, type AppEnv, type Group } from "./app";
-import { pageAddress, savedEmail, withoutLink } from "./auth/link";
+import { hasLink, pageAddress, savedEmail, withoutLink } from "./auth/link";
 import { BackendError, answerInTime, type Account, type AccountContent, type Backend, type FailureCode } from "./backend";
 import { COURSES } from "./courses";
 import { friendsWhoPlayed, leaderboard, readGroup, type Friend } from "./friends";
@@ -85,6 +85,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
   };
   const section = part("friends");
   const viewingEl = part("viewing");
+  const coursesHeading = root.querySelector<HTMLElement>("#courses-heading");
   const email = savedEmail(env.storage);
 
   let backend: Backend | null = null;
@@ -121,6 +122,9 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     },
     get inAccount() {
       return stage === "joined" && sync !== null && sync.linked;
+    },
+    get signingIn() {
+      return uid !== null || !["loading", "unavailable", "signed-out"].includes(stage);
     },
     playedBy: (courseId) => friendsWhoPlayed(others(), courseId),
     rendered: update,
@@ -173,13 +177,17 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     `<button type="button" class="${kind}" data-action="${action}" data-focus="group:${action}"${extra}>${text}</button>`;
 
   function messageHtml(): string {
-    if (!message) return "";
+    if (!message || app.lookingAround) return "";
     return message.error
       ? `<p class="notice notice-error" role="alert">${esc(message.text)}</p>`
       : `<p role="status">${esc(message.text)}</p>`;
   }
 
   function mainHtml(): string {
+    if (app.lookingAround) {
+      return `<p>Nothing is saved while you look around. Signing in keeps a record and shows your friends' records.</p>
+        <div class="group-actions">${button("sign-in", "Sign in")}</div>`;
+    }
     const who = backend?.person?.email;
     const as = who ? ` as ${esc(who)}` : "";
     switch (stage) {
@@ -191,7 +199,8 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
             <label class="small" for="group-email">Or get a sign-in link by email</label>
             <input type="email" class="field" id="group-email" name="email" autocomplete="email" required value="${esc(email.get())}" data-focus="group:email" data-needs-firebase>
             <button type="submit" class="button" data-focus="group:send" data-needs-firebase>Email me a link</button>
-          </form>`;
+          </form>
+          <div class="group-actions">${button("look-around", "Look around without signing in")}</div>`;
       case "unavailable":
         return `<p>Signing in could not be loaded. Check your connection and try again, or reload the page. The record in this browser works as before.</p>
           <div class="group-actions">${button("load", "Try again")}</div>`;
@@ -314,6 +323,12 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
 
   function say(text: string, error = false): void {
     message = text ? { text, error } : null;
+    if (text && error) stopLookingAround();
+  }
+
+  // Opening a sign-in link and an error while signing in both need the full section.
+  function stopLookingAround(): void {
+    if (app.lookingAround) app.lookAround(false);
   }
 
   function show(next: Stage, text = "", error = false): void {
@@ -332,6 +347,10 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     const { activeElement, body } = page.document;
     if (elsewhere) return;
     if (activeElement !== null && activeElement !== body && !section.contains(activeElement)) return;
+    goTo(key);
+  }
+
+  function goTo(key: string): void {
     const target = section.querySelector<HTMLElement>(`[data-focus="${key}"]`);
     target?.focus();
     // Focus only brings the heading of a question into view, and its buttons matter as much.
@@ -378,7 +397,10 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     const wasSignedIn = uid !== null;
     uid = next;
     typedName = "";
+    if (backend?.isLink(page.location.href)) stopLookingAround();
     if (next !== null) {
+      // Forgets a choice that another tab has just saved, too.
+      app.lookAround(false);
       email.clear();
       dropLink();
       void enter();
@@ -526,6 +548,8 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       const code = codeOf(error);
       if (code === "popup-replaced" || uid !== null) return;
       following = false;
+      // They gave up on the window when they chose to look around instead.
+      if (code === "popup-closed" && app.lookingAround) return;
       say(signInFailed(code), true);
       update();
     }
@@ -669,6 +693,19 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     );
   }
 
+  function lookAround(): void {
+    if (message?.error) say("");
+    app.lookAround(true);
+    coursesHeading?.focus({ preventScroll: true });
+    coursesHeading?.scrollIntoView?.();
+  }
+
+  // Back to the choices, and to the first that can be used: none of them can until Firebase is ready.
+  function chooseAgain(): void {
+    app.lookAround(false);
+    goTo(FIRST[stage] ?? (stage === "loading" ? "group:heading" : "group:google"));
+  }
+
   function view(next: string | null): void {
     const from = viewingUid;
     viewingUid = next;
@@ -693,6 +730,12 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
   root.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-action]") : null;
     switch (target?.dataset.action) {
+      case "look-around":
+        lookAround();
+        break;
+      case "sign-in":
+        chooseAgain();
+        break;
       case "google":
         void continueWithGoogle();
         break;
@@ -772,6 +815,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     void sync?.run();
   });
 
+  if (hasLink(page.location.href)) stopLookingAround();
   app.setGroup(group);
   void start();
 }

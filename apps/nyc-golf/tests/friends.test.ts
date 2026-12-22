@@ -101,7 +101,8 @@ const JOINED = ["friend", "friend", "refresh", "rename", "sign-out"];
 
 describe.each([320, 393, 639, 640, 844, 1280])("at %i px wide", (width) => {
   it.each([
-    ["signed out", "", "[data-action=google]:enabled", undefined, ["google", "group-email", "submit"]],
+    ["signed out", "", "[data-action=google]:enabled", undefined, ["google", "group-email", "submit", "look-around"]],
+    ["looking around", "", "[data-action=sign-in]", { ...OWN_RECORD, "nyc-golf-browse-v1": "1" }, ["sign-in"]],
     ["joining", "new", "#group-code", undefined, ["group-code", "group-name", "sign-out", "submit"]],
     ["asked about a record", "al", "[data-action=add]", OWN_RECORD, ["add", "use-account", ...JOINED]],
   ])("is easy to tap and fits the window when %s, also with larger text", async (_, as, ready, saved, expected) => {
@@ -142,6 +143,28 @@ describe.each([320, 393, 639, 640, 844, 1280])("at %i px wide", (width) => {
     expect(await sizesThatScrollSideways(page)).toEqual([]);
     await page.browserContext().close();
   });
+});
+
+it.each([320, 1280])("goes to the courses to look around, and back to the choices, at %i px wide", async (width) => {
+  const page = await open(width, "", "[data-action=google]:enabled", OWN_RECORD);
+  const focused = () =>
+    page.evaluate(() => {
+      const element = document.activeElement as HTMLElement;
+      return { is: element.id || element.dataset.action, top: Math.round(element.getBoundingClientRect().top) };
+    });
+  await page.click("[data-action=look-around]");
+  // Its scroll margin, 1rem, is all that is above it.
+  expect(await focused()).toEqual({ is: "courses-heading", top: 16 });
+  await page.click("button.name");
+  await page.waitForSelector(".details");
+  expect(await page.$$("[data-action=toggle], .round-form, .del")).toEqual([]);
+  expect(await sizesThatScrollSideways(page)).toEqual([]);
+  await page.click("[data-action=sign-in]");
+  const google = await focused();
+  expect(google.is).toBe("google");
+  expect(google.top).toBeGreaterThanOrEqual(0);
+  expect(google.top).toBeLessThan(800 - 44);
+  await page.browserContext().close();
 });
 
 it.each([0, 1, 3])("goes to the line naming a friend with %i records set aside listed above it", async (count) => {

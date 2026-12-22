@@ -82,7 +82,7 @@ const EVERYWHERE = {
   toggle: 50, open: 50, status: 3, region: 7, search: 1, export: 1, import: 1,
   "delete-round": 1, "round-date": 1, "round-score": 1, "round-notes": 1, website: 1,
   "download-copy": 1, "delete-copy": 1,
-  google: 1, "group-email": 1,
+  google: 1, "group-email": 1, "look-around": 1,
   // "Add round" and "Email me a link".
   submit: 2,
 };
@@ -108,13 +108,11 @@ describe("the live Firebase project", () => {
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
     const page = await open(393, { userAgent });
     const asked = takeOutsideRequests();
-    // open() loads the page twice.
     expect(asked.length).toBeGreaterThan(0);
-    for (const { url: address, error } of asked) {
-      expect(address).toMatch(/^https:\/\/apis\.google\.com\/js\/api\.js\?/);
-      // Chrome could not find it, so nothing left this computer.
-      expect(error).toBe("net::ERR_NAME_NOT_RESOLVED");
-    }
+    for (const { url: address } of asked) expect(address).toMatch(/^https:\/\/apis\.google\.com\/js\/api\.js\?/);
+    // Chrome could not find it, so nothing left this computer. open() loads the page twice, and the
+    // first time may be cut short before it gets that far.
+    await vi.waitFor(() => expect(asked.at(-1)?.error).toBe("net::ERR_NAME_NOT_RESOLVED"), 5000);
     await page.browserContext().close();
   });
 });
@@ -181,7 +179,7 @@ describe("controls", () => {
     expect(named("searchbox")).toEqual(["Search"]);
     expect(named("Date")).toEqual(["Date"]);
     expect(named("textbox")).toEqual(["Or get a sign-in link by email", "Score", "Notes"]);
-    expect(named("button")).toEqual(expect.arrayContaining(["Continue with Google", "Email me a link"]));
+    expect(named("button")).toEqual(expect.arrayContaining(["Continue with Google", "Email me a link", "Look around without signing in"]));
     expect(named("combobox")).toEqual(width < 640 ? ["Sort by"] : []);
     // Chrome falls back to a field's placeholder, which disappears on typing, so each needs a label.
     const unlabelled = await page.$$eval("input:not([type=file]), select", (fields) =>
@@ -297,6 +295,42 @@ describe("the browser's own parts", () => {
     expect(keys[2]).toBe("shared-theme");
     // Firebase keeps nothing under names of its own here. Its two IndexedDB databases are in AGENTS.md.
     expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
+    await page.browserContext().close();
+  });
+
+  it("leaves the record as it is to the byte while looking around, and never shows a control for changing it", async () => {
+    // As the first version of the app saved it, and spaced in a way no version does, so any rewriting shows.
+    const record = '{ "version": 1, "courses": { "bethpage-black": { "played": true, "rounds": [{ "date": "2026-10-01", "score": 88, "notes": "" }] } } }';
+    const page = await open(393);
+    await page.evaluate((text) => {
+      localStorage.setItem("nyc-golf-record-v1", text);
+      localStorage.setItem("nyc-golf-browse-v1", "1");
+    }, record);
+    // Looks at the page each time it is drawn, from the first time on.
+    await page.evaluateOnNewDocument(() => {
+      const seen = { frames: 0, controls: 0 };
+      Object.assign(window, { seen });
+      const look = () => {
+        seen.frames += 1;
+        seen.controls += document.querySelectorAll("[data-action=toggle], [data-action=google], .round-form, .del").length;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    const stored = () => page.evaluate(() => localStorage.getItem("nyc-golf-record-v1"));
+    for (let visit = 0; visit < 2; visit++) {
+      await page.reload({ waitUntil: "networkidle0" });
+      await page.click("button.name");
+      expect(await page.$eval(".rounds li", (row) => row.textContent)).toContain("88");
+      const { frames, controls } = await page.evaluate(() => (window as unknown as { seen: { frames: number; controls: number } }).seen);
+      expect(frames).toBeGreaterThan(5);
+      expect(controls).toBe(0);
+      expect(await stored()).toBe(record);
+    }
+    await page.click("[data-action=sign-in]");
+    await page.waitForSelector("button.toggle");
+    expect(await stored()).toBe(record);
+    expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(["nyc-golf-record-v1"]);
     await page.browserContext().close();
   });
 

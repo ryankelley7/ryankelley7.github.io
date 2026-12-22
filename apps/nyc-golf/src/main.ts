@@ -29,9 +29,9 @@ if (root) {
     download: downloadText,
     wide: window.matchMedia("(min-width: 640px)"),
   };
-  const app = mountApp(root, env);
-  // The page is rendered and usable by now. Firebase is most of the app's size, so it loads after that.
   const setup = signInSetup(import.meta.env.MODE, __BUILT__);
+  const app = mountApp(root, env, setup !== null);
+  // The page is rendered and usable by now. Firebase is most of the app's size, so it loads after that.
   if (setup) {
     mountGroup(app, env, async () => {
       const { createFirebaseBackend } = await import("./auth/firebase");

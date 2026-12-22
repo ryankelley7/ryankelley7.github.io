@@ -3,10 +3,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { mountApp } from "./app";
 import { EMAIL_KEY } from "./auth/link";
 import { BackendError } from "./backend";
+import { BROWSE_KEY } from "./browse";
 import { COURSES } from "./courses";
 import { FakeBackend, FakeServer } from "./fake-backend";
 import { mountGroup } from "./group";
-import { OWNER_KEY, RECORD_KEY, REPLACED_PREFIX } from "./record";
+import { CORRUPT_PREFIX, OWNER_KEY, RECORD_KEY, REPLACED_PREFIX } from "./record";
 import { SYNC_DELAY } from "./sync";
 import { MemoryStorage } from "./test-helpers";
 
@@ -78,7 +79,7 @@ async function mount({ storage = new MemoryStorage(), person = null, courses, wi
   };
   document.body.innerHTML = '<main id="app"></main>';
   const root = document.getElementById("app") as HTMLElement;
-  const app = mountApp(root, env);
+  const app = mountApp(root, env, true);
   const backend = new FakeBackend(server);
   backend.person = person;
   mountGroup(app, env, () => (load ? load(backend) : Promise.resolve(backend)));
@@ -144,7 +145,10 @@ describe("signed out", () => {
     let ready = () => {};
     const waiting = new Promise<void>((resolve) => (ready = resolve));
     const { friends, toggleFor, saved } = await mount({ load: (backend) => waiting.then(() => backend) });
-    const controls = () => [...friends().querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input")];
+    // Looking around needs no Firebase, so its button works at once.
+    const lookAround = "[data-action=look-around]";
+    expect(friends().querySelector<HTMLButtonElement>(lookAround)?.disabled).toBe(false);
+    const controls = () => [...friends().querySelectorAll<HTMLButtonElement | HTMLInputElement>(`:is(button, input):not(${lookAround})`)];
     expect(controls()).toHaveLength(3);
     expect(controls().every((control) => control.disabled)).toBe(true);
     toggleFor("Ballyowen").click();
@@ -173,6 +177,367 @@ describe("signed out", () => {
     window.dispatchEvent(new Event("online"));
     await settle();
     expect(find("Continue with Google")).toBeDefined();
+  });
+});
+
+describe("looking around", () => {
+  const LOOK = "Look around without signing in";
+  const held = { ballyowen: played(round("r1")), "knoll-west": played() };
+  // Written by hand, so any rewriting of it shows. The live app saves rounds without ids.
+  const OLD_RECORD = `{ "version": 1, "courses": { "ballyowen": { "played": true, "rounds": [{ "date": "2026-10-01", "score": 90, "notes": "" }] } } }`;
+  const remembered = (raw?: string) => {
+    const storage = new MemoryStorage();
+    storage.setItem(BROWSE_KEY, "1");
+    if (raw !== undefined) storage.setItem(RECORD_KEY, raw);
+    return storage;
+  };
+  type Page = Awaited<ReturnType<typeof mount>>;
+  const expectFolded = ({ friends, all }: Page) => {
+    expect([...friends().querySelectorAll("button, input")].map((el) => el.textContent)).toEqual(["Sign in"]);
+    expect(all("button.toggle, .round-form, .del")).toEqual([]);
+  };
+  const expectFull = ({ find, all }: Page) => {
+    expect([find("Continue with Google"), find("Email me a link"), find(LOOK)]).not.toContain(undefined);
+    expect(all("button.toggle")).toHaveLength(COURSES.length);
+  };
+  const tellOtherTab = (key: string | null) => window.dispatchEvent(new StorageEvent("storage", { key }));
+
+  it("is the third choice, after Google and the email link", async () => {
+    const page = await mount();
+    const buttons = [...page.friends().querySelectorAll("button")].map((el) => [el.textContent, el.type]);
+    expect(buttons).toEqual([
+      ["Continue with Google", "button"],
+      ["Email me a link", "submit"],
+      [LOOK, "button"],
+    ]);
+    expectFull(page);
+  });
+
+  it("folds the section to its heading, one line and a button, and goes to the courses", async () => {
+    const scrolled = vi.fn<(this: Element) => void>();
+    Element.prototype.scrollIntoView = scrolled;
+    cleanUp.push(() => Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
+    const page = await mount();
+    page.find(LOOK)?.focus();
+    await page.press(LOOK);
+    expectFolded(page);
+    expect(page.friends().querySelector("h2")?.textContent).toBe("Friends");
+    expect(page.all('[data-part="friends"] p').map((p) => p.textContent)).toEqual([
+      "Nothing is saved while you look around. Signing in keeps a record and shows your friends' records.",
+    ]);
+    expect(document.activeElement).toBe(page.one("#courses-heading"));
+    expect(scrolled.mock.contexts).toEqual([page.one("#courses-heading")]);
+  });
+
+  it("shows the courses with nothing to change, and the rest of the page works", async () => {
+    const page = await mount({ courses: held });
+    const { all, one, find, press, root, env } = page;
+    await press(LOOK);
+    const marks = all(".card .mark").map((mark) => mark.textContent);
+    expect(marks).toHaveLength(COURSES.length);
+    expect(marks.filter((mark) => mark === "✓ Played")).toHaveLength(2);
+    expect(one('[data-part="viewing"]').textContent).toBe("");
+    find("Ballyowen")?.click();
+    expect(one(".details .rounds li").textContent).toContain("2026-10-01");
+    expect(one(".details .site-link").getAttribute("href")).toMatch(/^https?:/);
+    expectFolded(page);
+    expect(one('[data-part="import"]').hidden).toBe(true);
+    expect(one('[data-part="help"]').textContent).toBe("Tap a course name for details.");
+    expect(one('[data-part="wall-note"]').textContent).not.toContain("you mark");
+    expect(root.textContent).not.toContain("Mark played");
+    const search = one<HTMLInputElement>("#search");
+    search.value = "knoll";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(all("button.name").map((name) => name.textContent)).toEqual(["Knoll West", "Knoll East"].filter((name) => find(name)));
+    search.value = "";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    find("Played")?.click();
+    expect(one('[data-part="count"]').textContent).toBe("2 of 50 courses");
+    one("[data-action=reverse]").click();
+    find("Export data")?.click();
+    expect(JSON.parse(env.download.mock.calls[0]?.[1] ?? "").courses).toEqual(held);
+  });
+
+  it("does not say that a record is saved, and offers Export only when there is one", async () => {
+    const note = (page: Page) => page.one('[data-part="storage-note"]').textContent ?? "";
+    const empty = await mount({ storage: remembered() });
+    expect(note(empty)).toBe("Nothing is saved while you look around. Before booking, check each course's residency rules and current status.");
+    expect(empty.find("Export data")?.hidden).toBe(true);
+    const holding = await mount({ storage: remembered(), courses: held });
+    expect(note(holding)).toContain("The record already in this browser stays as it is, and you can export it.");
+    expect(note(holding)).not.toContain("is saved in this browser");
+    expect(holding.find("Export data")?.hidden).toBe(false);
+  });
+
+  it("changes nothing when a control from before is used", async () => {
+    const page = await mount({ courses: held });
+    const { app, storage, env, one, all, find, press } = page;
+    storage.setItem(`${REPLACED_PREFIX}2026-12-01T00:00:00.000Z`, "{}");
+    app.render();
+    find("Ballyowen")?.click();
+    const stale = all("button.toggle, .del, .round-form, [data-action=delete-copy]");
+    expect(stale).toHaveLength(COURSES.length + 3);
+    let read: (text: string) => void = () => {};
+    const file = { text: () => new Promise<string>((resolve) => (read = resolve)) };
+    const choose = () => {
+      const input = one<HTMLInputElement>('[data-part="import-file"]');
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      input.dispatchEvent(new Event("change"));
+    };
+    // The file is still being read when looking around starts.
+    choose();
+    await press(LOOK);
+    const before = storage.getItem(RECORD_KEY);
+    read('{"version":1,"courses":{}}');
+    await settle();
+    choose();
+    read('{"version":1,"courses":{}}');
+    await settle();
+    for (const control of stale) {
+      page.root.append(control);
+      if (control instanceof HTMLFormElement) control.querySelector("button")?.click();
+      else control.click();
+    }
+    one("[data-action=import]").click();
+    expect(storage.getItem(RECORD_KEY)).toBe(before);
+    expect(app.store.record.courses).toEqual(held);
+    expect(app.store.replacedCopies()).toHaveLength(1);
+    expect([env.confirm.mock.calls, env.alert.mock.calls]).toEqual([[], []]);
+  });
+
+  it("leaves what this browser stores as it is to the byte, also after a reload and after Sign in", async () => {
+    const storage = remembered(OLD_RECORD);
+    storage.setItem(OWNER_KEY, '{ "uid": "sam", "name": "Sam" }');
+    for (let visit = 0; visit < 2; visit++) {
+      const page = await mount({ storage });
+      expect(page.one(".record").textContent).toBeDefined();
+      page.find("Ballyowen")?.click();
+      expect(page.all(".details .rounds li")).toHaveLength(1);
+      // Another page may write the record too, as an older version of this one still open would.
+      tellOtherTab(RECORD_KEY);
+      expect(storage.getItem(RECORD_KEY)).toBe(OLD_RECORD);
+    }
+    const page = await mount({ storage });
+    await page.press("Sign in");
+    expectFull(page);
+    expect(storage.getItem(RECORD_KEY)).toBe(OLD_RECORD);
+    expect(storage.getItem(OWNER_KEY)).toBe('{ "uid": "sam", "name": "Sam" }');
+    // From here on the app saves as before, and keeps the round.
+    page.toggleFor("Knoll West").click();
+    expect(page.saved().courses).toMatchObject({ ballyowen: { rounds: [{ score: 90 }] }, "knoll-west": { played: true } });
+  });
+
+  it("leaves a record it cannot read alone, and copies it aside once looking around ends", async () => {
+    const storage = remembered("{broken");
+    const page = await mount({ storage });
+    expectFolded(page);
+    expect(storage.getItem(RECORD_KEY)).toBe("{broken");
+    expect(page.app.store.corruptCopies()).toEqual([]);
+    await page.press("Sign in");
+    const [copy = ""] = page.app.store.corruptCopies();
+    expect(copy.startsWith(CORRUPT_PREFIX)).toBe(true);
+    expect(storage.getItem(copy)).toBe("{broken");
+    expect(page.find("Delete")).toBeDefined();
+    await page.press(LOOK);
+    expect(page.find("Download")).toBeDefined();
+    expect(page.find("Delete")).toBeUndefined();
+  });
+
+  it("keeps changes that could not be saved, and saves them with the next one afterwards", async () => {
+    const page = await mount({ courses: held });
+    const { storage, app, root, press, toggleFor, saved } = page;
+    storage.failWrites = true;
+    toggleFor("Rock Spring").click();
+    await press(LOOK);
+    storage.failWrites = false;
+    tellOtherTab(RECORD_KEY);
+    expect(root.textContent).toContain("Your changes were not saved");
+    expect(page.find("Export data")?.hidden).toBe(false);
+    expect(saved().courses).toEqual(held);
+    await press("Sign in");
+    expect(app.store.hasUnsavedChanges).toBe(true);
+    toggleFor("Knoll West").click();
+    expect(saved().courses).toEqual({ ballyowen: held.ballyowen, "knoll-west": { played: false, rounds: [] }, "rock-spring": played() });
+  });
+
+  it("drops a half-typed round, as opening a friend's list does", async () => {
+    const { find, one, press } = await mount();
+    find("Ballyowen")?.click();
+    one<HTMLInputElement>('.round-form [name="notes"]').value = "half typed";
+    await press(LOOK);
+    expect(find("Ballyowen")?.getAttribute("aria-expanded")).toBe("true");
+    await press("Sign in");
+    expect(one<HTMLInputElement>('.round-form [name="notes"]').value).toBe("");
+  });
+
+  it("ends with Sign in, which goes to the first choice that can be used", async () => {
+    const page = await mount({ courses: held });
+    const before = page.root.innerHTML;
+    await page.press(LOOK);
+    expect(page.storage.getItem(BROWSE_KEY)).toBe("1");
+    page.find("Sign in")?.focus();
+    await page.press("Sign in");
+    expectFull(page);
+    expect(page.root.innerHTML).toBe(before);
+    expect(document.activeElement).toBe(page.find("Continue with Google"));
+    expect(page.storage.getItem(BROWSE_KEY)).toBeNull();
+  });
+
+  it("goes to the heading, or to Try again, when Firebase is not there", async () => {
+    let fail = () => {};
+    const waiting = new Promise<FakeBackend>((_, reject) => (fail = () => reject(new Error("offline"))));
+    const page = await mount({ storage: remembered(), load: () => waiting });
+    await page.press("Sign in");
+    expect(document.activeElement).toBe(page.one("#friends-heading"));
+    await page.press(LOOK);
+    fail();
+    await settle();
+    // Someone looking around did not ask to sign in, so this is not an error to them.
+    expectFolded(page);
+    await page.press("Sign in");
+    expect(page.text()).toContain("Signing in could not be loaded.");
+    expect(document.activeElement).toBe(page.find("Try again"));
+  });
+
+  it("is remembered from the first draw of the next visit, before Firebase is there", async () => {
+    const { storage, press } = await mount();
+    await press(LOOK);
+    const page = await mount({ storage, load: () => new Promise(() => {}) });
+    expectFolded(page);
+    expect(document.activeElement).toBe(document.body);
+    // mountApp() draws the page before the Friends section is there at all.
+    document.body.innerHTML = '<main id="app"></main>';
+    const root = document.getElementById("app") as HTMLElement;
+    mountApp(root, page.env, true);
+    expect(root.querySelectorAll(".mark")).toHaveLength(COURSES.length);
+    expect(root.querySelectorAll("button.toggle")).toHaveLength(0);
+  });
+
+  it("lasts until the page is closed when storage is unavailable", async () => {
+    const storage = new MemoryStorage();
+    storage.failWrites = true;
+    const page = await mount({ storage });
+    await page.press(LOOK);
+    page.app.render();
+    expectFolded(page);
+    await page.press("Sign in");
+    expectFull(page);
+  });
+
+  it("is followed by other tabs, both ways", async () => {
+    const page = await mount();
+    page.storage.setItem(BROWSE_KEY, "1");
+    tellOtherTab(BROWSE_KEY);
+    expectFolded(page);
+    expect(document.activeElement).toBe(document.body);
+    page.storage.removeItem(BROWSE_KEY);
+    tellOtherTab(BROWSE_KEY);
+    expectFull(page);
+    await page.press(LOOK);
+    // Another page clears all of localStorage.
+    page.storage.clear();
+    tellOtherTab(null);
+    expectFull(page);
+  });
+
+  it("never touches a tab where someone is signed in or signing in", async () => {
+    server.addMember("al", "Al");
+    const joined = await mount({ person: AL });
+    joined.storage.setItem(BROWSE_KEY, "1");
+    tellOtherTab(BROWSE_KEY);
+    expect(joined.text()).toContain("You are signed in as Al.");
+    expect(joined.all("button.toggle")).toHaveLength(COURSES.length);
+    joined.toggleFor("Ballyowen").click();
+    expect(joined.saved().courses.ballyowen.played).toBe(true);
+    // The next person to sign in clears it, so nobody who is signed in ever starts with the folded form.
+    joined.backend.setPerson(SAM);
+    await settle();
+    expect(joined.storage.getItem(BROWSE_KEY)).toBeNull();
+
+    window.history.replaceState(null, "", linkFor("al@example.test"));
+    const opening = await mount();
+    opening.storage.setItem(BROWSE_KEY, "1");
+    tellOtherTab(BROWSE_KEY);
+    expect(opening.text()).toContain("type the email address this link was sent to");
+    expect(opening.all("button.toggle")).toHaveLength(COURSES.length);
+  });
+
+  it("is forgotten when the person signs in, here or in another tab", async () => {
+    server.addMember("al", "Al");
+    const page = await mount({ storage: remembered() });
+    page.backend.setPerson(AL);
+    await settle();
+    expect(page.text()).toContain("You are signed in as Al.");
+    expect(page.storage.getItem(BROWSE_KEY)).toBeNull();
+    page.toggleFor("Ballyowen").click();
+    expect(page.saved().courses.ballyowen.played).toBe(true);
+    page.backend.setPerson(null);
+    await settle();
+    expectFull(page);
+  });
+
+  it("gives way to a sign-in link from the start, also when the link does not work", async () => {
+    window.history.replaceState(null, "", linkFor("al@example.test"));
+    const storage = remembered();
+    storage.setItem(EMAIL_KEY, "al@example.test");
+    const early = await mount({ storage, load: () => new Promise(() => {}) });
+    expectFull(early);
+    expect(storage.getItem(BROWSE_KEY)).toBeNull();
+    storage.setItem(BROWSE_KEY, "1");
+    const page = await mount({
+      storage,
+      load: (backend) => {
+        backend.failSignIn = "link-expired";
+        return Promise.resolve(backend);
+      },
+    });
+    expect(page.text()).toContain("This sign-in link has expired.");
+    expectFull(page);
+  });
+
+  it("gives way to an error while signing in", async () => {
+    const page = await mount();
+    let fail = () => {};
+    vi.spyOn(page.backend, "sendLink").mockReturnValue(new Promise((_, reject) => (fail = () => reject(new BackendError("email-limit")))));
+    page.one<HTMLInputElement>("#group-email").value = "al@example.test";
+    await page.press("Email me a link");
+    await page.press(LOOK);
+    expectFolded(page);
+    fail();
+    await settle();
+    expect(page.text()).toContain("No more sign-in emails can be sent today.");
+    expectFull(page);
+    expect(page.storage.getItem(BROWSE_KEY)).toBeNull();
+    // Choosing it again leaves the old error behind.
+    await page.press(LOOK);
+    await page.press("Sign in");
+    expect(page.text()).not.toContain("No more sign-in emails");
+  });
+
+  it("ignores a Google window that closes later, and lets one that finishes sign the person in", async () => {
+    server.addMember("al", "Al");
+    const page = await mount();
+    let fail = () => {};
+    const popup = vi.spyOn(page.backend, "signInWithGoogle");
+    popup.mockReturnValueOnce(new Promise((_, reject) => (fail = () => reject(new BackendError("popup-closed")))));
+    await page.press("Continue with Google");
+    await page.press(LOOK);
+    fail();
+    await settle();
+    expectFolded(page);
+    await page.press("Sign in");
+    expect(page.all('[data-part="friends"] [role="alert"]')).toEqual([]);
+
+    let finish = () => {};
+    popup.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await page.press("Continue with Google");
+    await page.press(LOOK);
+    page.backend.setPerson(AL);
+    finish();
+    await settle();
+    expect(page.text()).toContain("You are signed in as Al.");
+    // They had moved on to the courses, so focus stays there.
+    expect(document.activeElement).toBe(page.one("#courses-heading"));
   });
 });
 

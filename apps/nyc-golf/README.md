@@ -2,7 +2,7 @@
 
 A phone-first web app for a small group of friends to track which of the top 50 public-access golf courses within a 2-hour drive of Greenpoint, Brooklyn they have played, and to see each other's records.
 
-Built with TypeScript and Vite and served at https://ryankelley7.github.io/nyc-golf/ by the repo's deploy workflow, which publishes on every merge to main. Signing in, syncing between devices and friends' records use Firebase (Auth, Firestore) on the free plan. Signing in is optional, and the app works in full without it. The original single-page prototype is kept in `prototype/` for reference.
+Built with TypeScript and Vite and served at https://ryankelley7.github.io/nyc-golf/ by the repo's deploy workflow, which publishes on every merge to main. Signing in, syncing between devices and friends' records use Firebase (Auth, Firestore) on the free plan. Signing in is optional: the app works in full without it, and anyone can also look around without saving anything. The original single-page prototype is kept in `prototype/` for reference.
 
 The live Firebase project is `nyc-public-golf`, and its web config is in `src/auth/config.ts`. With an empty `apiKey` there, the site hides signing in and works as it does signed out.
 

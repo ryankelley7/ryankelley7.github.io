@@ -23,8 +23,14 @@
 }
 
 /* Focus moves to a heading only to show and read out what a tap brought up. Nothing in it can be pressed. */
-.friends h2:focus-visible {
+.friends h2:focus-visible,
+#courses-heading:focus-visible {
   outline: none;
+}
+
+/* "Look around without signing in" goes here. The heading is not pressed against the top of the window. */
+#courses-heading {
+  scroll-margin-top: 1rem;
 }
 
 .friends p {

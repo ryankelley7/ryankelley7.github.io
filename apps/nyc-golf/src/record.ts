@@ -266,6 +266,11 @@ export interface RecordStore {
   /** Reads the saved record. Unreadable data is backed up and replaced with an empty record. */
   load(): void;
   /**
+   * While on, nothing is written, so what is saved stays exactly as it is: loading backs nothing up and
+   * saves no new ids, and a change would stay unsaved. Turning it off backs up data that could not be read.
+   */
+  hold(on: boolean): void;
+  /**
    * Reads the saved record again before sync uses or replaces it, so that nothing another tab has
    * saved is missed. A change that could not be saved is tried again first. Returns false, changing
    * nothing, when this browser's storage cannot be relied on.
@@ -307,6 +312,9 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
   let saveBlocked = false;
   let saveFailed = false;
   let unsaved = false;
+  let held = false;
+  // The saved data could not be read while nothing may be written, so it still has to be backed up.
+  let leftAlone = false;
   // An import has not been saved yet. Once it can be, it replaces whatever is saved by then.
   let imported = false;
   // What this tab last read or saved, to tell whether another tab has saved something since, and
@@ -317,7 +325,7 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
 
   // Writes a record and its link in one go, so the two can never disagree, and says whether it was written.
   function put(courses: Courses, link: SyncState | null): boolean {
-    if (saveBlocked) return false;
+    if (saveBlocked || held) return false;
     try {
       const text = JSON.stringify({ version: 1, courses, ...(link && { sync: link }) });
       storage().setItem(RECORD_KEY, text);
@@ -419,6 +427,7 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
   function load(): void {
     unsaved = false;
     imported = false;
+    leftAlone = false;
     record = emptyRecord();
     sync = null;
     mine = savedOwner();
@@ -441,6 +450,10 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
       return;
     }
     if (saveBlocked) return;
+    if (held) {
+      leftAlone = true;
+      return;
+    }
     try {
       writeCopy(CORRUPT_PREFIX, raw);
     } catch {
@@ -496,6 +509,10 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
       return unsaved ? mine : currentOwner();
     },
     load,
+    hold(on) {
+      held = on;
+      if (!on && leftAlone) load();
+    },
     refresh() {
       // Changes this tab could not save exist only here, and reading the record again would lose them.
       if (saveBlocked || (unsaved && !save())) return false;
