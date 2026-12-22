@@ -23,13 +23,30 @@ Record storage
 - Entries for course ids that are not in the course list are kept in storage and in exports, but the list, stats and region counts ignore them. A course that is removed from the data file and later restored gets its record back.
 - When another tab changes the saved record, this tab reloads it and re-renders, keeping its filters, sort and open course. The exception is a tab holding changes it could not save: it keeps them and does not reload, so they stay on the page until it is closed, as its notice says.
 
+Look
+- The app uses the shared style in `shared/`: its colours, fonts, header, buttons, chips, fields and cards, and its light and dark themes with the switch. `shared/README.md` describes how they behave. Manual check: Ryan compares both themes, on a phone and on a computer, with the [mock-up](https://claude.ai/artifact/YRy5XG63dwCMMe9yT6HmHK).
+- The app adds only colours the shared style has no use for: one for each region, and those of the landscape. They are defined once, for both themes, and nothing else in the app names a colour except its browser tab icon, which cannot read the page's colours.
+- In both themes, text has a contrast of at least 4.5:1 against what is behind it, including the title and intro on the sky and the letters on a filled badge. Badge outlines and slope bars have at least 3:1. A test computes this from the colours.
+- The top of the page is a drawn landscape, a green with a flag and the New York skyline, with the title and intro in its sky. It is a day scene in the light theme and a night scene in the dark one. It is decoration, so screen readers skip it, and no text overlaps anything drawn.
+- Every course has a badge drawn by the app, not a logo and not an image file:
+  - The shape shows the kind of access: municipal is round, state park is a shield, resort is a hexagon and daily fee is a rounded square.
+  - The colour and the small picture show the region: waves for Long Island, a bridge for NYC, pines for New Jersey, an acorn for Connecticut, hills for Hudson Valley and a keystone for Pennsylvania.
+  - The letters are the first letters of the first two words of the course's name, leaving out "The", "at", "of", "Golf", "Club" and "Course". When one word is left, they are its first two letters. Letters keep the case they have in the name, so Ballyowen is "Ba". Badges can match: the two Crystal Springs courses look the same, and so do the two at Cherry Creek. That is accepted, because the list always shows the name beside the badge and the wall only shows progress.
+  - The badge is an outline until the course is played, and is then filled with its region's colour.
+  - An access type or region with no badge design fails the typecheck or a test. It never draws a blank badge.
+- Below the landscape, a badge wall shows all 50 badges in rank order, whatever the filters are. Its heading is the number of courses played, for example "7 of 50 played", with the percentage next to it. The badges are not buttons, and screen readers get the heading instead of 50 badges.
+- Each slope number has a small bar under it, empty at 113 or below, the slope of a course of standard difficulty, and full at 155, the highest slope there is. A course with no slope has no bar.
+- The app has its own icon in the browser tab, a flag on a green.
+- The look needs no image file and nothing from another site. The shared style, badges and landscape add at most 60 KB to the page, compressed, of which the title font is 41 KB.
+- The light or dark choice is saved in localStorage under the shared style's key, `shared-theme`. It is the one key the app uses without owning it, and only the shared switch reads or writes it.
+
 Page text
-- The prototype's intro, help text, storage and booking notice, and data-source note are kept. The help text says "Tap" instead of "Click". The detail view keeps the "(no traffic)" qualifier on the drive time.
+- The prototype's intro, storage and booking notice, and data-source note are kept. The help text reads "Tap Mark played once you've played a course. Tap a course name for details and to log rounds." The detail view keeps the "(no traffic)" qualifier on the drive time.
 
 Course list (same features as the prototype)
-- Stats cover all 50 courses and ignore the filters: courses played out of 50 with a percentage; top 10 and top 25 played counts; rounds logged; and the closest unplayed course by drive time, with its town and drive time. Ties for closest go to the better rank, and the stat reads "All done" when no course is left.
+- Stats cover all 50 courses and ignore the filters: courses played out of 50 with a percentage, as the badge wall's heading; top 10 and top 25 played counts; rounds logged; and the closest unplayed course by drive time, with its town and drive time. Ties for closest go to the better rank, and the stat reads "All done" when no course is left.
 - Status filter: all, still to play, played.
-- Region filter: an "All" chip first, then one chip per region, ordered by each region's best-ranked course. Each region chip shows played/total for that region across all courses.
+- Region filter: an "All" chip first, then one chip per region, ordered by each region's best-ranked course. Each region chip shows its region's colour and played/total for that region across all courses.
 - Search covers course name and town. It is case-insensitive, ignores leading and trailing spaces, treats a hyphen and an en dash as the same character, and treats a straight apostrophe (') and a curly one (’) as the same character.
 - The status filter, region filter and search combine: a course is listed only if it matches all three.
 - Sorting is by rank, name, drive time, yards, slope or "your record".
@@ -44,15 +61,15 @@ Course list (same features as the prototype)
   - The details show rankings sources, back-tee yards and slope, drive time and miles from Greenpoint, access type and holes, note (if any) and website link.
   - Below those come the logged rounds, newest date first, with same-date rounds most recently logged first. Each round shows its score (or a dash), its date exactly as stored and its notes. With no rounds, the details say "No rounds logged yet."
 - An open course stays in the list until it is closed, even if logging a round or toggling played means it no longer matches the filters. Changing the status filter, region filter or search closes it if it no longer matches.
-- One tap on a course's toggle marks it played or unplayed.
+- One tap on a course's toggle marks it played or unplayed. The toggle is a button that reads "Mark played", or "✓ Played" once the course is played.
 - Logging a round takes a date (defaults to today's local date), an optional score and optional notes. Logging marks the course played, resets the form to its defaults (date back to today, score and notes empty) and keeps the details open.
 - Deleting a round asks for confirmation first.
 - Export downloads the whole record as JSON, including entries for courses not in the list. The file is named `nyc-golf-record-YYYY-MM-DD.json` with today's local date.
 
 Phone-first layout
-- Below 640px wide, the course list shows as stacked cards. Each card shows name, town, rank, drive, yards and slope, record summary and the played toggle.
+- Below 640px wide, the course list shows as stacked cards. Each card shows the badge, name, town, access type, rank, drive, yards and slope, record summary and the played toggle.
 - Below 640px, sorting is a `<select>` with the six sort options. Next to it, a button reverses the direction. The button shows the current direction (for example "↑ Ascending"), and its accessible label says the same.
-- At 640px and wider, the list is a table with sortable column headers, as in the prototype, and the active header shows ↑ or ↓.
+- At 640px and wider, the list is a table with sortable column headers, and the active header shows ↑ or ↓. Each row has the badge beside the name, the town and access type under it, and the played toggle at the end.
 - At every width, every interactive control is at least 44×44 CSS pixels, because a phone turned sideways is 640px or wider and gets the table. That covers the played toggle, course names, sortable column headers, chips, buttons, the sort select and direction button, the search box, the round form's fields, the delete-round control and the website link.
 
 Fixes over the prototype
@@ -70,14 +87,14 @@ Fixes over the prototype
   - Course names that open details are real buttons that report whether the details are open.
   - Sortable column headers contain buttons, and the active column reports its sort direction. Filter chips report which one is selected.
   - Import is a focusable button that opens the file picker.
-  - The played toggle's label names the course and whether it is played. Each delete-round control's label names the round's date.
+  - The played toggle's label starts with the words on it, then names the course: "Mark played: Rock Spring", or "Played: Rock Spring" once it is played. Each delete-round control's label names the round's date.
 - All course and record text is HTML-escaped when rendered, including notes and imported data.
 
 Hosting
 - The app is served by GitHub Pages at `https://ryankelley7.github.io/nyc-golf/`, from `apps/nyc-golf/` in the `ryankelley7.github.io` repo. Vite builds it with the base path `/nyc-golf/`, so every asset loads from under that path. Ryan chose GitHub Pages over Firebase Hosting on 2026-12-17, because Firebase Hosting cannot serve a path on his site. Firebase is still the backend for sign-in and sync in later specs.
 - The repo's deploy workflow, `.github/workflows/deploy.yml`, builds every app with `scripts/build-site`, which places this one at `/nyc-golf/`, and deploys the whole site to GitHub Pages on every push to main, one deploy at a time. Ryan approved deploys on merge on 2026-12-17.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request. Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
-- The app shares the `ryankelley7.github.io` origin, and so its localStorage, with the personal site and any other project served there. Every key the app stores starts with `nyc-golf-record-v1`, and it ignores storage changes to other keys.
+- The app shares the `ryankelley7.github.io` origin, and so its localStorage, with the personal site and any other project served there. Every key the app stores starts with `nyc-golf-record-v1`, apart from the shared style's `shared-theme` (see Look), and it ignores storage changes to other keys.
 - GitHub Pages serves static files only. Compared with Firebase Hosting, that brings the limits below. Ryan accepted them on 2026-12-17 and will move the app to another host when one of them blocks a feature.
   - No redirect sign-in. Google sign-in by redirect fails in browsers that block third-party storage, such as Safari, unless the app runs on its Firebase auth domain, which needs Firebase Hosting. Sign-in uses a popup instead. `ryankelley7.github.io` must be one of Firebase Auth's authorized domains, and Google's sign-in screen names the project's `firebaseapp.com` domain, not Ryan's site. Email-link sign-in is unaffected.
   - No preview deploys. A pull request cannot be tried at its own URL before merge. It is checked locally with `npm run dev` (`npm run dev -- --host` opens it to a phone on the same Wi-Fi), and the live site changes only when main does.
@@ -99,7 +116,10 @@ Hosting
 - Searching "Bally’s" with a curly apostrophe, as iPhones type it: finds Bally's Golf Links at Ferry Point.
 - localStorage unavailable or full (for example private mode or quota exceeded): the app still renders. Saving shows a visible error that changes were not saved, and the in-memory record keeps working for the session.
 - All 50 played: the closest-unplayed stat reads "All done".
-- Another page on `ryankelley7.github.io` writes its own localStorage key: this app does not reload or re-render.
+- Another page on `ryankelley7.github.io` writes its own localStorage key: this app does not reload or re-render. When the key is `shared-theme`, the colours change and nothing else does: the open course, the filters and anything typed in the round form stay.
+- The theme is switched while a round is half typed: the same holds.
+- Every course is played: the badge wall is full and its heading reads "50 of 50 played".
+- A long course name wraps beside its badge, and the badge keeps its size.
 - Opening `https://ryankelley7.github.io/nyc-golf` without the trailing slash: GitHub Pages redirects to the slash form and the app loads.
 
 ## Out of scope
@@ -111,6 +131,8 @@ Hosting
 - Editing a logged round in place (delete and re-add instead).
 - Changing the course list, rankings or drive times, or editing courses in the app.
 - Offline support or installing as an app (PWA).
+- The courses' real logos. They are the courses' trademarks, and this repo is public. Ryan chose drawn badges instead on 2026-12-22.
+- Photos and maps of the courses.
 
 ## Definition of done
 
