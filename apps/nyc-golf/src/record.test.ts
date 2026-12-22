@@ -15,6 +15,7 @@ import {
   validateRecord,
   validateRound,
   type Result,
+  type RecordStore,
   type SyncState,
 } from "./record";
 import { MemoryStorage } from "./test-helpers";
@@ -444,10 +445,84 @@ describe("a record linked to an account", () => {
     const { storage, store } = setup(link);
     storage.failWrites = true;
     store.togglePlayed("knoll-west");
-    storage.failWrites = false;
     expect(store.refresh()).toBe(false);
+    storage.failWrites = false;
     expect(store.commit({}, link)).toBe(false);
     expect(store.entry("knoll-west").played).toBe(true);
+  });
+
+  describe("with a change that could not be saved, tries again when it is refreshed", () => {
+    const mine = { id: "mine", date: "2026-11-01", score: 85, notes: "" };
+    const theirs = { id: "theirs", date: "2026-11-02", score: 95, notes: "" };
+    const setupUnsaved = (sync?: unknown, change = (store: RecordStore) => store.addRound("ballyowen", mine)) => {
+      const all = setup(sync ?? null);
+      all.storage.failWrites = true;
+      change(all.store);
+      expect(all.store.saveFailed).toBe(true);
+      all.storage.failWrites = false;
+      return all;
+    };
+
+    it("and saves it with its link", () => {
+      const { store, saved } = setupUnsaved(link);
+      expect(store.refresh()).toBe(true);
+      expect(saved()).toEqual({ version: 1, courses: { ballyowen: { played: true, rounds: [round, mine] } }, sync: link });
+      expect(store.hasUnsavedChanges).toBe(false);
+      expect(store.saveFailed).toBe(false);
+    });
+
+    it("and adds it to what another tab has saved and synced since", () => {
+      const { storage, store, saved } = setupUnsaved(link);
+      const newer = { "rock-spring": { played: true, rounds: [theirs] }, ballyowen: courses.ballyowen };
+      storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: newer, sync: { ...link, courses: newer } }));
+      expect(store.refresh()).toBe(true);
+      expect(store.record.courses).toEqual({ ...newer, ballyowen: { played: true, rounds: [round, mine] } });
+      expect(saved()).toEqual({ version: 1, courses: store.record.courses, sync: { ...link, courses: newer } });
+    });
+
+    it("and does the same when the next change is saved instead", () => {
+      const { storage, store, saved } = setupUnsaved(link);
+      const newer = { "rock-spring": { played: true, rounds: [theirs] }, ballyowen: courses.ballyowen };
+      storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: newer, sync: link }));
+      store.togglePlayed("knoll-west");
+      expect(saved().courses).toEqual({
+        "rock-spring": { played: true, rounds: [theirs] },
+        ballyowen: { played: true, rounds: [round, mine] },
+        "knoll-west": { played: true, rounds: [] },
+      });
+      expect(store.record.courses).toEqual(saved().courses);
+      expect(store.hasUnsavedChanges).toBe(false);
+    });
+
+    it("and saves it again when localStorage has been cleared since", () => {
+      const { storage, store, saved } = setupUnsaved(link);
+      storage.clear();
+      expect(store.refresh()).toBe(true);
+      expect(saved().courses.ballyowen.rounds).toEqual([round, mine]);
+      expect(saved().sync).toEqual(link);
+    });
+
+    it("and saves an import as it is, whatever another tab has saved since", () => {
+      const file = { version: 1 as const, courses: { "rock-spring": { played: true, rounds: [mine] } } };
+      const { storage, store, saved } = setupUnsaved(link, (target) => target.replace(file));
+      storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: { ballyowen: { played: true, rounds: [round, theirs] } }, sync: link }));
+      expect(store.refresh()).toBe(true);
+      expect(saved().courses).toEqual(file.courses);
+      expect(saved().sync.replace).toEqual(anId);
+    });
+
+    it.each([
+      ["linked it to someone else", { version: 1, courses: {}, sync: { ...link, uid: "sam", name: "Sam" } }],
+      ["dropped the link", { version: 1, courses: {} }],
+      ["left something unreadable", { version: 9 }],
+    ])("but keeps it on the page when another tab has %s", (_, now) => {
+      const { storage, store, saved } = setupUnsaved(link);
+      storage.setItem(RECORD_KEY, JSON.stringify(now));
+      expect(store.refresh()).toBe(false);
+      expect(saved()).toEqual(now);
+      expect(store.entry("ballyowen").rounds).toEqual([round, mine]);
+      expect(store.hasUnsavedChanges).toBe(true);
+    });
   });
 
   it("reads what another tab saved when it is refreshed, and nothing when storage is unavailable", () => {

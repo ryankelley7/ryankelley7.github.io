@@ -5,6 +5,7 @@
 import { BackendError, answerInTime, type Account, type Backend } from "./backend";
 import {
   applyChanges,
+  carryOver,
   changesBetween,
   combineRecords,
   hasChanges,
@@ -182,7 +183,7 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
 
   // Changes made here while a transaction was running are kept, and go in the next sync.
   function withChangesSince(start: Courses, account: Answer): Courses {
-    return applyChanges(changesBetween(start, store.record.courses), { courses: account.courses, deleted: [] }).courses;
+    return carryOver(start, store.record.courses, account.courses);
   }
 
   // The account no longer matches the link, so nothing may be read as deleted. The browser's record
@@ -275,7 +276,7 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
       timer = undefined;
       running = true;
       onUpdate(false);
-      const view = () => `${isLinked()} ${recordText(store.record.courses)}`;
+      const view = () => `${isLinked()} ${store.hasUnsavedChanges} ${recordText(store.record.courses)}`;
       const before = view();
       try {
         await work();

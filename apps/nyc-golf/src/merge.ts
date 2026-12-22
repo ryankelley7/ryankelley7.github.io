@@ -101,6 +101,11 @@ export function applyChanges(changes: Changes, account: AccountState): AccountSt
   return { courses, deleted: deleted.slice(-MAX_DELETED) };
 }
 
+/** Makes the changes between two versions of a record to a third one, as when two tabs both saved. */
+export function carryOver(before: Courses, after: Courses, onto: Courses): Courses {
+  return applyChanges(changesBetween(before, after), { courses: onto, deleted: [] }).courses;
+}
+
 /**
  * Makes the account hold exactly these courses, for an import. Rounds they hold no longer count as
  * deleted, and the rounds they replace do. `mark` is kept in the same list, so that running this

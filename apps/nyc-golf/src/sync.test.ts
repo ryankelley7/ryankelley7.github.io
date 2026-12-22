@@ -481,6 +481,30 @@ describe("a sync that fails", () => {
     expect(tab.sync.problem).toBe("storage");
     expect(tab.ids("ballyowen")).toEqual(["r1", "r2", "unsaved"]);
     expect(serverIds("ballyowen")).toEqual(["r1", "r2"]);
+    // Nothing else has to change for a try again to work once there is room.
+    tab.storage.failWrites = false;
+    tab.onUpdate.mockClear();
+    await tab.sync.run();
+    expect(tab.sync.problem).toBeNull();
+    expect(tab.saved().courses.ballyowen?.rounds).toHaveLength(3);
+    expect(serverIds("ballyowen")).toEqual(["r1", "r2", "unsaved"]);
+    // The page also has to take down its notice that changes were not saved.
+    expect(tab.onUpdate).toHaveBeenLastCalledWith(true);
+  });
+
+  it("carries on by itself when storage is full only for a moment during a sync", async () => {
+    const tab = await linked();
+    tab.store.togglePlayed("rock-spring");
+    tab.backend.during = () => {
+      tab.storage.failWrites = true;
+      tab.store.addRound("ballyowen", round("unsaved", "2026-11-01"));
+      tab.storage.failWrites = false;
+    };
+    await tab.sync.run();
+    await vi.advanceTimersByTimeAsync(SYNC_DELAY);
+    expect(tab.sync.problem).toBeNull();
+    expect(serverIds("ballyowen")).toEqual(["r1", "r2", "unsaved"]);
+    expect(server.courses("al")["rock-spring"]?.played).toBe(true);
   });
 
   it("changes nothing here when the result cannot be saved, and carries on once it can", async () => {

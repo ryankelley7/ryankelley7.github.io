@@ -2,6 +2,8 @@
 // reads or writes it in localStorage, and its validator is the one definition of a well-formed
 // record: loading, import, the round form and sync all use it.
 
+import { carryOver } from "./merge";
+
 export const RECORD_KEY = "nyc-golf-record-v1";
 // Unreadable saved data is copied to this prefix plus an ISO timestamp before it is replaced.
 export const CORRUPT_PREFIX = `${RECORD_KEY}-corrupt-`;
@@ -265,7 +267,8 @@ export interface RecordStore {
   load(): void;
   /**
    * Reads the saved record again before sync uses or replaces it, so that nothing another tab has
-   * saved is missed. Returns false, changing nothing, when this browser's storage cannot be relied on.
+   * saved is missed. A change that could not be saved is tried again first. Returns false, changing
+   * nothing, when this browser's storage cannot be relied on.
    */
   refresh(): boolean;
   entry(id: string): CourseEntry;
@@ -304,13 +307,17 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
   let saveBlocked = false;
   let saveFailed = false;
   let unsaved = false;
+  // What this tab last read or saved, to tell whether another tab has saved something since.
+  let last: { text: string | null; courses: Courses; replace?: string } = { text: null, courses: courseMap() };
   const listeners: (() => void)[] = [];
 
   // Writes a record and its link in one go, so the two can never disagree, and says whether it was written.
   function put(courses: Courses, link: SyncState | null): boolean {
     if (saveBlocked) return false;
     try {
-      storage().setItem(RECORD_KEY, JSON.stringify({ version: 1, courses, ...(link && { sync: link }) }));
+      const text = JSON.stringify({ version: 1, courses, ...(link && { sync: link }) });
+      storage().setItem(RECORD_KEY, text);
+      last = { text, courses: courseMap(courses), replace: link?.replace };
       return true;
     } catch {
       return false;
@@ -319,9 +326,38 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
 
   // Saves a change made here. A change that cannot be written stays in memory, unsaved.
   function save(): void {
-    unsaved = !put(record.courses, sync);
+    unsaved = unsaved ? !saveAgain() : !put(record.courses, sync);
     saveFailed = unsaved && !saveBlocked;
     for (const listener of listeners) listener();
+  }
+
+  // Saves the record when an earlier change in it could not be saved. If another tab has saved since,
+  // this tab's changes are made to what it saved, so neither is lost. They stay unsaved when that
+  // record is linked to someone else, or can no longer be read.
+  function saveAgain(): boolean {
+    let text: string | null;
+    try {
+      text = storage().getItem(RECORD_KEY);
+    } catch {
+      return false;
+    }
+    let courses = record.courses;
+    let link = sync;
+    if (text !== null && text !== last.text) {
+      const saved = parseSaved(text);
+      if (!saved.ok || saved.value.sync?.uid !== sync?.uid) return false;
+      // An import that could not be saved replaces whatever is there, so it is saved as it is.
+      if (sync?.replace === last.replace) {
+        courses = carryOver(last.courses, record.courses, saved.value.record.courses);
+        link = saved.value.sync;
+      }
+    }
+    if (!put(courses, link)) return false;
+    record = { version: 1, courses: courseMap(courses) };
+    sync = link;
+    unsaved = false;
+    saveFailed = false;
+    return true;
   }
 
   // Copies text under a prefix and returns the copy's key. A copy is never written over an earlier
@@ -375,10 +411,12 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     } catch {
       return;
     }
+    last = { text: raw, courses: courseMap() };
     if (raw === null) return;
     const parsed = parseSaved(raw);
     if (parsed.ok) {
       ({ record, sync } = parsed.value);
+      last = { text: raw, courses: courseMap(record.courses), replace: sync?.replace };
       // New ids are saved straight away, so that every later read finds the same ones. If that
       // fails, nothing the person did is lost, so there is nothing to tell them.
       if (parsed.value.newIds) put(record.courses, sync);
@@ -429,7 +467,7 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     load,
     refresh() {
       // Changes this tab could not save exist only here, and reading the record again would lose them.
-      if (unsaved || saveBlocked) return false;
+      if (saveBlocked || (unsaved && !saveAgain())) return false;
       try {
         storage().getItem(RECORD_KEY);
       } catch {

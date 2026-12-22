@@ -497,12 +497,20 @@ describe("the state of the sync", () => {
 
   it("does not call changes safe when this browser could not save them", async () => {
     server.addMember("al", "Al");
-    const { text, toggleFor, storage } = await mount({ person: AL });
+    const { text, toggleFor, storage, press, root, saved } = await mount({ person: AL });
     storage.failWrites = true;
     toggleFor("Ballyowen").click();
     await vi.advanceTimersByTimeAsync(SYNC_DELAY);
     expect(text()).toContain("Not synced: this browser's storage is unavailable or full.");
     expect(text()).not.toContain("safe");
+    expect(root.textContent).toContain("Your changes were not saved");
+    // With room again, one tap saves and syncs them, and both notices go.
+    storage.failWrites = false;
+    await press("Try again");
+    expect(text()).toContain("Your record is synced.");
+    expect(root.textContent).not.toContain("Your changes were not saved");
+    expect(saved().courses.ballyowen.played).toBe(true);
+    expect(server.courses("al").ballyowen?.played).toBe(true);
   });
 
   it("syncs when the page becomes visible again and when the connection returns", async () => {

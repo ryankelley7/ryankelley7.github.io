@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_DELETED,
   applyChanges,
+  carryOver,
   changesBetween,
   combineRecords,
   hasChanges,
@@ -136,6 +137,13 @@ describe("a mark that only follows from a round", () => {
     const sent = sentBy(changesBetween(before, logged), before);
     expect(applyChanges(changesBetween(before, { a: played() }, sent), first).courses).toEqual({ a: played() });
   });
+});
+
+it("carries what changed between two versions of a record over to a third", () => {
+  const before = { a: played(round("r1")), b: unplayed };
+  const after = { a: played(round("r1"), round("mine")), b: played() };
+  const onto = { a: played(round("theirs")), c: played() };
+  expect(carryOver(before, after, onto)).toEqual({ a: played(round("theirs"), round("mine")), b: played(), c: played() });
 });
 
 describe("changes sent without hearing back", () => {
