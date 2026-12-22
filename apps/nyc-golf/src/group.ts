@@ -672,6 +672,9 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     app.render();
     const target = next === null ? `friend:${from}` : "group:back";
     [...root.querySelectorAll<HTMLElement>("[data-focus]")].find((el) => el.dataset.focus === target)?.focus();
+    // Everything from the line naming the friend down has changed. That line stays in view at the top
+    // of the window, so focusing its button does not scroll to where it starts.
+    if (next !== null) viewingEl.closest(".page")?.scrollIntoView?.();
   }
 
   root.addEventListener("click", (event) => {

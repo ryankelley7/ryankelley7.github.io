@@ -1,0 +1,134 @@
+// The Friends section in Chrome, at every width and with larger text, with a made-up group in place
+// of Firebase. The dev server is enough for that. page.test.ts checks the rest of the page as built.
+import { fileURLToPath } from "node:url";
+import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { createServer, type ViteDevServer } from "vite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+let server: ViteDevServer | undefined;
+let browser: Browser | undefined;
+let url: string;
+
+beforeAll(async () => {
+  server = await createServer({
+    root,
+    configFile: `${root}vite.config.ts`,
+    logLevel: "warn",
+    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
+    plugins: [
+      {
+        name: "fake-firebase",
+        enforce: "pre",
+        resolveId: (source) => (source === "./auth/firebase" ? `${root}tests/fake-firebase.ts` : null),
+      },
+    ],
+  });
+  await server.listen();
+  const address = server.httpServer?.address();
+  if (!address || typeof address === "string") throw new Error("The dev server has no port.");
+  url = `http://127.0.0.1:${address.port}/nyc-golf/`;
+  // The same Chrome, and the same reason for the sandbox setting, as in page.test.ts.
+  const executablePath = process.env.CHROME_PATH;
+  browser = await puppeteer.launch({
+    ...(executablePath ? { executablePath } : { channel: "chrome" }),
+    args: process.env.CI ? ["--no-sandbox"] : [],
+  });
+}, 60_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+/** Opens the page for this person in a profile of its own, and waits until `ready` is on screen. */
+async function open(width: number, as: string, ready: string, saved?: string): Promise<Page> {
+  if (!browser) throw new Error("Chrome is not running.");
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  await page.setViewport({ width, height: 800 });
+  await page.goto(url);
+  if (saved) await page.evaluate((text) => localStorage.setItem("nyc-golf-record-v1", text), saved);
+  await page.goto(`${url}?as=${as}`);
+  await page.waitForSelector(ready);
+  return page;
+}
+
+/** The section's controls, and those of the line naming a friend, by data-action or else id or type. */
+const controlsOf = (page: Page) =>
+  page.$$eval("[data-part=friends] :is(button, input), [data-part=viewing] button", (elements) =>
+    elements
+      .filter((element) => element.checkVisibility())
+      .map((element) => {
+        const { width, height } = element.getBoundingClientRect();
+        return { kind: element.dataset.action ?? (element.id || element.type), width, height };
+      }),
+  );
+
+/** The text sizes at which the page is wider than the window. */
+async function sizesThatScrollSideways(page: Page): Promise<string[]> {
+  const sizes: string[] = [];
+  for (const size of ["16px", "20px", "24px"]) {
+    const wider = await page.evaluate((fontSize) => {
+      const { documentElement } = document;
+      documentElement.style.fontSize = fontSize;
+      return documentElement.scrollWidth > documentElement.clientWidth;
+    }, size);
+    if (wider) sizes.push(size);
+  }
+  return sizes;
+}
+
+const OWN_RECORD = JSON.stringify({ version: 1, courses: { ballyowen: { played: true, rounds: [] } } });
+const JOINED = ["friend", "friend", "refresh", "rename", "sign-out"];
+
+describe.each([320, 393, 639, 640, 844, 1280])("at %i px wide", (width) => {
+  it.each([
+    ["signed out", "", "[data-action=google]:enabled", undefined, ["google", "group-email", "submit"]],
+    ["joining", "new", "#group-code", undefined, ["group-code", "group-name", "sign-out", "submit"]],
+    ["asked about a record", "al", "[data-action=add]", OWN_RECORD, ["add", "use-account", ...JOINED]],
+  ])("is easy to tap and fits the window when %s, also with larger text", async (_, as, ready, saved, expected) => {
+    const page = await open(width, as, ready, saved);
+    const controls = await controlsOf(page);
+    expect(controls.map(({ kind }) => kind).sort()).toEqual([...expected].sort());
+    // Layout can round a 44 px box to a hair under it.
+    expect(controls.filter((control) => control.width < 43.9 || control.height < 43.9)).toEqual([]);
+    expect(await sizesThatScrollSideways(page)).toEqual([]);
+    await page.browserContext().close();
+  });
+
+  it("shows a friend's record with nothing to change, and keeps the line naming them in view", async () => {
+    const page = await open(width, "al", "[data-action=friend]");
+    const left = (selector: string) => page.$eval(selector, (element) => element.getBoundingClientRect().left);
+    expect(await left("[data-group=board] li")).toBe(await left("[data-part=friends]"));
+    await page.click("[data-uid=wide]");
+    await page.waitForSelector("[data-action=back]");
+    // Tapping a friend goes to the top of what has changed: the line naming them, then their wall.
+    const [line, wall] = await page.$$eval("[data-part=viewing], #played-heading", (elements) =>
+      elements.map((element) => element.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })),
+    );
+    expect(line?.top).toBeGreaterThan(0);
+    expect(wall?.top).toBeGreaterThan(line?.bottom ?? Infinity);
+    expect(wall?.bottom).toBeLessThan(800);
+    await page.click("[data-action=open]");
+    await page.waitForSelector(".details .rounds li");
+    expect(await page.$$("[data-action=toggle], .round-form, .del")).toEqual([]);
+    const controls = await controlsOf(page);
+    expect(controls.filter((control) => control.width < 43.9 || control.height < 43.9)).toEqual([]);
+    const shown = await page.evaluate(() => {
+      document.querySelector("[data-part=list]")?.scrollIntoView();
+      const line = (document.querySelector("[data-part=viewing]") as Element).getBoundingClientRect();
+      const back = (document.querySelector("[data-action=back]") as Element).getBoundingClientRect();
+      // What takes a tap on the button is the button, not the list scrolling below it.
+      const tapped = document.elementFromPoint(back.x + back.width / 2, back.y + back.height / 2);
+      return {
+        top: line.top,
+        tapped: tapped?.closest("[data-action]")?.getAttribute("data-action"),
+        ringed: document.querySelectorAll("[data-part=wall] li.played").length,
+      };
+    });
+    expect(shown).toEqual({ top: 0, tapped: "back", ringed: 50 });
+    expect(await sizesThatScrollSideways(page)).toEqual([]);
+    await page.browserContext().close();
+  });
+});
