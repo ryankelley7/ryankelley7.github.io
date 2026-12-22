@@ -356,7 +356,7 @@ describe("joining the group", () => {
 
   it("carries on when the code was accepted but the answer was lost", async () => {
     const { fill, text } = await mount({ person: AL });
-    server.members.set("al", 7);
+    server.members.add("al");
     await fill({ code: "Birdie-Fescue-41", name: "Al" }, "Join the group");
     expect(text()).toContain("You are signed in as Al.");
   });
@@ -375,6 +375,43 @@ describe("joining the group", () => {
     expect(rows()[0]).toContain("Alex (you)");
     expect(find("Save name")).toBeUndefined();
     expect(JSON.parse(storage.getItem(OWNER_KEY) ?? "").name).toBe("Alex");
+  });
+
+  it("never makes a missing record by changing the name, and asks for the name again instead", async () => {
+    server.addMember("al", "Al", { ballyowen: played(round("r1")) });
+    const laptop = new MemoryStorage();
+    await mount({ person: AL, storage: laptop });
+    const phone = await mount({ person: AL });
+    // Only the record is deleted, while the page is open and does not know.
+    server.records.delete("al");
+    await phone.press("Change name");
+    await phone.fill({ name: "Alex" }, "Save name");
+    expect(server.records.size).toBe(0);
+    expect(phone.text()).toContain("Your invite code was accepted.");
+    expect(phone.one<HTMLInputElement>('input[name="name"]').value).toBe("Alex");
+    expect(phone.saved().courses.ballyowen.rounds).toHaveLength(1);
+    await phone.press("Join the group");
+    expect(server.account("al").name).toBe("Alex");
+    expect(phone.text()).toContain("with 1 played course and 1 round");
+    expect(phone.saved().courses.ballyowen.rounds).toHaveLength(1);
+    expect(server.courses("al")).toEqual({});
+
+    // The person's other linked browser asks too, and loses nothing.
+    const other = await mount({ person: AL, storage: laptop });
+    expect(other.text()).toContain("with 1 played course and 1 round");
+    expect(other.saved().courses.ballyowen.rounds).toHaveLength(1);
+    await other.press("Add to my account");
+    expect(server.courses("al").ballyowen?.rounds).toHaveLength(1);
+  });
+
+  it("shows the join form when the name is changed after the person was removed", async () => {
+    server.addMember("al", "Al");
+    const { press, fill, text } = await mount({ person: AL });
+    await press("Change name");
+    server.remove("al");
+    await fill({ name: "Alex" }, "Save name");
+    expect(text()).toContain("This account is not in the group any more.");
+    expect(server.records.size).toBe(0);
   });
 
   it("shows no one's records to someone who has not joined", async () => {
@@ -785,7 +822,7 @@ describe("friends' records", () => {
   });
 
   it("say when one record cannot be shown, and show the others", async () => {
-    server.records.set("jo", { name: "Jo", record: '{"version":9}', deleted: [] });
+    server.save("jo", { name: "Jo", record: '{"version":9}', deleted: [] });
     const { rows, find } = await mount({ person: AL });
     expect(rows().at(-1)).toBe("–JoThis record cannot be shown.");
     expect(find("Jo, show their record")).toBeUndefined();

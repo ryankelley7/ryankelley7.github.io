@@ -400,7 +400,7 @@ describe("new round ids in the store", () => {
 describe("a record linked to an account", () => {
   const round = { id: "r1", date: "2026-10-12", score: 80, notes: "" };
   const courses = { ballyowen: { played: true, rounds: [round] } };
-  const link: SyncState = { uid: "al", name: "Al", joined: 5, courses };
+  const link: SyncState = { uid: "al", name: "Al", createdAt: 5, courses };
   const setup = (sync?: unknown) => {
     const storage = new MemoryStorage();
     if (sync !== undefined) storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses, sync }));
@@ -559,7 +559,7 @@ describe("a record linked to an account", () => {
     ["is not an object", "al"],
     ["has no account id", { ...link, uid: "" }],
     ["has no name", { ...link, name: undefined }],
-    ["has no joining time", { ...link, joined: "5" }],
+    ["does not say when the account was made", { ...link, createdAt: "5" }],
     ["has no last-synced copy", { ...link, courses: undefined }],
     ["has a last-synced copy that fails the validator", { ...link, courses: { ballyowen: { played: "yes" } } }],
     ["has a last-synced round without an id", { ...link, courses: { ballyowen: { rounds: [{ date: "2026-10-12" }] } } }],

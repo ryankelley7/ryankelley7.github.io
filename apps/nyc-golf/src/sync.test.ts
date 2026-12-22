@@ -91,7 +91,7 @@ describe("linking a browser", () => {
     const tab = await linked();
     expect(tab.sync.question).toBeNull();
     expect(tab.ids("ballyowen")).toEqual(["r1", "r2"]);
-    expect(tab.saved().sync).toMatchObject({ uid: "al", name: "Al", joined: server.members.get("al") });
+    expect(tab.saved().sync).toMatchObject({ uid: "al", name: "Al", createdAt: server.account("al").createdAt });
     expect(tab.saved().sync?.courses).toEqual(server.courses("al"));
     expect(JSON.parse(tab.storage.getItem(OWNER_KEY) ?? "")).toEqual({ uid: "al", name: "Al" });
     expect(tab.onUpdate).toHaveBeenLastCalledWith(true);
@@ -459,8 +459,8 @@ describe("a sync that fails", () => {
 
   it("does not overwrite an account's record that fails the validator", async () => {
     const tab = await linked();
-    const broken = { name: "Al", record: '{"version":1,"courses":{"ballyowen":{"played":"yes"}}}', deleted: [] };
-    server.records.set("al", broken);
+    server.save("al", { name: "Al", record: '{"version":1,"courses":{"ballyowen":{"played":"yes"}}}', deleted: [] });
+    const broken = server.account("al");
     tab.store.togglePlayed("knoll-west");
     await tab.sync.run();
     expect(tab.sync.problem).toBe("unreadable");
@@ -543,7 +543,7 @@ describe("whose record it is", () => {
     const sam = open("sam", tab.storage);
     let switched: Promise<void> | undefined;
     tab.backend.beforeReply = () => {
-      save(tab.storage, { "rock-spring": played() }, { sync: { uid: "sam", name: "Sam", joined: 1, courses: {} } });
+      save(tab.storage, { "rock-spring": played() }, { sync: { uid: "sam", name: "Sam", createdAt: 1, courses: {} } });
       sam.store.load();
       switched = sam.sync.run();
     };
@@ -662,7 +662,7 @@ describe("a link that was lost or no longer fits", () => {
   it("asks the owner again when the link is malformed, and nothing logged is lost", async () => {
     const tab = await linked();
     const { courses } = tab.saved();
-    save(tab.storage, { ...courses, "knoll-west": played() }, { sync: { uid: "al", name: "Al", joined: 1 } });
+    save(tab.storage, { ...courses, "knoll-west": played() }, { sync: { uid: "al", name: "Al", createdAt: 1 } });
     const next = open("al", tab.storage);
     await next.sync.run();
     expect(next.sync.question).toEqual({ kind: "add", played: 2, rounds: 2 });
@@ -720,6 +720,37 @@ describe("a link that was lost or no longer fits", () => {
     expect(next.ids("ballyowen")).toEqual(["r1", "r2"]);
     await next.sync.add();
     expect(serverIds("ballyowen")).toEqual(["r1", "r2"]);
+  });
+
+  it("does not read an account's record that was deleted and made again as everything deleted", async () => {
+    const phone = await linked();
+    const laptop = await linked();
+    laptop.store.togglePlayed("knoll-west");
+    // Only the record is deleted, not the membership. Another browser then makes it again, empty.
+    server.records.delete("al");
+    server.save("al", { name: "Al", record: '{"version":1,"courses":{}}', deleted: [] });
+    await laptop.sync.run();
+    expect(laptop.sync.question).toEqual({ kind: "add", played: 2, rounds: 2 });
+    expect(laptop.saved().sync).toBeUndefined();
+    expect(server.courses("al")).toEqual({});
+    await laptop.sync.add();
+    expect(serverIds("ballyowen")).toEqual(["r1", "r2"]);
+    await phone.sync.run();
+    expect(phone.sync.question).toEqual({ kind: "add", played: 1, rounds: 2 });
+    await phone.sync.add();
+    expect(phone.saved().courses).toEqual(server.courses("al"));
+    expect(serverIds("ballyowen")).toEqual(["r1", "r2"]);
+    expect(server.courses("al")["knoll-west"]?.played).toBe(true);
+  });
+
+  it("asks before an import replaces an account's record that was made again", async () => {
+    const tab = await linked();
+    tab.store.replace(file({ "rock-spring": played(round("old", "2025-05-05")) }));
+    server.records.delete("al");
+    server.addMember("al", "Al", { ballyowen: played(round("other", "2026-11-01")) });
+    await tab.sync.run();
+    expect(tab.sync.question).toEqual({ kind: "add", played: 1, rounds: 1 });
+    expect(serverIds("ballyowen")).toEqual(["other"]);
   });
 
   it("tells the page when the person has been removed, and keeps their record here", async () => {

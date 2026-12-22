@@ -49,14 +49,12 @@ service cloud.firestore {
         && isInviteCode(request.resource.data.code);
     }
 
-    // records/{uid} holds { name, record, deleted, updatedAt }. The whole group reads every record,
-    // and each person writes only their own. src/auth/firebase.ts documents the fields.
-    match /records/{uid} {
-      allow read: if isMember();
-      allow create, update: if isMember()
+    // What a person may save as their own record.
+    function isOwnRecord(uid) {
+      return isMember()
         && signedInAs(uid)
-        && request.resource.data.keys().hasAll(['name', 'record', 'deleted', 'updatedAt'])
-        && request.resource.data.keys().hasOnly(['name', 'record', 'deleted', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['name', 'record', 'deleted', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'record', 'deleted', 'createdAt', 'updatedAt'])
         && request.resource.data.name is string
         && request.resource.data.name == request.resource.data.name.trim()
         && request.resource.data.name.size() >= 1
@@ -66,6 +64,16 @@ service cloud.firestore {
         && request.resource.data.deleted is list
         && request.resource.data.deleted.size() <= 1000
         && request.resource.data.updatedAt == request.time;
+    }
+
+    // records/{uid} holds { name, record, deleted, createdAt, updatedAt }. The whole group reads every
+    // record, and each person writes only their own. src/auth/firebase.ts documents the fields.
+    // createdAt never changes. A browser that finds a different one knows that the document it synced
+    // with was deleted and made again, so it does not take the new one's missing rounds as deleted.
+    match /records/{uid} {
+      allow read: if isMember();
+      allow create: if isOwnRecord(uid) && request.resource.data.createdAt == request.time;
+      allow update: if isOwnRecord(uid) && request.resource.data.createdAt == resource.data.createdAt;
     }
   }
 }

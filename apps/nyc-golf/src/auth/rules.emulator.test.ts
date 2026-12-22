@@ -43,12 +43,17 @@ const record = (changes: object = {}) => ({
   name: "Al",
   record: '{"version":1,"courses":{"__proto__":{"played":true,"rounds":[]}}}',
   deleted: ["r1"],
+  createdAt: serverTimestamp(),
   updatedAt: serverTimestamp(),
   ...changes,
 });
+/** When Al's and Sam's records were made. A later change has to leave this as it is. */
+const MADE = new Date(2026, 9, 1);
+const change = (changes: object = {}) => record({ createdAt: MADE, ...changes });
 
 const join = (db: Db, uid: string, data: object = membership()) => setDoc(doc(db, "members", uid), data);
-const save = (db: Db, uid: string, data: object = record()) => setDoc(doc(db, "records", uid), data);
+const create = (db: Db, uid: string, data: object = record()) => setDoc(doc(db, "records", uid), data);
+const save = (db: Db, uid: string, data: object = change()) => setDoc(doc(db, "records", uid), data);
 const readAll = (db: Db) => getDocs(collection(db, "records"));
 
 beforeAll(async () => {
@@ -68,7 +73,7 @@ beforeEach(async () => {
     await setDoc(doc(db, "config/invite"), { code: CODE });
     for (const uid of ["al", "sam"]) {
       await setDoc(doc(db, "members", uid), { code: CODE, joinedAt: new Date() });
-      await setDoc(doc(db, "records", uid), { ...record(), name: uid, updatedAt: new Date() });
+      await setDoc(doc(db, "records", uid), { ...change(), name: uid, updatedAt: new Date() });
     }
   });
 });
@@ -177,7 +182,7 @@ describe("reading records", () => {
     await asRyan((db) => Promise.all([deleteDoc(doc(db, "members/sam")), deleteDoc(doc(db, "records/sam"))]));
     await assertFails(readAll(as("sam")));
     await assertFails(getDoc(doc(as("sam"), "records/al")));
-    await assertFails(save(as("sam"), "sam"));
+    await assertFails(create(as("sam"), "sam"));
   });
 
   it("goes on for people who have joined when the code changes", async () => {
@@ -192,15 +197,15 @@ describe("writing a record", () => {
   it("works for a member's own, new or not", async () => {
     await assertSucceeds(save(as("al"), "al"));
     await assertSucceeds(join(as("new"), "new"));
-    await assertSucceeds(save(as("new"), "new"));
+    await assertSucceeds(create(as("new"), "new"));
     await assertSucceeds(updateDoc(doc(as("new"), "records/new"), { name: "Newt", updatedAt: serverTimestamp() }));
   });
 
   it("is refused for someone else's, and for anyone who has not joined", async () => {
     await assertFails(save(as("sam"), "al"));
-    await assertFails(save(as("sam"), "nobody"));
+    await assertFails(create(as("sam"), "nobody"));
     await assertFails(updateDoc(doc(as("sam"), "records/al"), { name: "Sam", updatedAt: serverTimestamp() }));
-    await assertFails(save(as("new"), "new"));
+    await assertFails(create(as("new"), "new"));
     await assertFails(save(as("al", false), "al"));
     await assertFails(save(signedOut(), "al"));
   });
@@ -211,32 +216,53 @@ describe("writing a record", () => {
   });
 
   it("is refused with an extra field, a missing one, or a time the server did not set", async () => {
-    await assertFails(save(as("al"), "al", record({ admin: true })));
-    for (const field of ["name", "record", "deleted", "updatedAt"]) {
+    await assertFails(save(as("al"), "al", change({ admin: true })));
+    for (const field of ["name", "record", "deleted", "createdAt", "updatedAt"]) {
       await assertFails(updateDoc(doc(as("al"), "records/al"), { updatedAt: serverTimestamp(), [field]: deleteField() }));
     }
-    await assertFails(save(as("al"), "al", record({ updatedAt: new Date(2020, 1, 1) })));
+    await assertFails(save(as("al"), "al", change({ updatedAt: new Date(2020, 1, 1) })));
     await assertFails(updateDoc(doc(as("al"), "records/al"), { name: "Alan" }));
   });
 
+  it("takes the time a record is made from the server, and never lets it change", async () => {
+    await assertSucceeds(join(as("new"), "new"));
+    for (const createdAt of [new Date(2020, 1, 1), new Date(), 5, null]) {
+      await assertFails(create(as("new"), "new", record({ createdAt })));
+    }
+    const { createdAt, ...without } = record();
+    await assertFails(create(as("new"), "new", without));
+    await assertSucceeds(create(as("new"), "new", { ...without, createdAt }));
+    for (const later of [serverTimestamp(), new Date(2020, 1, 1), new Date(MADE.getTime() + 1), null]) {
+      await assertFails(save(as("al"), "al", change({ createdAt: later })));
+      await assertFails(updateDoc(doc(as("al"), "records/al"), { createdAt: later, updatedAt: serverTimestamp() }));
+    }
+    await assertSucceeds(save(as("al"), "al"));
+  });
+
+  it("gives a record that Ryan deleted and its owner made again a new time", async () => {
+    await asRyan((db) => deleteDoc(doc(db, "records/al")));
+    await assertFails(save(as("al"), "al"));
+    await assertSucceeds(create(as("al"), "al"));
+  });
+
   it("takes a name of 1 to 30 characters with no spaces around it", async () => {
-    for (const name of ["A", "x".repeat(30), "é".repeat(30)]) await assertSucceeds(save(as("al"), "al", record({ name })));
-    for (const name of ["", " ", " Al", "Al ", "x".repeat(31), 5, null]) await assertFails(save(as("al"), "al", record({ name })));
+    for (const name of ["A", "x".repeat(30), "é".repeat(30)]) await assertSucceeds(save(as("al"), "al", change({ name })));
+    for (const name of ["", " ", " Al", "Al ", "x".repeat(31), 5, null]) await assertFails(save(as("al"), "al", change({ name })));
   });
 
   it("takes a record of at most 250,000 characters, as text", async () => {
     expect(MAX_RECORD).toBe(250_000);
-    await assertSucceeds(save(as("al"), "al", record({ record: "x".repeat(MAX_RECORD) })));
-    await assertFails(save(as("al"), "al", record({ record: "x".repeat(MAX_RECORD + 1) })));
-    await assertFails(save(as("al"), "al", record({ record: { version: 1, courses: {} } })));
+    await assertSucceeds(save(as("al"), "al", change({ record: "x".repeat(MAX_RECORD) })));
+    await assertFails(save(as("al"), "al", change({ record: "x".repeat(MAX_RECORD + 1) })));
+    await assertFails(save(as("al"), "al", change({ record: { version: 1, courses: {} } })));
   });
 
   it("takes at most 1,000 deleted ids, as a list", async () => {
     expect(MAX_DELETED).toBe(1000);
     const ids = (count: number) => Array.from({ length: count }, (_, i) => `r${i}`);
-    await assertSucceeds(save(as("al"), "al", record({ deleted: ids(MAX_DELETED) })));
-    await assertFails(save(as("al"), "al", record({ deleted: ids(MAX_DELETED + 1) })));
-    await assertFails(save(as("al"), "al", record({ deleted: "r1" })));
+    await assertSucceeds(save(as("al"), "al", change({ deleted: ids(MAX_DELETED) })));
+    await assertFails(save(as("al"), "al", change({ deleted: ids(MAX_DELETED + 1) })));
+    await assertFails(save(as("al"), "al", change({ deleted: "r1" })));
   });
 });
 

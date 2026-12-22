@@ -2,7 +2,7 @@
 // two may be linked, asks when only the person can know, and carries changes both ways. The browser's
 // record stays the one the page reads and writes, so nothing here ever holds up an action.
 
-import { BackendError, answerInTime, type Account, type Backend } from "./backend";
+import { BackendError, answerInTime, type Account, type AccountContent, type Backend } from "./backend";
 import {
   applyChanges,
   carryOver,
@@ -89,7 +89,7 @@ function problemOf(error: unknown): Problem {
 interface Answer {
   courses: Courses;
   name: string;
-  joined: number;
+  createdAt: number;
 }
 
 /** Whether a linked browser's record holds changes that are not known to have reached its account. */
@@ -130,12 +130,12 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
 
   // Reads the account and saves what `plan` returns, in one transaction. `plan` returns null to
   // change nothing. Returns null when the person's document is gone.
-  async function transact(plan: (account: AccountState, joined: number) => AccountState | null): Promise<Answer | null> {
+  async function transact(plan: (account: AccountState, createdAt: number) => AccountState | null): Promise<Answer | null> {
     let answer: Answer | null = null;
     let failure: SyncFailure | null = null;
     // A sync given up on must not come back later and apply what it knew then.
     let abandoned = false;
-    const change = (account: Account | null, joined: number): Account | null => {
+    const change = (account: Account | null): AccountContent | null => {
       answer = null;
       failure = null;
       if (!account || abandoned || stopped) return null;
@@ -144,9 +144,9 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
         failure = new SyncFailure("unreadable");
         return null;
       }
-      const next = plan({ courses: parsed.value.courses, deleted: account.deleted }, joined);
+      const next = plan({ courses: parsed.value.courses, deleted: account.deleted }, account.createdAt);
       const courses = next?.courses ?? parsed.value.courses;
-      answer = { courses, name: account.name, joined };
+      answer = { courses, name: account.name, createdAt: account.createdAt };
       if (!next) return null;
       const record = recordText(courses);
       if (record.length > MAX_RECORD) {
@@ -177,7 +177,7 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
 
   // Saves the browser's record, linked to the account as it is after a sync.
   function save(courses: Courses, account: Answer): void {
-    const link = { uid, name: account.name, joined: account.joined, courses: account.courses };
+    const link = { uid, name: account.name, createdAt: account.createdAt, courses: account.courses };
     if (!store.commit(courses, link)) throw new SyncFailure("storage");
   }
 
@@ -207,9 +207,9 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
     if (!store.commit(start, { ...link, ...(sent && { sent }) })) throw new SyncFailure("storage");
 
     let recreated = false;
-    const account = await transact((current, joined) => {
-      // The person was removed and has joined again, so this account is not the one that was synced.
-      recreated = joined !== link.joined;
+    const account = await transact((current, createdAt) => {
+      // The account's document was deleted and made again, so this is not the account that was synced.
+      recreated = createdAt !== link.createdAt;
       if (recreated) return null;
       // An import replaces the account once. Its mark there means that an earlier try arrived.
       const mark = link.replace;
@@ -221,7 +221,7 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
     const now = store.sync;
     const unchanged =
       now?.uid === uid &&
-      now.joined === link.joined &&
+      now.createdAt === link.createdAt &&
       now.replace === link.replace &&
       JSON.stringify(now.courses) === JSON.stringify(link.courses);
     if (!unchanged) {

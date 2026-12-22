@@ -4,7 +4,7 @@
 
 import { esc, plural, type App, type AppEnv, type Group } from "./app";
 import { pageAddress, savedEmail, withoutLink } from "./auth/link";
-import { BackendError, answerInTime, type Account, type Backend, type FailureCode } from "./backend";
+import { BackendError, answerInTime, type Account, type AccountContent, type Backend, type FailureCode } from "./backend";
 import { COURSES } from "./courses";
 import { friendsWhoPlayed, leaderboard, readGroup, type Friend } from "./friends";
 import { recordText } from "./record";
@@ -385,7 +385,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     try {
       const joined = await answerInTime(backend.joined(who));
       if (uid !== who) return;
-      if (joined === null) {
+      if (!joined) {
         const removed = store.owner?.uid === who;
         const text = "This account is not in the group any more. Your record is still in this browser. To join again, enter the invite code.";
         return show("join", removed ? text : "");
@@ -499,10 +499,23 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     return name.length > MAX_NAME ? `Use a name of at most ${MAX_NAME} characters.` : "";
   }
 
-  async function saveName(who: string, name: string): Promise<void> {
-    if (!backend) return;
-    const none = { record: recordText({}), deleted: [] };
-    await answerInTime(backend.updateAccount(who, (account) => ({ ...(account ?? none), name })));
+  // Saves a name in the person's document, or in the one given when they have none yet. Returns false
+  // when there is nowhere to save it: the document is gone, or the person is no longer in the group.
+  async function saveName(who: string, name: string, none: AccountContent | null): Promise<boolean> {
+    if (!backend) return false;
+    let found = false;
+    const change = (account: Account | null): AccountContent | null => {
+      const content = account ?? none;
+      found = content !== null;
+      return content && { ...content, name };
+    };
+    try {
+      await answerInTime(backend.updateAccount(who, change));
+      return found;
+    } catch (error) {
+      if (codeOf(error) === "removed") return false;
+      throw error;
+    }
   }
 
   function join(code: string, name: string): Promise<void> {
@@ -522,7 +535,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
             await answerInTime(service.join(who, code));
           } catch (error) {
             // Joining twice is refused too, as when another device, or a try whose answer was lost, was first.
-            const already = codeOf(error) === "denied" && (await answerInTime(service.joined(who))) !== null;
+            const already = codeOf(error) === "denied" && (await answerInTime(service.joined(who)));
             if (!already) throw error;
           }
           if (uid !== who) return;
@@ -531,8 +544,10 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
           show("name", "Joining…");
           busy = true;
         }
-        await saveName(who, name);
-        if (uid === who) await enter();
+        // Only joining makes the document.
+        await saveName(who, name, { name, record: recordText({}), deleted: [] });
+        if (uid !== who) return;
+        await enter();
       },
       (code) => {
         if (code === "denied") return stage === "join" ? "That code didn't work." : "That name could not be saved.";
@@ -552,8 +567,14 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     return request(
       "Saving your name…",
       async () => {
-        await saveName(who, name);
+        const saved = await saveName(who, name, null);
         if (uid !== who) return;
+        if (!saved) {
+          // The document is gone. Making an empty one here would look, to this person's other
+          // devices, like their record. The next step makes it, once this browser has let go of it.
+          typedName = name;
+          return enter();
+        }
         friends = friends.map((friend) => (friend.uid === who ? { ...friend, name } : friend));
         renaming = false;
         say("");

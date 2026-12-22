@@ -2,24 +2,25 @@
 // and each FakeBackend is one browser talking to it. It refuses what firestore.rules refuses, as far
 // as the page can tell. The rules themselves are tested on the emulator (src/auth/rules.emulator.test.ts).
 
-import { BackendError, type Account, type Backend, type FailureCode, type Person } from "./backend";
+import { BackendError, type Account, type AccountContent, type Backend, type FailureCode, type Person } from "./backend";
 
 export class FakeServer {
   /** The invite code, or null before Ryan sets one up. */
   code: string | null = "Birdie-Fescue-41";
-  readonly members = new Map<string, number>();
+  readonly members = new Set<string>();
   readonly records = new Map<string, Account>();
   private clock = 1_000;
 
-  tick(): number {
+  /** Saves a person's document. Its creation time stays the same until it is deleted. */
+  save(uid: string, content: AccountContent): void {
     this.clock += 1;
-    return this.clock;
+    this.records.set(uid, { ...content, createdAt: this.records.get(uid)?.createdAt ?? this.clock });
   }
 
   /** Someone who has already joined, with this record. */
   addMember(uid: string, name: string, courses: unknown = {}): void {
-    this.members.set(uid, this.tick());
-    this.records.set(uid, { name, record: JSON.stringify({ version: 1, courses }), deleted: [] });
+    this.members.add(uid);
+    this.save(uid, { name, record: JSON.stringify({ version: 1, courses }), deleted: [] });
   }
 
   /** What Ryan does in the console to remove someone. */
@@ -114,9 +115,9 @@ export class FakeBackend implements Backend {
     this.setPerson(null);
   }
 
-  async joined(uid: string): Promise<number | null> {
+  async joined(uid: string): Promise<boolean> {
     await this.request("joined");
-    return this.server.members.get(uid) ?? null;
+    return this.server.members.has(uid);
   }
 
   async join(uid: string, code: string): Promise<void> {
@@ -125,7 +126,7 @@ export class FakeBackend implements Backend {
     if (this.server.code === null || plain(code) !== plain(this.server.code) || this.server.members.has(uid)) {
       throw new BackendError("denied");
     }
-    this.server.members.set(uid, this.server.tick());
+    this.server.members.add(uid);
   }
 
   async group(): Promise<Map<string, Account>> {
@@ -134,17 +135,16 @@ export class FakeBackend implements Backend {
     return new Map(this.server.records);
   }
 
-  async updateAccount(uid: string, change: (account: Account | null, joined: number) => Account | null): Promise<void> {
+  async updateAccount(uid: string, change: (account: Account | null) => AccountContent | null): Promise<void> {
     await this.request("updateAccount");
-    const joined = this.server.members.get(uid);
-    if (joined === undefined) throw new BackendError("removed");
+    if (!this.server.members.has(uid)) throw new BackendError("removed");
     if (this.person?.uid !== uid) throw new BackendError("denied");
-    const next = change(this.server.records.get(uid) ?? null, joined);
+    const next = change(this.server.records.get(uid) ?? null);
     if (next) {
       if (next.name.length < 1 || next.name.length > 30 || next.record.length > 250_000 || next.deleted.length > 1000) {
         throw new BackendError("denied");
       }
-      this.server.records.set(uid, next);
+      this.server.save(uid, next);
     }
     const { beforeReply } = this;
     this.beforeReply = null;

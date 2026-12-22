@@ -2,7 +2,7 @@
 // Google's popup needs a browser and Google, so it is checked by hand on the live site.
 
 import { initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
-import { doc, setDoc } from "firebase/firestore";
+import { deleteDoc, doc, setDoc } from "firebase/firestore";
 import { setLogLevel } from "firebase/firestore/lite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import rules from "../../firestore.rules?raw";
@@ -29,6 +29,8 @@ vi.mock("firebase/auth", async (original) => ({
 const PROJECT = emulatorConfig.projectId ?? "";
 const PAGE = "http://localhost:5173/nyc-golf/";
 const EMPTY = { record: '{"version":1,"courses":{}}', deleted: [] };
+/** When a document was made. It is 0 when the document does not say. */
+const aTime = expect.toSatisfy((value: unknown) => typeof value === "number" && value > 0);
 
 let env: RulesTestEnvironment;
 let apps = 0;
@@ -107,12 +109,12 @@ describe("signing in with a link", () => {
 describe("the group", () => {
   it("lets someone join with the code, once, and keeps everyone else out", async () => {
     const { backend, uid } = await signIn("new@example.test");
-    expect(await backend.joined(uid)).toBeNull();
+    expect(await backend.joined(uid)).toBe(false);
     await expect(backend.group()).rejects.toMatchObject({ code: "denied" });
     await expect(backend.join(uid, "wrong")).rejects.toMatchObject({ code: "denied" });
     await expect(backend.updateAccount(uid, () => ({ name: "New", ...EMPTY }))).rejects.toMatchObject({ code: "removed" });
     await backend.join(uid, " LOCAL-code ");
-    expect(await backend.joined(uid)).toBeGreaterThan(Date.now() - 60_000);
+    expect(await backend.joined(uid)).toBe(true);
     await expect(backend.join(uid, "local-code")).rejects.toMatchObject({ code: "denied" });
   });
 
@@ -120,14 +122,30 @@ describe("the group", () => {
     const al = await joinAs("al@example.test", "Al");
     const sam = await joinAs("sam@example.test", "Sam");
     const record = '{"version":1,"courses":{"__proto__":{"played":true,"rounds":[]}}}';
-    await al.backend.updateAccount(al.uid, (account, joined) => {
-      expect(account).toEqual({ name: "Al", ...EMPTY });
-      expect(joined).toBeGreaterThan(0);
+    await al.backend.updateAccount(al.uid, (account) => {
+      expect(account).toEqual({ name: "Al", ...EMPTY, createdAt: aTime });
       return { name: "Al", record, deleted: ["r1", "r2"] };
     });
     const group = await sam.backend.group();
     expect(group.size).toBe(2);
-    expect(group.get(al.uid)).toEqual({ name: "Al", record, deleted: ["r1", "r2"] });
+    expect(group.get(al.uid)).toEqual({ name: "Al", record, deleted: ["r1", "r2"], createdAt: aTime });
+  });
+
+  it("keeps when a document was made through every change, and gives one made again a new time", async () => {
+    const { backend, uid } = await joinAs("al@example.test", "Al");
+    const madeAt = async () => (await backend.group()).get(uid)?.createdAt;
+    const first = await madeAt();
+    expect(first).toEqual(aTime);
+    await backend.updateAccount(uid, () => ({ name: "Alex", ...EMPTY }));
+    await backend.updateAccount(uid, () => ({ name: "Alex", ...EMPTY, deleted: ["r1"] }));
+    expect(await madeAt()).toBe(first);
+    await env.withSecurityRulesDisabled((context) => deleteDoc(doc(context.firestore(), "records", uid)));
+    expect(await madeAt()).toBeUndefined();
+    await backend.updateAccount(uid, (account) => {
+      expect(account).toBeNull();
+      return { name: "Al", ...EMPTY };
+    });
+    expect(await madeAt()).toBeGreaterThan(first ?? 0);
   });
 
   it("saves nothing when a change returns null", async () => {
@@ -135,7 +153,7 @@ describe("the group", () => {
     let runs = 0;
     await backend.updateAccount(uid, () => ((runs += 1), null));
     expect(runs).toBe(1);
-    expect((await backend.group()).get(uid)).toEqual({ name: "Al", ...EMPTY });
+    expect((await backend.group()).get(uid)).toEqual({ name: "Al", ...EMPTY, createdAt: aTime });
   });
 
   it("runs a change again on the newer document when another device saves in between", async () => {

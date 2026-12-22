@@ -4,9 +4,9 @@
 // Firestore holds three collections, and firestore.rules decides who can read and write them:
 // - config/invite { code }: the group's invite code, which only Ryan can see or change.
 // - members/{uid} { code, joinedAt }: created by joining with the right code.
-// - records/{uid} { name, record, deleted, updatedAt }: a person's name, their record as the JSON
-//   text an export holds, the ids of their last deleted rounds, and when it was saved.
-//   After an import, `deleted` also holds a mark that says the import has arrived (see src/merge.ts).
+// - records/{uid} { name, record, deleted, createdAt, updatedAt }: a person's name, their record as
+//   the JSON text an export holds, the ids of their last deleted rounds, and when the document was
+//   made and last saved. After an import, `deleted` also holds a mark that says the import has arrived (see src/merge.ts).
 
 import { FirebaseError, initializeApp } from "firebase/app";
 import {
@@ -81,10 +81,9 @@ function accountOf(data: DocumentData): Account {
     name: text(data.name),
     record: text(data.record),
     deleted: deleted.filter((id) => typeof id === "string"),
+    createdAt: data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : 0,
   };
 }
-
-const joinedAt = (data: DocumentData): number => (data.joinedAt instanceof Timestamp ? data.joinedAt.toMillis() : 0);
 
 /** Resolves once Firebase knows who is signed in and its popup can open straight from a tap. */
 export async function createFirebaseBackend({ config, emulators }: SignInSetup, appName = "nyc-golf"): Promise<Backend> {
@@ -156,8 +155,7 @@ export async function createFirebaseBackend({ config, emulators }: SignInSetup, 
 
     async joined(uid) {
       try {
-        const member = await getDoc(memberDoc(uid));
-        return member.exists() ? joinedAt(member.data()) : null;
+        return (await getDoc(memberDoc(uid))).exists();
       } catch (error) {
         throw storeFailure(error);
       }
@@ -188,10 +186,13 @@ export async function createFirebaseBackend({ config, emulators }: SignInSetup, 
           const member = await transaction.get(memberDoc(uid));
           if (!member.exists()) throw new BackendError("removed");
           const own = await transaction.get(recordDoc(uid));
-          const next = change(own.exists() ? accountOf(own.data()) : null, joinedAt(member.data()));
+          const next = change(own.exists() ? accountOf(own.data()) : null);
           if (!next) throw nothingToSave;
           const { name, record, deleted } = next;
-          transaction.set(recordDoc(uid), { name, record, deleted, updatedAt: serverTimestamp() });
+          const saved = { name, record, deleted, updatedAt: serverTimestamp() };
+          // An update leaves createdAt as it is, which the rules insist on.
+          if (own.exists()) transaction.update(recordDoc(uid), saved);
+          else transaction.set(recordDoc(uid), { ...saved, createdAt: serverTimestamp() });
         });
       } catch (error) {
         if (error !== nothingToSave) throw storeFailure(error);

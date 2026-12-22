@@ -9,6 +9,7 @@ const account = (name: string, courses: unknown): Account => ({
   name,
   record: JSON.stringify({ version: 1, courses }),
   deleted: [],
+  createdAt: 1,
 });
 
 /** Marks the courses at these ranks played, with this many rounds on the first. */

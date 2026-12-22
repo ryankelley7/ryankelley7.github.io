@@ -8,13 +8,19 @@ export interface Person {
   email: string;
 }
 
-/** A person's document in the group, as saved. All of it is untrusted until it is validated. */
-export interface Account {
+/** What the page writes in a person's document. All of it is untrusted until it is validated. */
+export interface AccountContent {
   name: string;
   /** The same JSON an export holds, as text. */
   record: string;
   /** Ids of deleted rounds, oldest first. */
   deleted: string[];
+}
+
+/** A person's document in the group, as saved. */
+export interface Account extends AccountContent {
+  /** When the document was made, in milliseconds. It never changes, so one that was deleted and made again differs. */
+  createdAt: number;
 }
 
 export type FailureCode =
@@ -62,18 +68,19 @@ export interface Backend {
   signInWithLink(email: string, address: string): Promise<void>;
   signOut(): Promise<void>;
 
-  /** When this person joined the group, in milliseconds, or null if they have not. */
-  joined(uid: string): Promise<number | null>;
+  /** Whether this person has joined the group. */
+  joined(uid: string): Promise<boolean>;
   /** Joins the group. Rejects with "denied" for a wrong code, and when no code is set up. */
   join(uid: string, code: string): Promise<void>;
   /** Everyone's documents, by account id. */
   group(): Promise<Map<string, Account>>;
   /**
    * Changes the person's own document in one transaction. `change` is given the document, or null if
-   * there is none, and when the person joined. It returns the new document, or null to leave it as it
-   * is. It runs again, on the newer document, if another device saves in between.
+   * there is none, and returns what to save, or null to leave it as it is. Returning something for a
+   * missing document makes a new one, which every linked browser then treats as a different account.
+   * `change` runs again, on the newer document, if another device saves in between.
    */
-  updateAccount(uid: string, change: (account: Account | null, joined: number) => Account | null): Promise<void>;
+  updateAccount(uid: string, change: (account: Account | null) => AccountContent | null): Promise<void>;
 }
 
 /** How long to wait for an answer before giving up and saying so, in milliseconds. */

@@ -48,8 +48,8 @@ export interface Sent {
 
 /** Links this browser's record to an account. Saved with the record, in the same write. */
 export interface SyncState extends Owner {
-  /** When the person joined, in milliseconds. It differs if they were removed and joined again. */
-  joined: number;
+  /** When the account's document was made, in milliseconds. One that was deleted and made again differs. */
+  createdAt: number;
   /** The courses as they were after the last sync. Comparing with them shows what changed here. */
   courses: Courses;
   sent?: Sent;
@@ -197,11 +197,11 @@ function validateOwner(raw: unknown): Owner | null {
 function validateSync(raw: unknown): SyncState | null {
   const owner = validateOwner(raw);
   if (!owner || !isPlainObject(raw) || !isPlainObject(raw.courses)) return null;
-  if (typeof raw.joined !== "number") return null;
+  if (typeof raw.createdAt !== "number") return null;
   const ids = new RoundIds();
   const courses = validateCourses(raw.courses, ids);
   if (!courses.ok || ids.added) return null;
-  const sync: SyncState = { ...owner, joined: raw.joined, courses: courses.value };
+  const sync: SyncState = { ...owner, createdAt: raw.createdAt, courses: courses.value };
   if (raw.sent !== undefined) {
     if (!isPlainObject(raw.sent) || !isTextList(raw.sent.rounds) || !isTextList(raw.sent.played)) return null;
     sync.sent = { rounds: raw.sent.rounds, played: raw.sent.played };
@@ -496,8 +496,8 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     replace(next) {
       record = next;
       if (sync) {
-        const { uid, name, joined } = sync;
-        sync = { uid, name, joined, courses: courseMap(next.courses), replace: newId() };
+        const { uid, name, createdAt } = sync;
+        sync = { uid, name, createdAt, courses: courseMap(next.courses), replace: newId() };
       }
       save();
     },
