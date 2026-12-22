@@ -3,6 +3,7 @@
 // the layout query) come in through AppEnv. All course and record text is escaped with esc().
 
 import { COURSES, type Course } from "./courses";
+import { LANDSCAPE } from "./landscape";
 import {
   SORT_KEYS,
   chooseSort,
@@ -13,9 +14,11 @@ import {
   progress,
   recordSummary,
   regionsByRank,
+  type Progress,
   type SortKey,
   type Status,
 } from "./list";
+import { logoTile } from "./logos";
 import {
   CORRUPT_PREFIX,
   RECORD_KEY,
@@ -26,6 +29,7 @@ import {
   type CourseEntry,
   type ImportSummary,
 } from "./record";
+import { REGION_COLORS } from "./regions";
 
 export interface WideQuery {
   readonly matches: boolean;
@@ -46,11 +50,13 @@ export interface AppEnv {
 const TEXT = {
   intro:
     "The top 50 public-access courses within a 2-hour drive of Greenpoint, Brooklyn, ranked from published lists, and which ones I've played.",
-  help: "Tap the square to mark a course played. Tap a course name for details and to log rounds.",
+  wall: "Every course's logo, in rank order. A logo gets its color and a ring when you mark the course played.",
+  help: "Tap Mark played once you've played a course. Tap a course name for details and to log rounds.",
   storage:
     "Your record is saved in this browser. Export it to back it up or move it to another device. Before booking, check each course's residency rules and current status.",
   sources:
     "Ranking: Golfweek Best Courses You Can Play (2026/2025 state lists) first, then Golf Digest, then GolfPass Golfers' Choice 2026. Drive times are no-traffic estimates from Greenpoint via OpenStreetMap routing (OSRM). Yardage and slope are from the back tees, gathered from course sites and GolfPass in October 2026.",
+  logos: "Course logos belong to their owners. This site isn't affiliated with any course.",
 };
 
 const STATUS_CHIPS: [Status, string][] = [
@@ -67,7 +73,7 @@ const SORT_LABELS: Record<SortKey, string> = {
   record: "Your record",
 };
 const COLUMN_HEADINGS: Record<SortKey, string> = {
-  rank: "#",
+  rank: "Rank",
   name: "Course",
   drive: "Drive",
   yards: "Yards",
@@ -80,6 +86,17 @@ const esc = (value: string | number): string => String(value).replace(/[&<>"']/g
 
 const dash = (value: number | null): string => (value === null ? "–" : value.toLocaleString("en-US"));
 const displayUrl = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "");
+/** The slope of a course of standard difficulty, and the highest slope there is. */
+const STANDARD_SLOPE = 113;
+const HIGHEST_SLOPE = 155;
+
+/** A slope number with a small bar under it, empty at standard difficulty and full at the highest. */
+function slopeHtml(slope: number | null): string {
+  if (slope === null) return dash(slope);
+  const share = Math.min(1, Math.max(0, (slope - STANDARD_SLOPE) / (HIGHEST_SLOPE - STANDARD_SLOPE)));
+  return `${slope}<span class="slope-bar" aria-hidden="true"><span style="width: ${Math.round(share * 100)}%"></span></span>`;
+}
+
 const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 
 function localDate(date: Date): string {
@@ -116,6 +133,8 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
     return el;
   };
   const noticesEl = part("notices");
+  const playedEl = part("played");
+  const wallEl = part("wall");
   const statsEl = part("stats");
   const statusEl = part("status");
   const regionEl = part("region");
@@ -147,6 +166,17 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
     candidates.map((candidate) => now.get(candidate)).find((el) => el !== undefined)?.focus();
   }
 
+  // Tiles are made once and kept, because a new image would blink each time the page re-renders.
+  const wall = [...COURSES]
+    .sort((a, b) => a.rank - b.rank)
+    .map((course) => {
+      const item = root.ownerDocument.createElement("li");
+      item.append(logoTile(root.ownerDocument, course));
+      return { course, item };
+    });
+  wallEl.append(...wall.map(({ item }) => item));
+  const listTiles = new Map(COURSES.map((course) => [course.id, logoTile(root.ownerDocument, course)]));
+
   let lastNotices = "";
   function renderNotices(): void {
     const html = noticesHtml();
@@ -159,7 +189,10 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
   function render(resetForm = false): void {
     keepingFocus(() => {
       renderNotices();
-      statsEl.innerHTML = statsHtml();
+      const totals = progress(COURSES, store.record);
+      playedEl.innerHTML = `${totals.played} of ${totals.total} played <span class="percent">${totals.percent}% of the list</span>`;
+      for (const { course, item } of wall) item.classList.toggle("played", store.entry(course.id).played);
+      statsEl.innerHTML = statsHtml(totals);
       statusEl.innerHTML = statusChipsHtml();
       regionEl.innerHTML = regionChipsHtml();
       sortBar.hidden = env.wide.matches;
@@ -173,6 +206,10 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
       const kept = resetForm ? null : readOpenForm();
       const form = kept && kept.id === state.open ? kept.values : defaultForm();
       listEl.innerHTML = env.wide.matches ? tableHtml(list, form) : cardsHtml(list, form);
+      for (const slot of listEl.querySelectorAll<HTMLElement>("[data-logo]")) {
+        const tile = listTiles.get(slot.dataset.logo ?? "");
+        if (tile) slot.append(tile);
+      }
     });
   }
 
@@ -193,8 +230,8 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
         .map((key) => {
           const when = esc(key.slice(CORRUPT_PREFIX.length));
           return `<li><span class="copy-name">Copy from ${when}</span>
-            <button type="button" data-action="download-copy" data-key="${esc(key)}" data-focus="download:${esc(key)}" aria-label="Download copy from ${when}">Download</button>
-            <button type="button" data-action="delete-copy" data-key="${esc(key)}" data-focus="delete-copy:${esc(key)}" aria-label="Delete copy from ${when}">Delete</button></li>`;
+            <button type="button" class="button" data-action="download-copy" data-key="${esc(key)}" data-focus="download:${esc(key)}" aria-label="Download copy from ${when}">Download</button>
+            <button type="button" class="button" data-action="delete-copy" data-key="${esc(key)}" data-focus="delete-copy:${esc(key)}" aria-label="Delete copy from ${when}">Delete</button></li>`;
         })
         .join("");
       parts.push(`<section class="notice notice-warning" aria-labelledby="copies-heading">
@@ -206,22 +243,22 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
     return parts.join("");
   }
 
-  function statsHtml(): string {
-    const p = progress(COURSES, store.record);
-    const stat = (label: string, value: string, sub: string, small = false) =>
-      `<div class="stat"><span class="label">${label}</span><span class="value${small ? " value-small" : ""}">${value}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</div>`;
+  function statsHtml(p: Progress): string {
+    const stat = (label: string, value: string, sub = "") =>
+      `<div><dt>${label}</dt><dd class="serif">${value}</dd>${sub ? `<dd class="sub">${sub}</dd>` : ""}</div>`;
     return [
-      stat("Played", `${p.played} / ${p.total}`, `${p.percent}% of the list`),
-      stat("Top 10", `${p.top10} / 10`, `Top 25: ${p.top25} / 25`),
-      stat("Rounds logged", String(p.rounds), ""),
+      stat("Top 10", `${p.top10} of 10`),
+      stat("Top 25", `${p.top25} of 25`),
+      stat("Rounds logged", String(p.rounds)),
       p.closest
-        ? stat("Closest unplayed", esc(p.closest.name), `${esc(p.closest.town)} · ${formatDrive(p.closest.drive)}`, true)
-        : stat("Closest unplayed", "All done", "", true),
+        ? stat("Closest unplayed", esc(p.closest.name), `${esc(p.closest.town)}, ${formatDrive(p.closest.drive)}`)
+        : stat("Closest unplayed", "All done"),
     ].join("");
   }
 
-  function chipHtml(action: "status" | "region", value: string, label: string, selected: boolean): string {
-    return `<button type="button" class="chip" data-action="${action}" data-value="${esc(value)}" data-focus="${action}:${esc(value)}" aria-pressed="${selected}">${esc(label)}</button>`;
+  function chipHtml(action: "status" | "region", value: string, label: string, selected: boolean, color = ""): string {
+    const dot = color && `<span class="dot" style="background: var(${color})" aria-hidden="true"></span>`;
+    return `<button type="button" class="chip" data-action="${action}" data-value="${esc(value)}" data-focus="${action}:${esc(value)}" aria-pressed="${selected}">${dot}${esc(label)}</button>`;
   }
 
   function statusChipsHtml(): string {
@@ -232,27 +269,31 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
     const chips = regions.map((region) => {
       const inRegion = COURSES.filter((course) => course.region === region);
       const played = inRegion.filter((course) => store.entry(course.id).played).length;
-      return chipHtml("region", region, `${region} (${played}/${inRegion.length})`, state.region === region);
+      const label = `${region} ${played}/${inRegion.length}`;
+      return chipHtml("region", region, label, state.region === region, REGION_COLORS[region]);
     });
-    return [chipHtml("region", "all", "All", state.region === "all"), ...chips].join("");
+    return [chipHtml("region", "all", "All regions", state.region === "all", "--accent"), ...chips].join("");
   }
 
   function toggleHtml(course: Course, entry: CourseEntry): string {
-    const label = `${course.name}, ${entry.played ? "played" : "not played"}`;
-    return `<button type="button" class="box${entry.played ? " on" : ""}" data-action="toggle" data-id="${esc(course.id)}" data-focus="toggle:${esc(course.id)}" aria-label="${esc(label)}"></button>`;
+    const words = entry.played ? "Played" : "Mark played";
+    const text = entry.played ? `<span aria-hidden="true">✓</span> ${words}` : words;
+    return `<button type="button" class="button toggle${entry.played ? " button-main" : ""}" data-action="toggle" data-id="${esc(course.id)}" data-focus="toggle:${esc(course.id)}" aria-label="${words}: ${esc(course.name)}">${text}</button>`;
   }
 
   function nameHtml(course: Course, open: boolean): string {
     const controls = open ? ` aria-controls="details-${esc(course.id)}"` : "";
-    return `<button type="button" class="name" data-action="open" data-id="${esc(course.id)}" data-focus="open:${esc(course.id)}" aria-expanded="${open}"${controls}>${esc(course.name)}</button>`;
+    return `<button type="button" class="name serif" data-action="open" data-id="${esc(course.id)}" data-focus="open:${esc(course.id)}" aria-expanded="${open}"${controls}>${esc(course.name)}</button>`;
   }
+
+  /** Where render() puts the course's tile. */
+  const logoSlot = (course: Course): string => `<span class="logo" data-logo="${esc(course.id)}"></span>`;
 
   function headingHtml(key: SortKey): string {
     const active = state.sort === key;
     const sort = active ? ` aria-sort="${state.dir === 1 ? "ascending" : "descending"}"` : "";
     const arrow = active ? `<span aria-hidden="true"> ${state.dir === 1 ? "↑" : "↓"}</span>` : "";
-    const label = key === "rank" ? ` aria-label="Rank"` : "";
-    return `<th scope="col"${sort}><button type="button" class="sort" data-action="sort" data-sort="${key}" data-focus="sort:${key}"${label}>${COLUMN_HEADINGS[key]}${arrow}</button></th>`;
+    return `<th scope="col"${sort}><button type="button" class="sort" data-action="sort" data-sort="${key}" data-focus="sort:${key}">${COLUMN_HEADINGS[key]}${arrow}</button></th>`;
   }
 
   function tableHtml(list: Course[], form: FormValues): string {
@@ -261,19 +302,18 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
         const entry = store.entry(course.id);
         const open = state.open === course.id;
         const row = `<tr class="course">
-          <td class="cell-toggle">${toggleHtml(course, entry)}</td>
           <td class="rank">${course.rank}</td>
-          <td class="cell-name">${nameHtml(course, open)}<span class="town">${esc(course.town)}</span></td>
+          <th scope="row"><div class="cell-name">${logoSlot(course)}<div>${nameHtml(course, open)}<span class="town">${esc(course.town)} · ${esc(course.access)}</span></div></div></th>
           <td>${formatDrive(course.drive)}</td>
           <td>${dash(course.yards)}</td>
-          <td>${dash(course.slope)}</td>
-          <td>${esc(recordSummary(entry))}</td>
+          <td>${slopeHtml(course.slope)}</td>
+          <td><div class="cell-record"><span class="record">${esc(recordSummary(entry))}</span>${toggleHtml(course, entry)}</div></td>
         </tr>`;
-        return open ? `${row}<tr class="detail"><td></td><td colspan="6">${detailsHtml(course, entry, form)}</td></tr>` : row;
+        return open ? `${row}<tr class="detail"><td colspan="6">${detailsHtml(course, entry, form)}</td></tr>` : row;
       })
       .join("");
     return `<div class="table-wrap"><table>
-      <thead><tr><th scope="col"><span class="visually-hidden">Played</span></th>${SORT_KEYS.map(headingHtml).join("")}</tr></thead>
+      <thead><tr>${SORT_KEYS.map(headingHtml).join("")}</tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;
   }
@@ -283,21 +323,22 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
       .map((course) => {
         const entry = store.entry(course.id);
         const open = state.open === course.id;
-        const summary = recordSummary(entry);
         return `<li class="card">
-          <div class="card-main">
-            ${toggleHtml(course, entry)}
-            <div class="card-body">
-              <div class="card-title">${nameHtml(course, open)}<span class="rank"><span aria-hidden="true">#</span><span class="visually-hidden">Rank </span>${course.rank}</span></div>
+          <div class="card-top">
+            ${logoSlot(course)}
+            <div class="card-title">
+              ${nameHtml(course, open)}
               <span class="town">${esc(course.town)}</span>
-              <dl class="card-meta">
-                <div><dt>Drive</dt><dd>${formatDrive(course.drive)}</dd></div>
-                <div><dt>Yards</dt><dd>${dash(course.yards)}</dd></div>
-                <div><dt>Slope</dt><dd>${dash(course.slope)}</dd></div>
-              </dl>
-              ${summary ? `<p class="card-record">${esc(summary)}</p>` : ""}
+              <span class="town">${esc(course.access)}</span>
             </div>
+            <span class="rank"><span aria-hidden="true">No. </span><span class="visually-hidden">Rank </span>${course.rank}</span>
           </div>
+          <dl class="card-meta">
+            <div><dt>Drive</dt><dd>${formatDrive(course.drive)}</dd></div>
+            <div><dt>Yards</dt><dd>${dash(course.yards)}</dd></div>
+            <div><dt>Slope</dt><dd>${slopeHtml(course.slope)}</dd></div>
+          </dl>
+          <div class="cell-record"><span class="record">${esc(recordSummary(entry))}</span>${toggleHtml(course, entry)}</div>
           ${open ? detailsHtml(course, entry, form) : ""}
         </li>`;
       })
@@ -325,7 +366,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
       .map(
         ({ round, index }, position) => `<li>
           <span class="score">${round.score ?? "–"}</span>
-          <span class="date muted">${esc(round.date)}</span>
+          <span class="date">${esc(round.date)}</span>
           <span class="notes">${esc(round.notes)}</span>
           <button type="button" class="del" data-action="delete-round" data-id="${id}" data-index="${index}" data-focus="delete:${position}" aria-label="Delete round on ${esc(round.date)}">✕</button>
         </li>`,
@@ -333,15 +374,15 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
       .join("");
     return `<div class="details" id="details-${id}">
       <dl class="info">${info.map(([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`).join("")}</dl>
-      ${rounds ? `<ul class="rounds" role="list">${rounds}</ul>` : `<p class="muted small no-rounds">No rounds logged yet.</p>`}
+      ${rounds ? `<ul class="rounds" role="list">${rounds}</ul>` : `<p class="small no-rounds">No rounds logged yet.</p>`}
       <form class="round-form" data-id="${id}" novalidate>
         <label class="visually-hidden" for="round-date">Date</label>
-        <input type="date" id="round-date" name="date" value="${esc(form.date)}" data-focus="form:date">
+        <input type="date" class="field" id="round-date" name="date" value="${esc(form.date)}" data-focus="form:date">
         <label class="visually-hidden" for="round-score">Score</label>
-        <input type="text" id="round-score" name="score" inputmode="numeric" autocomplete="off" placeholder="Score" value="${esc(form.score)}" data-focus="form:score">
+        <input type="text" class="field" id="round-score" name="score" inputmode="numeric" autocomplete="off" placeholder="Score" value="${esc(form.score)}" data-focus="form:score">
         <label class="visually-hidden" for="round-notes">Notes</label>
-        <input type="text" id="round-notes" name="notes" placeholder="Notes (tees, who you played with…)" value="${esc(form.notes)}" data-focus="form:notes">
-        <button type="submit" data-focus="form:submit">Add round</button>
+        <input type="text" class="field" id="round-notes" name="notes" placeholder="Notes (tees, who you played with…)" value="${esc(form.notes)}" data-focus="form:notes">
+        <button type="submit" class="button button-main" data-focus="form:submit">Add round</button>
         <p class="form-error" role="alert"></p>
       </form>
     </div>`;
@@ -512,44 +553,47 @@ export function mountApp(root: HTMLElement, env: AppEnv): void {
 function shellHtml(): string {
   const sortOptions = SORT_KEYS.map((key) => `<option value="${key}">${SORT_LABELS[key]}</option>`).join("");
   return `
-    <header>
-      <h1>NYC Public Golf</h1>
-      <p class="muted intro">${esc(TEXT.intro)}</p>
+    <header class="hero">
+      <div class="column">
+        <h1>NYC Public Golf</h1>
+        <p class="intro">${esc(TEXT.intro)}</p>
+      </div>
+      ${LANDSCAPE}
     </header>
-    <div data-part="notices"></div>
-    <section class="stats" data-part="stats" aria-label="Your progress"></section>
-    <section class="courses" aria-labelledby="courses-heading">
-      <h2 id="courses-heading">The courses</h2>
-      <div class="filters">
-        <div class="filter-row">
-          <span class="label" id="status-label">Record</span>
-          <div class="chips" role="group" aria-labelledby="status-label" data-part="status"></div>
+    <div class="page column">
+      <div data-part="notices"></div>
+      <section class="progress" aria-labelledby="played-heading">
+        <h2 class="serif" id="played-heading" data-part="played"></h2>
+        <ul class="wall" data-part="wall" aria-hidden="true"></ul>
+        <p class="small">${esc(TEXT.wall)}</p>
+        <dl class="stats" data-part="stats"></dl>
+      </section>
+      <section class="courses" aria-labelledby="courses-heading">
+        <h2 class="serif" id="courses-heading">The courses</h2>
+        <div class="chips" role="group" aria-label="Record" data-part="status"></div>
+        <div class="chips" role="group" aria-label="Region" data-part="region"></div>
+        <div class="search">
+          <label class="small" for="search">Search</label>
+          <input type="search" class="field" id="search" data-part="search" placeholder="Course or town" autocomplete="off" spellcheck="false">
         </div>
-        <div class="filter-row">
-          <span class="label" id="region-label">Region</span>
-          <div class="chips" role="group" aria-labelledby="region-label" data-part="region"></div>
+        <div class="sort-bar" data-part="sort-bar">
+          <label class="small" for="sort">Sort by</label>
+          <select class="field" id="sort" data-part="sort" data-focus="sort-by">${sortOptions}</select>
+          <button type="button" class="button sort-dir" data-action="reverse" data-part="dir" data-focus="sort-dir"></button>
         </div>
-        <div class="filter-row">
-          <label class="label" for="search">Search</label>
-          <input type="search" id="search" data-part="search" placeholder="Course or town…" autocomplete="off" spellcheck="false">
+        <p class="small" data-part="count" aria-live="polite"></p>
+        <div data-part="list"></div>
+        <p class="small">${esc(TEXT.help)}</p>
+      </section>
+      <footer>
+        <div class="data-actions">
+          <button type="button" class="button" data-action="export">Export data</button>
+          <button type="button" class="button" data-action="import">Import data</button>
+          <input type="file" class="visually-hidden" accept="application/json,.json" tabindex="-1" aria-hidden="true" data-part="import-file">
         </div>
-      </div>
-      <div class="sort-bar" data-part="sort-bar">
-        <label class="label" for="sort">Sort by</label>
-        <select id="sort" data-part="sort" data-focus="sort-by">${sortOptions}</select>
-        <button type="button" class="sort-dir" data-action="reverse" data-part="dir" data-focus="sort-dir"></button>
-      </div>
-      <p class="muted small count" data-part="count" aria-live="polite"></p>
-      <div data-part="list"></div>
-      <p class="muted small">${esc(TEXT.help)}</p>
-    </section>
-    <footer>
-      <div class="data-actions">
-        <button type="button" data-action="export">Export data</button>
-        <button type="button" data-action="import">Import data</button>
-        <input type="file" class="visually-hidden" accept="application/json,.json" tabindex="-1" aria-hidden="true" data-part="import-file">
-      </div>
-      <p class="muted small">${esc(TEXT.storage)}</p>
-      <p class="muted small">${esc(TEXT.sources)}</p>
-    </footer>`;
+        <p class="small">${esc(TEXT.storage)}</p>
+        <p class="small">${esc(TEXT.sources)}</p>
+        <p class="small">${esc(TEXT.logos)}</p>
+      </footer>
+    </div>`;
 }

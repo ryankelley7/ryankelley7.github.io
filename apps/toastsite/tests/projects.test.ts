@@ -114,8 +114,8 @@ describe('several projects', () => {
   test('a linked row shows its destination on keyboard focus, with a visible focus ring', async () => {
     const opacity = () => page.$eval(`${row('Apple')} .project-destination`, (element) => getComputedStyle(element).opacity);
     expect(await opacity()).toBe('0');
-    // Tab from the last header link: the plain "Newest" row is skipped and "Apple" comes first.
-    await page.focus('header li:last-child a');
+    // Tab from the switch, the last thing in the header: the plain "Newest" row is skipped and "Apple" comes first.
+    await page.focus('.theme-switch');
     await page.keyboard.press('Tab');
     const focused = await page.evaluate(() => ({
       text: document.activeElement?.textContent,

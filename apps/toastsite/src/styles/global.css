@@ -1,98 +1,30 @@
-/* Colours come only from the tokens in tokens.ts (--bg, --text, --muted, --rule, --accent).
-   The accent is for links, focus rings and the status marker; everything else is neutral. */
+/* The home page's own styles. Colours, fonts, base text and the header come from shared/base.css,
+   and this app defines no colour of its own. The accent is for links, focus rings and the status
+   marker; everything else is neutral. */
 
-@font-face {
-  font-family: 'Newsreader';
-  src: url('/fonts/newsreader-latin-wght-400-700.woff2') format('woff2');
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-:root {
-  --font-serif: 'Newsreader', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
-  /* The sticky header's exact height. Anchors land just below it. */
-  --header-h: 4.75rem;
-  --gutter: clamp(1.25rem, 5vw, 2.5rem);
-}
-
-@media (min-width: 30rem) {
+/* The header is sticky here, and below 40rem it has two rows. Anchors land just below it. */
+@media (width < 40rem) {
   :root {
-    --header-h: 3.5rem;
+    --header-h: 4.75rem;
   }
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
 }
 
 html {
   scroll-padding-top: var(--header-h);
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
 }
 
 body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 1.0625rem;
-  line-height: 1.6;
   overflow-wrap: anywhere;
-  -webkit-font-smoothing: antialiased;
-}
-
-h1,
-h2,
-h3,
-h4,
-p,
-ul,
-dl,
-dd {
-  margin: 0;
-}
-
-ul {
-  padding: 0;
-  list-style: none;
-}
-
-a {
-  color: var(--accent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.2em;
-}
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-  border-radius: 2px;
 }
 
 main:focus {
   outline: none;
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.column {
-  width: 100%;
-  max-width: 52rem;
-  margin-inline: auto;
-  padding-inline: var(--gutter);
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 /* Skip link: off screen until it takes keyboard focus. */
@@ -111,66 +43,6 @@ main:focus {
   transform: none;
 }
 
-/* Header */
-
-.site-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  height: var(--header-h);
-  background: var(--bg);
-  border-bottom: 1px solid var(--rule);
-}
-
-.site-nav {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  height: 100%;
-}
-
-.site-nav a {
-  display: inline-block;
-  padding-block: 0.25rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-  text-decoration: none;
-}
-
-.site-nav a:hover,
-.site-nav a[aria-current] {
-  color: var(--text);
-  text-decoration: underline;
-}
-
-.site-nav .site-name {
-  color: var(--text);
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-/* The narrow gap leaves room for wider system fonts at 320 px. */
-.site-links {
-  display: flex;
-  gap: clamp(0.75rem, 4vw, 1.25rem);
-}
-
-@media (min-width: 30rem) {
-  .site-nav {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .site-nav a {
-    font-size: 0.9375rem;
-  }
-
-  .site-links {
-    gap: 1.5rem;
-  }
-}
-
 /* Sections */
 
 main {
@@ -183,11 +55,6 @@ main {
 
 h1 {
   max-width: 17em;
-  font-family: var(--font-serif);
-  font-size: clamp(2.125rem, 1.4rem + 3.6vw, 3.5rem);
-  font-weight: 500;
-  line-height: 1.1;
-  letter-spacing: -0.015em;
   text-wrap: balance;
 }
 

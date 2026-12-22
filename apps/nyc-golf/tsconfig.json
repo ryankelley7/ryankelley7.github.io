@@ -5,6 +5,8 @@
     "moduleResolution": "Bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
+    // The shared style's modules are JavaScript, typed by their comments.
+    "allowJs": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,

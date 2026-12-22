@@ -33,10 +33,11 @@ it.each([
   expect(name?.textContent).toBe(attack);
   name?.click();
   expect(root.querySelector("img")).toBeNull();
-  expect(root.querySelector(".town")?.textContent).toBe(attack);
-  expect(root.querySelector(".stats")?.textContent).toContain(`${attack} · 10m`);
-  expect(root.querySelector('[data-part="region"]')?.textContent).toContain(`${attack} (0/1)`);
-  expect(root.querySelector("button.box")?.getAttribute("aria-label")).toBe(`${attack}, not played`);
+  // The town and the access type: a line each on a card, one line in the table.
+  expect([...root.querySelectorAll(".town")].map((line) => line.textContent).join(" · ")).toBe(`${attack} · ${attack}`);
+  expect(root.querySelector(".stats")?.textContent).toContain(`${attack}, 10m`);
+  expect(root.querySelector('[data-part="region"]')?.textContent).toContain(`${attack} 0/1`);
+  expect(root.querySelector("button.toggle")?.getAttribute("aria-label")).toBe(`Mark played: ${attack}`);
   const details = [...root.querySelectorAll(".info dd")].map((value) => value.textContent);
   expect(details).toEqual([attack, "–", "10m · 5 mi from Greenpoint (no traffic)", `${attack} · 18 holes`, attack, `example.com/${attack}`]);
   expect(root.querySelector(".site-link")?.getAttribute("href")).toBe(`https://example.com/${attack}`);

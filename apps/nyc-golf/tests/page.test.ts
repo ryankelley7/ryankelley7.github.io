@@ -81,7 +81,9 @@ const CONTROLS = "button, select, textarea, a[href], input:not([type=file])";
 const UNREADABLE = { "nyc-golf-record-v1": "{broken" };
 
 // Every control on the page with one course open and one round logged, by data-action or else id.
+// The header's two come from the shared style.
 const EVERYWHERE = {
+  "site-name": 1, "theme-switch": 1,
   toggle: 50, open: 50, status: 3, region: 7, search: 1, export: 1, import: 1,
   "delete-round": 1, "round-date": 1, "round-score": 1, "round-notes": 1, submit: 1, website: 1,
   "download-copy": 1, "delete-copy": 1,
@@ -92,8 +94,10 @@ describe("assets", () => {
   it("all load from under /nyc-golf/", async () => {
     const page = await open(393);
     const loaded = await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => entry.name));
-    const assets = loaded.filter((name) => !name.endsWith("/favicon.ico"));
-    expect(assets.length).toBeGreaterThanOrEqual(2);
+    // The tab's icon is a file of its own, at the top of the app's path.
+    const assets = loaded.filter((name) => name !== `${url}icon.svg`);
+    // The script, the styles, the font and the first logos.
+    expect(assets.length).toBeGreaterThanOrEqual(4);
     expect(assets.filter((name) => !name.startsWith(`${url}assets/`))).toEqual([]);
     await page.browserContext().close();
   });
@@ -110,8 +114,11 @@ describe("controls", () => {
         .map((element) => {
           const box = element.getBoundingClientRect();
           const { action } = (element as HTMLElement).dataset;
-          const kind = action ?? (element.id || (element instanceof HTMLAnchorElement ? "website" : element.getAttribute("type")) || "");
-          return { kind, width: box.width, height: box.height, tab: (element as HTMLElement).tabIndex };
+          const inHeader = element.closest(".site-header") && element.classList[0];
+          const kind = action ?? inHeader ?? (element.id || (element instanceof HTMLAnchorElement ? "website" : element.getAttribute("type")) || "");
+          // The name in the header is a line of text whose tap area is a taller box over it.
+          const over = parseFloat(getComputedStyle(element, "::after").height) || 0;
+          return { kind, width: box.width, height: Math.max(box.height, over), tab: (element as HTMLElement).tabIndex };
         }),
     );
     const counts: Record<string, number> = {};
@@ -128,9 +135,9 @@ describe("controls", () => {
     await page.focus("button.name");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".details");
-    await page.focus("button.box");
+    await page.focus("button.toggle");
     await page.keyboard.press("Space");
-    await page.waitForSelector("button.box.on");
+    await page.waitForSelector("button.toggle[aria-label^=Played]");
     await page.focus("#round-score");
     await page.keyboard.type("90");
     await page.keyboard.press("Enter");
@@ -154,12 +161,11 @@ describe("controls", () => {
     const controls = nodes.filter((node) => roles.includes(node.role));
     expect(controls).toHaveLength(Object.values(controlsAt(width)).reduce((sum, count) => sum + count, 0));
     expect(controls.filter((node) => !node.name?.trim())).toEqual([]);
-    // Lower case, because Chrome applies the labels' CSS capitals to the names.
-    const named = (role: string) => controls.filter((node) => node.role === role).map((node) => node.name?.toLowerCase());
-    expect(named("searchbox")).toEqual(["search"]);
-    expect(named("Date")).toEqual(["date"]);
-    expect(named("textbox")).toEqual(["score", "notes"]);
-    expect(named("combobox")).toEqual(width < 640 ? ["sort by"] : []);
+    const named = (role: string) => controls.filter((node) => node.role === role).map((node) => node.name);
+    expect(named("searchbox")).toEqual(["Search"]);
+    expect(named("Date")).toEqual(["Date"]);
+    expect(named("textbox")).toEqual(["Score", "Notes"]);
+    expect(named("combobox")).toEqual(width < 640 ? ["Sort by"] : []);
     // Chrome falls back to a field's placeholder, which disappears on typing, so each needs a label.
     const unlabelled = await page.$$eval("input:not([type=file]), select", (fields) =>
       fields.filter((field) => !field.labels?.length && !field.hasAttribute("aria-label")).map((field) => field.id),
@@ -187,8 +193,72 @@ describe("layout", () => {
   });
 });
 
+describe("the look", () => {
+  const scrollsSideways = (page: Page) =>
+    page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+
+  it.each([320, 640, 844, 1280])("fits the window at %i px wide, also when the browser's text is set larger", async (width) => {
+    const page = await open(width);
+    await logRound(page);
+    expect(await scrollsSideways(page)).toBe(false);
+    for (const size of ["20px", "24px"]) {
+      await page.evaluate((fontSize) => (document.documentElement.style.fontSize = fontSize), size);
+      expect(await scrollsSideways(page), size).toBe(false);
+    }
+    await page.browserContext().close();
+  });
+
+  it("keeps an open course and a half-typed round when the theme is switched", async () => {
+    const page = await open(393);
+    await page.click("button.name");
+    await page.type("#round-notes", "half typed");
+    await page.click("#round-notes");
+    await page.click(".theme-switch");
+    expect(await page.$eval("#round-notes", (field) => (field as HTMLInputElement).value)).toBe("half typed");
+    await page.browserContext().close();
+  });
+
+  it.each([320, 639, 640, 1280])("draws every tile 4:3 and every logo whole and no larger than 84×60 px at %i px wide", async (width) => {
+    const page = await open(width);
+    // Every logo is loaded, not only those near the window.
+    await page.$$eval("img", (images) =>
+      Promise.all(images.map((image) => {
+        image.loading = "eager";
+        return image.decode();
+      })),
+    );
+    const result = await page.evaluate(() => {
+      const box = (element: Element) => element.getBoundingClientRect();
+      const tiles = [...document.querySelectorAll(".tile")].map(box);
+      const listed = [...document.querySelectorAll("[data-part=list] .tile")].map((tile) => Math.round(box(tile).width));
+      const wall = [...document.querySelectorAll("[data-part=wall] li")].map((tile) => Math.round(box(tile).top));
+      const images = [...document.querySelectorAll("img")];
+      return {
+        tiles: tiles.length,
+        misshapen: tiles.filter((tile) => Math.abs(tile.width / tile.height - 4 / 3) > 0.02).length,
+        listedWidths: new Set(listed).size,
+        inFirstRow: wall.filter((top) => top === wall[0]).length,
+        tooLarge: images.filter((image) => box(image).width > 84.1 || box(image).height > 60.1).length,
+        stretched: images.filter((image) => getComputedStyle(image).objectFit !== "contain").length,
+      };
+    });
+    expect(result).toEqual({ tiles: 100, misshapen: 0, listedWidths: 1, inFirstRow: width < 640 ? 5 : 10, tooLarge: 0, stretched: 0 });
+    await page.browserContext().close();
+  });
+
+  it.each([320, 393, 640, 1280])("keeps the title and intro clear of the landscape at %i px wide", async (width) => {
+    const page = await open(width);
+    const gap = await page.evaluate(() => {
+      const bounds = (selector: string) => (document.querySelector(selector) as Element).getBoundingClientRect();
+      return bounds(".landscape").top - bounds(".intro").bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    await page.browserContext().close();
+  });
+});
+
 describe("the browser's own parts", () => {
-  it("keeps the record over a reload, under keys that all start with nyc-golf-record-v1", async () => {
+  it("keeps the record over a reload, under keys that start with nyc-golf-record-v1, and the theme under shared-theme", async () => {
     const page = await open(1280, { saved: UNREADABLE });
     // Sorting, filtering and searching save nothing.
     await page.click("[data-sort=drive]");
@@ -196,12 +266,18 @@ describe("the browser's own parts", () => {
     await page.click("[data-action=region]:nth-child(2)");
     await page.type("#search", "black");
     await logRound(page);
+    const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+    const before = await theme();
+    await page.click(".theme-switch");
+    expect(await theme()).not.toBe(before);
     await page.reload({ waitUntil: "load" });
+    expect(await theme()).not.toBe(before);
     expect(await page.$eval("tr.course", (row) => row.textContent)).toContain("1 rd · best 88");
     const keys = await page.evaluate(() => Object.keys(localStorage).sort());
-    expect(keys).toHaveLength(2);
+    expect(keys).toHaveLength(3);
     expect(keys[0]).toBe("nyc-golf-record-v1");
     expect(keys[1]).toMatch(/^nyc-golf-record-v1-corrupt-\d{4}-\d{2}-\d{2}T/);
+    expect(keys[2]).toBe("shared-theme");
     await page.browserContext().close();
   });
 
@@ -214,7 +290,7 @@ describe("the browser's own parts", () => {
       void (accept ? dialog.accept() : dialog.dismiss());
     });
     await logRound(page);
-    await page.click("button.box");
+    await page.click("button.toggle");
     expect(dialogs).toEqual([expect.stringMatching(/^alert: Bethpage Black has rounds logged/)]);
     await page.click(".del");
     expect(dialogs[1]).toMatch(/^confirm: Delete the round on /);
