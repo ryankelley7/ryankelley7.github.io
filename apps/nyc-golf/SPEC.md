@@ -9,7 +9,7 @@ The app goes online at its own path on Ryan's site, `https://ryankelley7.github.
 ## Requirements
 
 Course data
-- The 50 courses in `prototype/courses.js` are copied into a typed module, `src/courses.ts`, with the same fields and values. `prototype/` stays unchanged. A `Course` type describes them: `yards` and `slope` may be null, and `note` is optional.
+- The 50 courses in `prototype/courses.js` are copied into a typed module, `src/courses.ts`, with the same fields and values, except for website links found since to be wrong, which are corrected in `src/courses.ts` only. `prototype/` stays unchanged. A `Course` type describes them: `yards` and `slope` may be null, and `note` is optional.
 - A test checks that course ids are unique, ranks run 1–50 with no gaps, and every course has a name, town, region and drive time.
 
 Record storage
@@ -115,6 +115,6 @@ Hosting
 ## Definition of done
 
 - [ ] Every requirement has a test or a stated manual check.
-- [ ] `./scripts/verify` passes and its output is shown.
-- [ ] The diff has been reviewed against this spec in a fresh context.
+- [x] `./scripts/verify` passes and its output is shown.
+- [x] The diff has been reviewed against this spec in a fresh context.
 - [ ] After merge, checked by Ryan: Pages is enabled and the app works at `https://ryankelley7.github.io/nyc-golf/` on his phone.

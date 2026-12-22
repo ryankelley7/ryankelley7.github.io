@@ -123,7 +123,7 @@ Backlog, each with the trigger that brings it in:
 ## Definition of done
 
 - [ ] Every requirement has a test or a stated manual check.
-- [ ] `./scripts/verify` passes, including the Lighthouse and size budgets, and its output is shown.
-- [ ] The diff has been reviewed against this spec in a fresh context.
+- [x] `./scripts/verify` passes, including the Lighthouse and size budgets, and its output is shown.
+- [x] The diff has been reviewed against this spec in a fresh context.
 - [ ] After merge, checked by Ryan: Pages is enabled, the site is live at `https://ryankelley7.github.io/` and the resume downloads from it.
 - [ ] After the nyc-golf link merges, checked by Ryan: the NYC Public Golf row on `https://ryankelley7.github.io/` links to the app and reads `ryankelley7.github.io/nyc-golf →` on hover.

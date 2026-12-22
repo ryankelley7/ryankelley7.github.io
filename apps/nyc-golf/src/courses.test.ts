@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import prototypeSource from "../prototype/courses.js?raw";
-import { COURSES } from "./courses";
+import { COURSES, type Course } from "./courses";
+
+// Website links corrected since the port. prototype/ is reference material and keeps the old ones.
+const CORRECTED_URLS = new Map([
+  // The old link, oldbridgegolfclub.com, is a course of the same name in Danville, KY.
+  ["old-bridge", "https://www.obnjgolf.com"],
+]);
 
 describe("courses", () => {
   it("has unique ids", () => {
@@ -22,11 +28,15 @@ describe("courses", () => {
     }
   });
 
-  it("matches prototype/courses.js field for field", () => {
+  it("matches prototype/courses.js field for field, apart from corrected website links", () => {
     // The prototype declares `const COURSES = [ ...JSON objects... ];` with a trailing comma.
     const json = prototypeSource
       .slice(prototypeSource.indexOf("["), prototypeSource.lastIndexOf("]") + 1)
       .replace(/,\s*\]$/, "]");
-    expect(COURSES).toStrictEqual(JSON.parse(json));
+    const expected = (JSON.parse(json) as Course[]).map((course) => ({
+      ...course,
+      url: CORRECTED_URLS.get(course.id) ?? course.url,
+    }));
+    expect(COURSES).toStrictEqual(expected);
   });
 });
