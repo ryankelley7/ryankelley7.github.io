@@ -54,8 +54,8 @@ export const site = {
     id: 'about',
     heading: 'About',
     paragraphs: [
-      "I'm a backend engineer living in Greenpoint, Brooklyn. At Walmart Global Tech I work on the systems that catch prices that look wrong on marketplace listings.",
-      'Away from work I play golf and tennis, and I cook. I want to play every public golf course near me, so I built NYC Public Golf to keep track.',
+      'I am a backend software engineer living in New York City. I work at Walmart Global Tech on the Pricing Anomaly Detection Team.',
+      'I play tennis and golf, and I like to cook. Check out some of the projects I have been building.',
     ],
   },
 
