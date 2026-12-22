@@ -1,5 +1,6 @@
 // Top 50 public-access courses within a 2-hour drive of Greenpoint, Brooklyn.
-// Copied from prototype/courses.js (generated Oct 2026); a test checks the two match.
+// Copied from prototype/courses.js (generated Oct 2026); a test checks the two match, apart from
+// the website links corrected since, which it lists.
 // drive = no-traffic minutes from Greenpoint (OSRM); yards and slope are from the back tees.
 
 export interface Course {
@@ -63,7 +64,7 @@ export const COURSES: readonly Course[] = [
   { rank: 41, id: "shawnee-inn", name: "Shawnee Inn", town: "Shawnee on Delaware, PA", region: "Pennsylvania", access: "Resort", holes: 27, drive: 109, miles: 80, yards: 6800, slope: 126, lists: "GolfPass PA #11", url: "https://www.shawneeinn.com" },
   { rank: 42, id: "quail-brook", name: "Quail Brook", town: "Somerset, NJ", region: "New Jersey", access: "Municipal", holes: 18, drive: 72, miles: 47, yards: 6630, slope: 131, lists: "GolfPass NJ #12", url: "https://www.somersetcountyparks.org" },
   { rank: 43, id: "oak-hills-park", name: "Oak Hills Park", town: "Norwalk, CT", region: "Connecticut", access: "Municipal", holes: 18, drive: 73, miles: 46, yards: 6317, slope: 132, lists: "GolfPass CT #12", url: "https://www.oakhillsgc.com" },
-  { rank: 44, id: "old-bridge", name: "Old Bridge", town: "Matawan, NJ", region: "New Jersey", access: "Municipal", holes: 18, drive: 67, miles: 41, yards: 6509, slope: 121, lists: "GolfPass NJ #13", url: "https://www.oldbridgegolfclub.com" },
+  { rank: 44, id: "old-bridge", name: "Old Bridge", town: "Matawan, NJ", region: "New Jersey", access: "Municipal", holes: 18, drive: 67, miles: 41, yards: 6509, slope: 121, lists: "GolfPass NJ #13", url: "https://www.obnjgolf.com" },
   { rank: 45, id: "casperkill", name: "Casperkill", town: "Poughkeepsie, NY", region: "Hudson Valley", access: "Daily fee", holes: 18, drive: 119, miles: 82, yards: 6690, slope: 130, lists: "GolfPass NY #13", url: "https://www.casperkillgolf.com" },
   { rank: 46, id: "mountain-view", name: "Mountain View", town: "Ewing, NJ", region: "New Jersey", access: "Municipal", holes: 18, drive: 102, miles: 66, yards: 6682, slope: null, lists: "GolfPass NJ #14", url: "https://golfmercercounty.com/mountain-view/" },
   { rank: 47, id: "ridgefield", name: "Ridgefield", town: "Ridgefield, CT", region: "Connecticut", access: "Municipal", holes: 18, drive: 93, miles: 64, yards: 6444, slope: 129, lists: "GolfPass CT #14", url: "https://www.ridgefieldgc.com" },
