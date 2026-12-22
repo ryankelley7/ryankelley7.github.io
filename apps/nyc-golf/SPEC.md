@@ -143,6 +143,7 @@ Hosting
 ## Definition of done
 
 - [ ] Every requirement has a test or a stated manual check.
-- [x] `./scripts/verify` passes and its output is shown.
-- [x] The diff has been reviewed against this spec in a fresh context.
+- [ ] `./scripts/verify` passes and its output is shown.
+- [ ] The diff has been reviewed against this spec in a fresh context.
 - [x] After merge, checked by Ryan: Pages is enabled and the app works at `https://ryankelley7.github.io/nyc-golf/` on his phone.
+- [ ] After the shared style merges, checked by Ryan: both themes and the switch look right on his phone and his computer.
