@@ -11,7 +11,7 @@ This spec keeps every requirement of the first milestone (the TypeScript, phone-
 ## Requirements
 
 Course data
-- The 50 courses in `prototype/courses.js` are copied into a typed module, `src/courses.ts`, with the same fields and values. `prototype/` stays unchanged. A `Course` type describes them: `yards` and `slope` may be null, and `note` is optional.
+- The 50 courses in `prototype/courses.js` are copied into a typed module, `src/courses.ts`, with the same fields and values, except for website links found since to be wrong, which are corrected in `src/courses.ts` only. `prototype/` stays unchanged. A `Course` type describes them: `yards` and `slope` may be null, and `note` is optional.
 - A test checks that course ids are unique, ranks run 1–50 with no gaps, and every course has a name, town, region and drive time.
 
 Record storage
@@ -216,3 +216,4 @@ Hosting
 - [ ] The diff has been reviewed against this spec in a fresh context.
 - [ ] Before merge, done by Ryan: the Firebase setup above, with the rules deployed.
 - [ ] After merge, checked by Ryan on a phone at `https://ryankelley7.github.io/nyc-golf/`, because real sign-in works only on the live address: the record already there is offered and kept, Google and an email link both sign in to the same account, and a friend with the invite code sees Ryan's record and Ryan sees theirs.
+- [x] First milestone, after merge, checked by Ryan: Pages is enabled and the app works at `https://ryankelley7.github.io/nyc-golf/` on his phone.
