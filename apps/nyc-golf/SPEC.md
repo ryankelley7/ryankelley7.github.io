@@ -24,7 +24,7 @@ Record storage
   - Every round has an `id`, so sync can tell two rounds apart. A round whose id is missing, is not a string of 1 to 64 characters, or repeats an earlier id in the same record gets a new random one instead of being rejected. Records and exports from before ids therefore still load, and the version stays 1. New ids are saved straight away.
 - A course with at least one round is always played. Logging a round sets `played` to true, and loading or importing sets it for every entry that has rounds. Deleting rounds never clears it.
 - Entries for course ids that are not in the course list are kept in storage and in exports, but the list, stats and region counts ignore them. A course that is removed from the data file and later restored gets its record back.
-- When another tab changes the saved record, this tab reloads it and re-renders, keeping its filters, sort, open course and any friend's list it is showing. The exception is a tab holding changes it could not save: it keeps them and does not reload, so they stay on the page until it is closed, as its notice says.
+- When another tab changes the saved record, this tab reloads it and re-renders, keeping its filters, sort, open course and any friend's list it is showing. The exception is a tab holding changes it could not save: it keeps them and does not reload, so they stay on the page until it is closed, as its notice says. Its next change, and every sync, tries to save them again first, and adds them to what the other tab has saved.
 
 Page text
 - The prototype's intro, help text, storage and booking notice, and data-source note are kept. When the person is signed in and has joined, the storage notice says instead that the record is saved in their account and in this browser, and that the group can see it. The help text says "Tap" instead of "Click". The detail view keeps the "(no traffic)" qualifier on the drive time.
@@ -90,7 +90,7 @@ Joining the group
 - There is one group and one invite code. After signing in for the first time, a person enters the code and a name of 1 to 30 characters, prefilled from their Google account when there is one. Capital letters and surrounding spaces do not matter, in what is typed or in the stored code: the access rule lowercases and trims both before comparing them.
 - The join form says, before anything is uploaded, that the group will see the person's name, played courses, and rounds with dates, scores and notes.
 - Joining happens once per account. Signing in on another device goes straight to the group.
-- A joined person can change their name in the Friends section.
+- A joined person can change their name in the Friends section. This never creates their record: if it is missing, the app goes back to the step that asks for the name, as when joining stopped halfway.
 - Someone signed in without having joined sees no one's records, and their own stays only in their browser.
 
 Moving an existing record into an account
@@ -103,12 +103,12 @@ Moving an existing record into an account
 Sync
 - The browser's saved record stays what the page reads and writes, so every action works at once and offline. Sync copies changes to and from the account in the background.
 - Sync runs when the page loads, within about 2 seconds of a change, when the page becomes visible again, when the connection returns, and from a "Try again" button after a failure. Closing the page before a sync loses nothing: it runs on the next visit.
-- `sync` in the saved record holds the account's id, the person's name and the courses as they were after the last sync. It is written in the same localStorage write as the record, so the two cannot disagree.
+- `sync` in the saved record holds the account's id, the person's name, when their record was created (its `createdAt`) and the courses as they were after the last sync. Until the account confirms a sync, it also lists the rounds and played marks that were sent, and after an import, a mark that says the account is still to be replaced. It is written in the same localStorage write as the record, so the two cannot disagree.
 - `nyc-golf-owner-v1` separately holds the id and name of the person the browser's record belongs to. It is written when the browser is linked, so the app still knows whose record it is if `sync` is lost.
 - Sync runs only when that owner is the person signed in and no question about the record is waiting for an answer. When a sync finishes, the app checks this again and re-reads the saved record before writing, so it never writes one person's result over another's record, or over a round another tab has just saved.
 - Each sync compares the browser's record with that last-synced copy to find what changed here, then applies only those changes to the account's current record in one transaction:
   - Rounds added here are added, and rounds deleted here are removed, matched by id. Rounds added or deleted on another device stay added or deleted.
-  - A course's played mark is taken from this browser only if it changed here since the last sync. A course with rounds is always played.
+  - A course's played mark is taken from this browser only if it changed here since the last sync. A course with rounds is always played, and a mark that only follows from its rounds is not sent as a change of its own. A course stays played when its last round is deleted, as before.
   - The account keeps the ids of its last 1,000 deleted rounds, and a sync never adds a round with one of those ids. So running the same sync again after losing the reply to one that worked changes nothing more, even if another device has deleted the round in between.
   - Changes made while a sync is running are kept and go in the next one.
 - The Friends section shows the state in words: synced, syncing, or not synced with the reason, and that changes are safe in this browser meanwhile.
@@ -125,6 +125,16 @@ Friends' records (joined people only)
 - The new screens reuse the app's existing buttons, chips, cards and notices and add no new colors, so a restyle of the app covers them.
 - Friends' names, notes and records are untrusted input. Each record goes through the record validator, and all text is HTML-escaped.
 
+Focus in the Friends section
+- When the person's own tap changes what the section shows, focus moves to what comes next, so a phone shows it and a screen reader reads it:
+  - after signing in, the invite code field, or the section's heading for someone who has joined
+  - after joining, the question about this browser's record with its buttons in view, or the heading when there is nothing to ask
+  - on "Change name", the name field, and on "Cancel" or after saving, the "Change name" button
+  - on "Send a new link", the email field
+  - on "Try again" or after signing out, the first control of the next step, the question if there is one, or the heading
+- Opening a sign-in link counts as the person's own tap. Any other page load, a sync in the background and another tab never move focus. Nor does anything here once the person has moved on to another part of the page.
+- If the control that has focus goes away for any other reason, focus stays in the section.
+
 Backend
 - Firebase Authentication and Cloud Firestore on the Spark plan, called straight from the page, with no server code. It was already the project's stack, and it fits a static site: access rules run on Firebase's side. Supabase, the closest alternative, pauses a free project after a week without use, which a golf app would hit every winter.
 - The free limits that matter are 50,000 document reads and 20,000 writes a day. A visit by one person in a group of ten reads about a dozen documents.
@@ -132,14 +142,14 @@ Backend
 - Three collections:
   - `config/invite` holds `{ code }`. Only Ryan can read or change it, in the Firebase console.
   - `members/{uid}` holds `{ code, joinedAt }`. A person creates their own by giving the right code, and only they can read it. Nobody can change or delete it from the app.
-  - `records/{uid}` holds `{ name, record, deleted, updatedAt }`. `deleted` is the list of deleted round ids, and `record` is the same JSON the export writes, as text without line breaks. Members can read every record and write only their own. Keeping it as text means one format and one validator everywhere, and course ids that Firestore does not allow as field names, such as `__proto__`, survive.
-- `firestore.rules` enforces all of that, plus a verified email address, the name length, a record of at most 250,000 characters, no extra fields, and server-set times. Everything else is denied. Checks in the page are only for clear messages.
+  - `records/{uid}` holds `{ name, record, deleted, createdAt, updatedAt }`. `createdAt` is set when the document is created and never changes, so a browser can tell that the document it synced with was deleted and created again. `deleted` is the list of deleted round ids, and after an import also a mark that the import arrived, and `record` is the same JSON the export writes, as text without line breaks. Members can read every record and write only their own. Keeping it as text means one format and one validator everywhere, and course ids that Firestore does not allow as field names, such as `__proto__`, survive.
+- `firestore.rules` enforces all of that, plus a verified email address, the name length, a record of at most 250,000 characters, no extra fields, server-set times, and a `createdAt` that stays the same. Everything else is denied. Checks in the page are only for clear messages.
 - Changing the code does not affect people who have already joined. To remove someone, Ryan deletes their `members` and `records` documents in the console and changes the code.
-- The Firebase web config is committed in `src/auth/`, because it is public by design. The Firebase app is named `nyc-golf`. Firebase keeps the sign-in in its own IndexedDB database, whose name cannot be changed. That is the one exception to the repo's rule that stored names start with the app's folder name, and AGENTS.md records it.
+- The Firebase web config is committed in `src/auth/`, because it is public by design. The Firebase app is named `nyc-golf`. Firebase keeps the sign-in in two IndexedDB databases of its own, `firebaseLocalStorageDb` and `firebase-heartbeat-database`, whose names cannot be changed. That is the one exception to the repo's rule that stored names start with the app's folder name, and AGENTS.md records it.
 
 Checks
 - `scripts/verify` also tests `firestore.rules` against the Firestore emulator, including every denial above. The emulator needs Java 25 on the machine that runs it, so CI installs it, and verify stops with a message saying so when it is missing.
-- `npm run dev` uses the local emulators, never the live project.
+- `npm run dev` uses the local emulators, never the live project, whatever mode it is started in. Only a production build uses the live project.
 
 Firebase setup (Ryan, before merge)
 - The agent gives the steps and does not do them: create the project on the Spark plan, register the web app and share its config, turn on Google and email-link sign-in with one account per email address (the console offers email links only with email and password sign-in switched on, which the app does not use), add `ryankelley7.github.io` as an authorized domain (and the Vercel address when the site moves), create the Firestore database in a US East location, add `config/invite` with a random code of at least 12 characters (the rules cannot slow down guessing), and deploy the rules with `npx firebase deploy --only firestore`.
@@ -183,7 +193,7 @@ Hosting
 - Joining stops halfway (code accepted, record not yet saved): the next visit asks only for the name and carries on.
 - Firebase cannot be loaded or reached (offline, blocked by an extension, or over a free limit): the person's own record works as before. Friends' records already on the page stay, with a note that they could not be refreshed.
 - The browser's record is missing or unreadable while linked, for example after clearing site data: the last-synced copy is not used, so nothing is taken as deleted, and the account's record is restored. Unreadable data is still copied aside first, as above.
-- The account has no record while the browser is linked, for example after Ryan removed someone who then joined again: this is not read as everything deleted. `sync` is dropped and the browser's record is offered as in "Moving an existing record".
+- The account has no record while the browser is linked, or has one with a different `createdAt`, for example after Ryan removed someone who then joined again, or deleted only their record: this is not read as everything deleted, in any of their linked browsers. `sync` is dropped and the browser's record is offered as in "Moving an existing record".
 - `sync` itself is malformed, or was dropped by an older version of the page still in the phone's cache: for the owner, the record goes through "Moving an existing record", so nothing logged is lost, but a round deleted on another device can come back. For anyone else, it is a different person's record, as under Sync.
 - The same round deleted on one device and untouched on another: deleted. The same course marked played on one and not played on the other while both were offline: the later sync wins.
 - The account's own record fails the validator: it is not overwritten, sync stops, and the app says so. Changes stay in the browser.
