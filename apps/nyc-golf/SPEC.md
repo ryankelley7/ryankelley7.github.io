@@ -117,4 +117,4 @@ Hosting
 - [ ] Every requirement has a test or a stated manual check.
 - [x] `./scripts/verify` passes and its output is shown.
 - [x] The diff has been reviewed against this spec in a fresh context.
-- [ ] After merge, checked by Ryan: Pages is enabled and the app works at `https://ryankelley7.github.io/nyc-golf/` on his phone.
+- [x] After merge, checked by Ryan: Pages is enabled and the app works at `https://ryankelley7.github.io/nyc-golf/` on his phone.
