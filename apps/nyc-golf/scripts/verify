@@ -28,6 +28,7 @@ npm run --silent test:emulators
 echo "==> typecheck"
 tsc --noEmit -p tsconfig.json
 tsc --noEmit -p tsconfig.node.json
+tsc --noEmit -p tests/tsconfig.json
 echo "==> lint"
 eslint --config eslint.config.js .
 echo "==> build"

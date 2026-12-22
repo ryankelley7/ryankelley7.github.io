@@ -14,4 +14,13 @@ export default defineConfig(
     files: ['*.config.{js,mjs,ts}'],
     languageOptions: { globals: globals.node },
   },
+  // The files in shared/, which `npm run lint` checks from that folder with this config.
+  {
+    files: ['theme.js'],
+    languageOptions: { globals: globals.browser, sourceType: 'script' },
+  },
+  {
+    files: ['vite.js'],
+    languageOptions: { globals: globals.node },
+  },
 );

@@ -1,3 +1,6 @@
+import "shared/base.css";
+import "shared/controls.css";
+import "./colors.css";
 import "./styles.css";
 import "./friends.css";
 import { mountApp, type AppEnv } from "./app";

@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { sharedStyle } from "shared/vite.js";
 import { configDefaults, defineConfig } from "vitest/config";
 
 // Agent worktrees are full copies of this repo inside .claude/worktrees/. Skip this
@@ -8,6 +9,7 @@ const agentWorktrees = fileURLToPath(new URL("./.claude/worktrees/", import.meta
 export default defineConfig(({ command }) => ({
   // GitHub Pages serves the app at https://ryankelley7.github.io/nyc-golf/, so assets load from under that path.
   base: "/nyc-golf/",
+  plugins: [sharedStyle({ app: "NYC Public Golf" })],
   // Whether this is a build, not the dev server. Vite's own PROD flag follows NODE_ENV instead, which the
   // dev server can also run with. src/auth/config.ts keeps the dev server off the live Firebase project.
   define: { __BUILT__: JSON.stringify(command === "build") },
@@ -18,5 +20,7 @@ export default defineConfig(({ command }) => ({
     exclude: [...configDefaults.exclude, ".claude/worktrees/**", "prototype/**", "src/**/*.emulator.test.ts"],
     // CI already rejects a leftover .only; reject it locally too so verify gives the same answer.
     allowOnly: false,
+    // The colour tests read the stylesheets, which Vitest leaves empty unless told otherwise.
+    css: true,
   },
 }));

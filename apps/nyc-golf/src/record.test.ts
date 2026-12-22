@@ -247,6 +247,23 @@ describe("record store", () => {
     return { storage, store };
   };
 
+  // Written out here, not imported: a renamed key would leave every record already saved behind.
+  it("saves and loads under nyc-golf-record-v1, and backs up under nyc-golf-record-v1-corrupt-", () => {
+    const storage = new MemoryStorage();
+    storage.setItem("nyc-golf-record-v1", '{"version":1,"courses":{"rock-spring":{"played":true,"rounds":[]}}}');
+    const store = createRecordStore(() => storage, () => NOW);
+    store.load();
+    expect(store.entry("rock-spring").played).toBe(true);
+    store.togglePlayed("rock-spring");
+    expect(JSON.parse(storage.getItem("nyc-golf-record-v1") ?? "")).toEqual({
+      version: 1,
+      courses: { "rock-spring": { played: false, rounds: [] } },
+    });
+    storage.setItem("nyc-golf-record-v1", "{broken");
+    store.load();
+    expect(storage.getItem("nyc-golf-record-v1-corrupt-2026-12-17T14:00:00.000Z")).toBe("{broken");
+  });
+
   it("starts empty when nothing is saved, without writing anything", () => {
     const { storage, store } = setup();
     expect(store.record).toEqual({ version: 1, courses: {} });

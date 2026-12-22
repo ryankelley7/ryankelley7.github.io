@@ -5,6 +5,8 @@
     "moduleResolution": "Bundler",
     "lib": ["ES2023"],
     "types": ["node"],
+    // The shared style's modules are JavaScript, typed by their comments.
+    "allowJs": true,
     "strict": true,
     "noEmit": true,
     "isolatedModules": true,

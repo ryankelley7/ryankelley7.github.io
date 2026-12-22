@@ -131,7 +131,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
 
   // --- Rendering ---
 
-  section.innerHTML = `<h2 id="friends-heading" tabindex="-1" data-focus="group:heading">Friends</h2>
+  section.innerHTML = `<h2 class="serif" id="friends-heading" tabindex="-1" data-focus="group:heading">Friends</h2>
     ${["message", "main", "question", "status", "person", "board"].map((name) => `<div data-group="${name}"></div>`).join("")}`;
   section.hidden = false;
 
@@ -166,14 +166,14 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     });
   }
 
-  const button = (action: string, text: string, extra = "") =>
-    `<button type="button" data-action="${action}" data-focus="group:${action}"${extra}>${text}</button>`;
+  const button = (action: string, text: string, kind = "button", extra = "") =>
+    `<button type="button" class="${kind}" data-action="${action}" data-focus="group:${action}"${extra}>${text}</button>`;
 
   function messageHtml(): string {
     if (!message) return "";
     return message.error
       ? `<p class="notice notice-error" role="alert">${esc(message.text)}</p>`
-      : `<p class="group-info" role="status">${esc(message.text)}</p>`;
+      : `<p role="status">${esc(message.text)}</p>`;
   }
 
   function mainHtml(): string {
@@ -183,20 +183,20 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       case "loading":
       case "signed-out":
         return `<p>Sign in to keep one record on all your devices and to share it with your friends: who has played each course, a leaderboard, and each other's rounds. You need your group's invite code. Without signing in, everything here works as before and stays in this browser.</p>
-          <div class="group-actions">${button("google", "Continue with Google", ` class="primary" data-needs-firebase`)}</div>
+          <div class="group-actions">${button("google", "Continue with Google", "button button-main", " data-needs-firebase")}</div>
           <form class="group-form" data-form="email">
-            <label for="group-email">Or get a sign-in link by email</label>
-            <input type="email" id="group-email" name="email" autocomplete="email" required value="${esc(email.get())}" data-focus="group:email" data-needs-firebase>
-            <button type="submit" data-focus="group:send" data-needs-firebase>Email me a link</button>
+            <label class="small" for="group-email">Or get a sign-in link by email</label>
+            <input type="email" class="field" id="group-email" name="email" autocomplete="email" required value="${esc(email.get())}" data-focus="group:email" data-needs-firebase>
+            <button type="submit" class="button" data-focus="group:send" data-needs-firebase>Email me a link</button>
           </form>`;
       case "unavailable":
         return `<p>Signing in could not be loaded. Check your connection and try again, or reload the page. The record in this browser works as before.</p>
           <div class="group-actions">${button("load", "Try again")}</div>`;
       case "link":
         return `<form class="group-form" data-form="link">
-            <label for="group-email">To finish signing in, type the email address this link was sent to</label>
-            <input type="email" id="group-email" name="email" autocomplete="email" required value="${esc(email.get())}" data-focus="group:email">
-            <button type="submit" class="primary" data-focus="group:send">Sign in</button>
+            <label class="small" for="group-email">To finish signing in, type the email address this link was sent to</label>
+            <input type="email" class="field" id="group-email" name="email" autocomplete="email" required value="${esc(email.get())}" data-focus="group:email">
+            <button type="submit" class="button button-main" data-focus="group:send">Sign in</button>
           </form>
           <div class="group-actions">${button("new-link", "Send a new link")}</div>`;
       case "checking":
@@ -209,10 +209,10 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
         return `<p>You are signed in${as}. ${stage === "join" ? "To join the group, enter its invite code and the name your friends know you by." : "Your invite code was accepted. Choose the name your friends know you by."}</p>
           <p>Everyone in the group will see your name, the courses you have played, and your rounds with their dates, scores and notes.</p>
           <form class="group-form" data-form="join">
-            ${stage === "join" ? `<label for="group-code">Invite code</label>${codeInput}` : ""}
-            <label for="group-name">Your name</label>
+            ${stage === "join" ? `<label class="small" for="group-code">Invite code</label>${codeInput}` : ""}
+            <label class="small" for="group-name">Your name</label>
             ${nameInput(typedName || (backend?.person?.displayName ?? ""))}
-            <button type="submit" class="primary" data-focus="group:join">Join the group</button>
+            <button type="submit" class="button button-main" data-focus="group:join">Join the group</button>
           </form>
           <div class="group-actions">${button("sign-out", "Sign out")}</div>`;
       case "joined":
@@ -220,9 +220,9 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     }
   }
 
-  const codeInput = `<input type="text" id="group-code" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" data-focus="group:code">`;
+  const codeInput = `<input type="text" class="field" id="group-code" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" data-focus="group:code">`;
   const nameInput = (name: string) =>
-    `<input type="text" id="group-name" name="name" autocomplete="name" maxlength="${MAX_NAME}" value="${esc(name.trim().slice(0, MAX_NAME).trim())}" data-focus="group:name">`;
+    `<input type="text" class="field" id="group-name" name="name" autocomplete="name" maxlength="${MAX_NAME}" value="${esc(name.trim().slice(0, MAX_NAME).trim())}" data-focus="group:name">`;
 
   function questionHtml(): string {
     const question = sync?.question;
@@ -253,8 +253,8 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       return `<div class="notice notice-warning" role="alert"><p>${PROBLEMS[sync.problem]}${unsaved ? "" : ` ${SAFE}`}</p>
         <div class="group-actions">${button("sync", "Try again")}</div></div>`;
     }
-    if (sync.question) return `<p class="muted small">Not synced: choose what to do with the record in this browser first. ${SAFE}</p>`;
-    return `<p class="muted small">${sync.busy || !sync.linked ? "Syncing your record…" : "Your record is synced."}</p>`;
+    if (sync.question) return `<p class="small">Not synced: choose what to do with the record in this browser first. ${SAFE}</p>`;
+    return `<p class="small">${sync.busy || !sync.linked ? "Syncing your record…" : "Your record is synced."}</p>`;
   }
 
   const ownName = () => friends.find((friend) => friend.uid === uid)?.name ?? "";
@@ -265,9 +265,9 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
         <div class="group-actions">${button("rename", "Change name")}${button("sign-out", "Sign out")}</div>`;
     }
     return `<form class="group-form" data-form="rename">
-        <label for="group-name">Your name</label>
+        <label class="small" for="group-name">Your name</label>
         ${nameInput(ownName())}
-        <button type="submit" class="primary" data-focus="group:save-name">Save name</button>
+        <button type="submit" class="button button-main" data-focus="group:save-name">Save name</button>
         ${button("keep-name", "Cancel")}
       </form>`;
   }
@@ -281,24 +281,24 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       const name = esc(row.name);
       const title =
         row.uid === uid
-          ? `<span class="group-self">${name} <span class="muted">(you)</span></span>`
+          ? `<span class="group-self serif">${name} <span class="small">(you)</span></span>`
           : row.record
-            ? `<button type="button" class="name" data-action="friend" data-uid="${esc(row.uid)}" data-focus="friend:${esc(row.uid)}" aria-label="${name}, show their record">${name}</button>`
-            : `<span class="group-self">${name}</span>`;
+            ? `<button type="button" class="name serif" data-action="friend" data-uid="${esc(row.uid)}" data-focus="friend:${esc(row.uid)}" aria-label="${name}, show their record">${name}</button>`
+            : `<span class="group-self serif">${name}</span>`;
       const meta = row.record
         ? `<dl class="card-meta">
             <div><dt>Played</dt><dd>${row.played} of ${COURSES.length}</dd></div>
             <div><dt>Top 25</dt><dd>${row.top25}</dd></div>
             <div><dt>Rounds</dt><dd>${row.rounds}</dd></div>
           </dl>`
-        : `<p class="muted small">This record cannot be shown.</p>`;
+        : `<p class="small">This record cannot be shown.</p>`;
       const position = row.position === null ? "–" : row.position;
-      return `<li class="card"><div class="card-main"><span class="group-position">${position}</span><div class="card-body">${title}${meta}</div></div></li>`;
+      return `<li class="card"><div class="card-top"><span class="rank">${position}</span><div class="card-title">${title}</div></div>${meta}</li>`;
     });
-    return `<div class="group-board-head"><h3>Leaderboard</h3>${button("refresh", refreshing ? "Refreshing…" : "Refresh")}</div>
+    return `<div class="group-board-head"><h3 class="serif">Leaderboard</h3>${button("refresh", refreshing ? "Refreshing…" : "Refresh")}</div>
       ${notRefreshed ? `<p class="notice notice-warning" role="alert">Friends' records could not be refreshed, so they may be out of date.</p>` : ""}
       <ol class="cards" role="list">${rows.join("")}</ol>
-      ${others().length === 0 ? `<p class="muted small">No friends have joined yet. To invite them, send them this page's address and the invite code.</p>` : `<p class="muted small">Tap a friend to see their record in the course list.</p>`}`;
+      ${others().length === 0 ? `<p class="small">No friends have joined yet. To invite them, send them this page's address and the invite code.</p>` : `<p class="small">Tap a friend to see their record in the course list.</p>`}`;
   }
 
   function viewingHtml(): string {
@@ -670,7 +670,6 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     viewingUid = next;
     app.recordShown();
     app.render();
-    // The line naming the friend is at the top, above the stats, so going there shows what has changed.
     const target = next === null ? `friend:${from}` : "group:back";
     [...root.querySelectorAll<HTMLElement>("[data-focus]")].find((el) => el.dataset.focus === target)?.focus();
   }

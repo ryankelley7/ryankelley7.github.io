@@ -13,13 +13,14 @@
     "astro": "astro",
     "test": "vitest run",
     "typecheck": "astro check",
-    "lint": "eslint .",
+    "lint": "eslint . && cd ../../shared && eslint --config ../apps/toastsite/eslint.config.js .",
     "budgets": "astro build && node scripts/budgets.ts",
     "social-preview": "node scripts/social-preview.ts"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.8",
-    "astro": "^7.5.1"
+    "astro": "^7.5.1",
+    "shared": "file:../../shared"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

@@ -11,7 +11,7 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 ### Page structure
 
 - The site is one page at `/` with these parts in order: intro, Projects (`#projects`), About (`#about`), Contact (`#contact`).
-- A sticky header shows "Ryan Kelley" (links to the top) and links to Projects, About, Contact and Resume. The Resume link downloads the PDF.
+- A sticky header shows "Ryan Kelley" (links to the top) and links to Projects, About, Contact and Resume. The Resume link downloads the PDF. The light and dark switch sits at the header's right edge. Below 40rem wide, the header is two rows: the name and the switch, then the links.
 - The intro's `h1` is: "I build backend systems for work and small tools for my own life."
 - The Projects section is a paired layout with two labelled lists, "For myself" and "At work". They sit side by side at viewport widths of 48rem and up, and stack below that, "For myself" first.
 - "For myself" lists every project from the content collection, newest start date first, with ties ordered by title.
@@ -36,10 +36,10 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 ### Design
 
 - Minimalist and calm: generous whitespace, a narrow readable column, a neutral palette, strong typography, almost no decoration. Manual check: Ryan reviews the look in light and dark mode before merging.
-- Dark mode follows the system setting through CSS only. There is no toggle.
+- The page has a light and a dark theme. It follows the device's setting until the visitor uses the switch in the header, which is the same switch, with the same behaviour, on every app here. `shared/README.md` describes that behaviour.
 - One accent colour, a deep green, is used only for links, focus rings and the status marker. Everything else is neutral.
 - Headline and project titles use one self-hosted open-licence serif (Newsreader or Source Serif 4), as a Latin-subset variable `woff2` of at most 50 KB. Body text uses the system sans-serif stack. Status, dates and tech use the system monospace stack.
-- Colours are defined once as tokens for both themes.
+- Colours, fonts and the switch come from the shared style in `shared/`, which every app uses. This app defines no colour of its own. Apart from the switch, and the width below which the header has two rows, moving to the shared style changes nothing a visitor can see on this page.
 - The writing is plain and first person. Manual check: Ryan reads the copy before merging.
 
 ### Interactions
@@ -48,7 +48,7 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 - The header marks the current section and sets `aria-current` on that link. The current section is the last one whose heading has scrolled past the bottom edge of the header; at the bottom of the page it is Contact; above Projects, no link is marked.
 - Clicking a header link scrolls smoothly, and the section heading lands fully visible below the sticky header.
 - With `prefers-reduced-motion: reduce`, scrolling is instant and no transitions run.
-- The page is fully usable with JavaScript disabled; only the current-section marker is lost. Shipped JavaScript is at most 2 KB.
+- The page is fully usable with JavaScript disabled; only the current-section marker and the light and dark switch are lost, and the switch is not shown. Shipped JavaScript, including the switch, is at most 2 KB.
 
 ### Accessibility
 
@@ -79,7 +79,7 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 
 ### Deploy
 
-- A separate workflow builds the site and deploys it to GitHub Pages on every push to main. Ryan approved automatic deploys on merge on 2026-12-12.
+- A separate workflow builds the site and deploys it to GitHub Pages on every push to main. Ryan approved automatic deploys on merge on 2026-12-12. Manual check: after a merge, the deploy run in the repo's Actions tab succeeds.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request.
 - Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
 - This app builds nothing at `/nyc-golf/`. That path belongs to `apps/nyc-golf/`, which the root `scripts/build-site` places there.
@@ -92,9 +92,9 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 - Zero projects: "For myself" shows one line, "Nothing here yet.", not an empty list.
 - A long title or pitch wraps inside the column.
 - Loading `/#about` directly: the section heading is visible below the header, not hidden under it.
-- JavaScript disabled: navigation, anchors and downloads all work.
+- JavaScript disabled: navigation, anchors and downloads all work, and the page follows the device's theme.
 - `public/resume.pdf` missing: a test fails.
-- The system theme changes while the page is open: the page follows without a reload.
+- The device's theme changes while the page is open: the page follows without a reload, unless the visitor's own choice is in force.
 - A link to another site with a path, such as `https://zebra.example.com/app`: shows `zebra.example.com →`.
 - A link to this site written with `www.`, or with a doubled trailing slash, such as `https://www.ryankelley7.github.io/tool//`: shows `ryankelley7.github.io/tool →`. The label already drops `www.`, and once the custom domain in the backlog lands, its bare and `www.` forms both serve this site.
 - A link to this site's home page: shows `ryankelley7.github.io →`.
@@ -107,7 +107,7 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 - Listing `/nyc-golf/` in this site's sitemap, which covers only the pages this app builds.
 - Reusing code from the old `Personal-Website` repo. This is a fresh start.
 - Anything taken from ummerr.com (layout, copy, tone, "living spec" framing, commit-count cards, project graph) or from Notion (logo, icons, illustrations, assets). The direction is inspired by Notion's feel only.
-- A theme toggle, contact form, analytics, comments or a CMS.
+- A contact form, analytics, comments or a CMS.
 - A work-history section. Detail stays in the resume PDF.
 
 Backlog, each with the trigger that brings it in:
@@ -122,8 +122,9 @@ Backlog, each with the trigger that brings it in:
 
 ## Definition of done
 
-- [ ] Every requirement has a test or a stated manual check.
+- [x] Every requirement has a test or a stated manual check.
 - [x] `./scripts/verify` passes, including the Lighthouse and size budgets, and its output is shown.
 - [x] The diff has been reviewed against this spec in a fresh context.
 - [x] After merge, checked by Ryan: Pages is enabled, the site is live at `https://ryankelley7.github.io/` and the resume downloads from it.
 - [x] After the nyc-golf link merges, checked by Ryan: the NYC Public Golf row on `https://ryankelley7.github.io/` links to the app and reads `ryankelley7.github.io/nyc-golf →` on hover.
+- [ ] After the shared style merges, checked by Ryan: both themes and the switch look right on his phone and his computer.

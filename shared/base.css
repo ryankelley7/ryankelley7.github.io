@@ -1,0 +1,261 @@
+/* The style every page on the site starts from: colours, fonts, base text, the header and the
+   light and dark switch. controls.css adds buttons, chips, fields, cards and notices.
+   README.md says how an app takes them in. */
+
+@font-face {
+  font-family: 'Newsreader';
+  src: url('./fonts/newsreader-latin-wght-400-700.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Each colour is written once, as light-dark(light, dark), and color-scheme picks the side.
+   colors.js reads the values from here for code that cannot use CSS, so keep them six-digit hex. */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#fbfaf8, #141413); /* the page */
+  --card: light-dark(#ffffff, #1d1d1b); /* cards and controls */
+  --text: light-dark(#1b1b19, #ecebe7); /* words and headings */
+  --muted: light-dark(#5e5c57, #a5a39c); /* secondary words */
+  --rule: light-dark(#e3e1dc, #2c2b29); /* thin dividers and card borders, never a control's edge */
+  --edge: light-dark(#8b887f, #7d7b74); /* control edges */
+  --accent: light-dark(#1d5c3f, #7cc49c); /* links, focus rings and main buttons */
+  --on-accent: light-dark(#ffffff, #10251a); /* text on the accent */
+  --error-bg: light-dark(#fdebec, #3b1d1c);
+  --error-text: light-dark(#8a2a28, #f3b6b1);
+  --warning-bg: light-dark(#fbf3db, #332a10);
+  --warning-text: light-dark(#5c4400, #ebcf8b);
+
+  --font-serif: 'Newsreader', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* The width of the page's column and of the header, and the header's exact height. An app may set its own. */
+  --column: 52rem;
+  --gutter: clamp(1.25rem, 5vw, 2.5rem);
+  --header-h: 3.5rem;
+}
+
+/* theme.js always says which theme is showing. Without JavaScript the attribute is missing and
+   the page follows the device. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* Browsers leave backgrounds out of print, so light text would vanish on white paper. */
+@media print {
+  :root[data-theme] {
+    color-scheme: light;
+  }
+}
+
+/* Base text */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+h1,
+.serif {
+  font-family: var(--font-serif);
+  font-weight: 500;
+}
+
+h1 {
+  font-size: clamp(2.125rem, 1.4rem + 3.6vw, 3.5rem);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+button,
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.column {
+  width: 100%;
+  max-width: var(--column);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+/* Header. html.js writes its markup. */
+
+.site-header {
+  height: var(--header-h);
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+
+.site-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 100%;
+  font-size: 0.9375rem;
+}
+
+.site-nav a {
+  display: inline-block;
+  padding-block: 0.25rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.site-nav a:hover,
+.site-nav a[aria-current] {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.site-name {
+  position: relative;
+  flex: none;
+}
+
+/* Makes the name's tap area 44 pixels high without moving or restyling anything. */
+.site-name::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 44px;
+  transform: translateY(-50%);
+}
+
+/* Where the visitor is: the app's name, or the site's own name on the home page. */
+.site-nav .site-here {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A long app name is cut short before the switch moves. */
+.site-app {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site-slash {
+  margin-inline: 0.5rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.site-links {
+  display: flex;
+  gap: 1.5rem;
+  margin-inline: auto 0.75rem;
+}
+
+/* With section links, a narrow header has two rows: the name and the switch, then the links. */
+@media (width < 40rem) {
+  .site-nav {
+    flex-wrap: wrap;
+    align-content: center;
+  }
+
+  /* The narrow gap leaves room for wider system fonts at 320 px. */
+  .site-links {
+    order: 1;
+    width: 100%;
+    gap: clamp(0.75rem, 4vw, 1.25rem);
+    margin-inline: 0;
+    font-size: 0.875rem;
+  }
+}
+
+/* The light and dark switch. It shows only when theme.js has run, with the icon and the name of
+   the theme a press changes to. Until then it keeps its place, so the header has the same layout. */
+
+.theme-switch {
+  display: grid;
+  visibility: hidden;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  /* Lines the 22-pixel icon up with the column's edge. */
+  margin-right: -11px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+:root[data-theme] .theme-switch {
+  visibility: visible;
+}
+
+:root[data-theme='light'] .to-light,
+:root[data-theme='dark'] .to-dark {
+  display: none;
+}
+
+.theme-switch svg {
+  display: block;
+}

@@ -26,13 +26,35 @@ Record storage
 - Entries for course ids that are not in the course list are kept in storage and in exports, but the list, stats and region counts ignore them. A course that is removed from the data file and later restored gets its record back.
 - When another tab changes the saved record, this tab reloads it and re-renders, keeping its filters, sort, open course and any friend's list it is showing. The exception is a tab holding changes it could not save: it keeps them and does not reload, so they stay on the page until it is closed, as its notice says. Its next change, and every sync, tries to save them again first, and adds them to what the other tab has saved.
 
+Look
+- The app uses the shared style in `shared/`: its colours, fonts, header, buttons, chips, fields and cards, and its light and dark themes with the switch. `shared/README.md` describes how they behave. Manual check: Ryan compares both themes, on a phone and on a computer, with the [mock-up](https://claude.ai/artifact/YRy5XG63dwCMMe9yT6HmHK).
+- The app adds only colours the shared style has no use for: one for each region, those of the landscape, and those of the logo tiles. They are defined once, for both themes, and nothing else in the app names a colour except its browser tab icon, which cannot read the page's colours.
+- In both themes, text has a contrast of at least 4.5:1 against what is behind it, including the title and intro on the sky and the initials on a logo tile. The ring around a played logo and the slope bars have at least 3:1. A test computes this from the colours. Logos keep their owners' colours and are exempt, because the course's name is always written beside its logo in the list.
+- The top of the page is a drawn landscape, a green with a flag and the New York skyline, with the title and intro in its sky. It is a day scene in the light theme and a night scene in the dark one. It is decoration, so screen readers skip it, and no text overlaps anything drawn.
+- Every course shows its logo on a tile, a rounded rectangle four units wide and three high, with the whole logo inside it and never stretched. Ryan chose the real logos on 2026-12-22.
+  - A logo made for a light background sits on white. One made for a dark background sits on green: Bally's, Union Vale, Morgan Hill, Hominy Hill, Harbor Links, Centennial, SkyView, Casperkill, Ridgefield and Royce Brook. These two tile colours are the same in both themes, so every logo stays readable in both.
+  - 35 courses have a logo of their own. 13 show the logo of whoever runs them: Crystal Springs Resort for Ballyowen, Crystal Springs and Wild Turkey; Somerset County Park Commission for Neshanic Valley, Spooky Brook and Quail Brook; Essex County for Francis A. Byrne and Hendricks Field; Monmouth County Park System for Hominy Hill; Golf Westchester for Hudson Hills; Mercer County Park Commission for Mountain View; and the university for Yale and Rutgers.
+  - Bethpage Red and Eisenhower Park – Red have no usable logo, so their tiles show initials in the accent colour on a faint tint of it. Any other tile whose logo fails to load does the same. Initials are the first letters of the first two words of the course's name, leaving out "The", "at", "of", "Golf", "Club" and "Course". When one word is left, they are its first two letters. Letters keep the case they have in the name.
+  - Except on the wall before its course is played, a logo is shown as its owner made it, apart from its size and the empty space around it. The two exceptions are Bally's and Rutgers, where only the name or letter at the start is kept, because the small text after it cannot be read at this size.
+  - The files are kept in this app's folder and served from its own path, never from a course's site. Each is at most 18 KB and all of them together at most 540 KB. A logo is never drawn larger than 84×60 CSS pixels, half the size the files were fitted to. A logo loads only when it is about to scroll into view, and the page does not move when it arrives.
+  - Which file and tile each course has is recorded in a module of its own, because `src/courses.ts` has to match the prototype.
+  - A test checks that every course either has a logo file or is one of the two that show initials, that no logo file is unused, and that the sizes are within those limits. A region with no colour fails the typecheck.
+  - Logos are decoration to a screen reader, which reads the course's name instead.
+- Below the landscape, a logo wall shows all 50 tiles in rank order, whatever the filters are, ten to a row, or five below 640px. A course that has been played has its logo in full colour with a ring around the tile. The others are grey and faded, all on one plain tile, near-white in the light theme and mid-grey in the dark one. A logo made for a dark background is inverted there, so that it shows dark on that tile. Initials are never faded: before the course is played they are in the muted text colour on an unfilled tile. The wall's heading is the number of courses played, for example "7 of 50 played", with the percentage next to it. The tiles are not buttons, and screen readers get the heading instead of 50 logos.
+- In the list, a logo is always in full colour on its own tile, played or not.
+- The logos are trademarks of the courses and the organisations that run them. The page says so below the data-source note: "Course logos belong to their owners. This site isn't affiliated with any course."
+- Each slope number has a small bar under it, empty at 113 or below, the slope of a course of standard difficulty, and full at 155, the highest slope there is. A course with no slope has no bar.
+- The app has its own icon in the browser tab, a flag on a green.
+- The look loads nothing from another site. Apart from the logos, the shared style and landscape add at most 60 KB to the page, compressed, of which the title font is 41 KB.
+- The light or dark choice is saved in localStorage under the shared style's key, `shared-theme`. It is the one key the app uses without owning it, and only the shared switch reads or writes it.
+
 Page text
-- The prototype's intro, help text, storage and booking notice, and data-source note are kept. When the person is signed in and has joined, the storage notice says instead that the record is saved in their account and in this browser, and that the group can see it. The help text says "Tap" instead of "Click". The detail view keeps the "(no traffic)" qualifier on the drive time.
+- The prototype's intro, storage and booking notice, and data-source note are kept. When the person is signed in and has joined, the storage notice says instead that the record is saved in their account and in this browser, and that the group can see it. The help text reads "Tap Mark played once you've played a course. Tap a course name for details and to log rounds." The detail view keeps the "(no traffic)" qualifier on the drive time.
 
 Course list (same features as the prototype)
-- Stats cover all 50 courses and ignore the filters: courses played out of 50 with a percentage; top 10 and top 25 played counts; rounds logged; and the closest unplayed course by drive time, with its town and drive time. Ties for closest go to the better rank, and the stat reads "All done" when no course is left.
+- Stats cover all 50 courses and ignore the filters: courses played out of 50 with a percentage, as the logo wall's heading; top 10 and top 25 played counts; rounds logged; and the closest unplayed course by drive time, with its town and drive time. Ties for closest go to the better rank, and the stat reads "All done" when no course is left.
 - Status filter: all, still to play, played.
-- Region filter: an "All" chip first, then one chip per region, ordered by each region's best-ranked course. Each region chip shows played/total for that region across all courses.
+- Region filter: an "All regions" chip first, then one chip per region, ordered by each region's best-ranked course. Each region chip shows its region's colour and played/total for that region across all courses.
 - Search covers course name and town. It is case-insensitive, ignores leading and trailing spaces, treats a hyphen and an en dash as the same character, and treats a straight apostrophe (') and a curly one (’) as the same character.
 - The status filter, region filter and search combine: a course is listed only if it matches all three.
 - Sorting is by rank, name, drive time, yards, slope or "your record".
@@ -47,15 +69,15 @@ Course list (same features as the prototype)
   - The details show rankings sources, back-tee yards and slope, drive time and miles from Greenpoint, access type and holes, note (if any) and website link.
   - Below those come the logged rounds, newest date first, with same-date rounds most recently logged first. Each round shows its score (or a dash), its date exactly as stored and its notes. With no rounds, the details say "No rounds logged yet."
 - An open course stays in the list until it is closed, even if logging a round or toggling played means it no longer matches the filters. Changing the status filter, region filter or search closes it if it no longer matches.
-- One tap on a course's toggle marks it played or unplayed.
+- One tap on a course's toggle marks it played or unplayed. The toggle is a button that reads "Mark played", or "✓ Played" once the course is played.
 - Logging a round takes a date (defaults to today's local date), an optional score and optional notes. Logging marks the course played, resets the form to its defaults (date back to today, score and notes empty) and keeps the details open.
 - Deleting a round asks for confirmation first.
 - Export downloads the whole record as JSON, including entries for courses not in the list. The file is named `nyc-golf-record-YYYY-MM-DD.json` with today's local date.
 
 Phone-first layout
-- Below 640px wide, the course list shows as stacked cards. Each card shows name, town, rank, drive, yards and slope, record summary and the played toggle.
+- Below 640px wide, the course list shows as stacked cards. Each card shows the logo, name, town, access type, rank, drive, yards and slope, record summary and the played toggle.
 - Below 640px, sorting is a `<select>` with the six sort options. Next to it, a button reverses the direction. The button shows the current direction (for example "↑ Ascending"), and its accessible label says the same.
-- At 640px and wider, the list is a table with sortable column headers, as in the prototype, and the active header shows ↑ or ↓.
+- At 640px and wider, the list is a table with sortable column headers, and the active header shows ↑ or ↓. Each row has the logo beside the name, the town and access type under it, and the played toggle at the end.
 - At every width, every interactive control is at least 44×44 CSS pixels, because a phone turned sideways is 640px or wider and gets the table. That covers the played toggle, course names, sortable column headers, chips, buttons, the sort select and direction button, the search box, the round form's fields, the delete-round control and the website link.
 
 Fixes over the prototype
@@ -73,7 +95,7 @@ Fixes over the prototype
   - Course names that open details are real buttons that report whether the details are open.
   - Sortable column headers contain buttons, and the active column reports its sort direction. Filter chips report which one is selected.
   - Import is a focusable button that opens the file picker.
-  - The played toggle's label names the course and whether it is played. Each delete-round control's label names the round's date.
+  - The played toggle's label starts with the words on it, then names the course: "Mark played: Rock Spring", or "Played: Rock Spring" once it is played. Each delete-round control's label names the round's date.
 - All course and record text is HTML-escaped when rendered, including notes and imported data.
 
 Signing in
@@ -119,7 +141,7 @@ Sync
 Friends' records (joined people only)
 - The leaderboard lists everyone in the group, including the person themselves, marked "you". Each row shows the name, courses played out of 50, top 25 played and rounds logged. It is ordered by courses played, then top 25 played, then rounds, then name. People equal on all three numbers share a position.
 - A course's details list the friends who have played it, by name, with the same summary the list uses ("2 rds · best 84", or "Played"). In the list, a course that friends have played shows how many.
-- Tapping a friend in the leaderboard shows their record in the course list and the stats, under a line naming them with a "Back to my record" button. Filters, search and sort work as usual. Nothing in it can be changed: the played marks are not buttons, and the round form, delete controls and import are hidden.
+- Tapping a friend in the leaderboard shows their record in the course list, the stats and the logo wall with its heading, under a line naming them with a "Back to my record" button. Filters, search and sort work as usual. Nothing in it can be changed: the played marks are plain text instead of buttons ("✓ Played" or "Not played"), and the round form, delete controls and import are hidden.
 - Unlisted course ids are ignored, as they are for the person's own record.
 - Friends' records are loaded when the page loads, when it becomes visible again at least a minute after the last load, and from a Refresh button. They are not saved in the browser.
 - The new screens reuse the app's existing buttons, chips, cards and notices and add no new colors, so a restyle of the app covers them.
@@ -145,7 +167,7 @@ Backend
   - `records/{uid}` holds `{ name, record, deleted, createdAt, updatedAt }`. `createdAt` is set when the document is created and never changes, so a browser can tell that the document it synced with was deleted and created again. `deleted` is the list of deleted round ids, and after an import also a mark that the import arrived, and `record` is the same JSON the export writes, as text without line breaks. Members can read every record and write only their own. Keeping it as text means one format and one validator everywhere, and course ids that Firestore does not allow as field names, such as `__proto__`, survive.
 - `firestore.rules` enforces all of that, plus a verified email address, the name length, a record of at most 250,000 characters, no extra fields, server-set times, and a `createdAt` that stays the same. Everything else is denied. Checks in the page are only for clear messages.
 - Changing the code does not affect people who have already joined. To remove someone, Ryan deletes their `members` and `records` documents in the console and changes the code.
-- The Firebase web config is committed in `src/auth/`, because it is public by design. The Firebase app is named `nyc-golf`. Firebase keeps the sign-in in two IndexedDB databases of its own, `firebaseLocalStorageDb` and `firebase-heartbeat-database`, whose names cannot be changed. That is the one exception to the repo's rule that stored names start with the app's folder name, and AGENTS.md records it.
+- The Firebase web config is committed in `src/auth/`, because it is public by design. The Firebase app is named `nyc-golf`. Firebase keeps the sign-in in two IndexedDB databases of its own, `firebaseLocalStorageDb` and `firebase-heartbeat-database`, whose names cannot be changed. With the shared style's `shared-theme`, they are the exceptions to the repo's rule that stored names start with the app's folder name, and AGENTS.md records them.
 
 Checks
 - `scripts/verify` also tests `firestore.rules` against the Firestore emulator, including every denial above. The emulator needs Java 25 on the machine that runs it, so CI installs it, and verify stops with a message saying so when it is missing.
@@ -158,9 +180,9 @@ Firebase setup (Ryan, before merge)
 
 Hosting
 - The app is served by GitHub Pages at `https://ryankelley7.github.io/nyc-golf/`, from `apps/nyc-golf/` in the `ryankelley7.github.io` repo. Vite builds it with the base path `/nyc-golf/`, so every asset loads from under that path. Ryan chose GitHub Pages over Firebase Hosting on 2026-12-17, because Firebase Hosting cannot serve a path on his site. Firebase is still the backend for sign-in and sync.
-- The repo's deploy workflow, `.github/workflows/deploy.yml`, builds every app with `scripts/build-site`, which places this one at `/nyc-golf/`, and deploys the whole site to GitHub Pages on every push to main, one deploy at a time. Ryan approved deploys on merge on 2026-12-17.
+- The repo's deploy workflow, `.github/workflows/deploy.yml`, builds every app with `scripts/build-site`, which places this one at `/nyc-golf/`, and deploys the whole site to GitHub Pages on every push to main, one deploy at a time. Ryan approved deploys on merge on 2026-12-17. Manual check: after a merge, the deploy run in the repo's Actions tab succeeds.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request. Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
-- The app shares the `ryankelley7.github.io` origin, and so its localStorage, with the personal site and any other project served there. Every localStorage key the app stores starts with `nyc-golf-`, and it ignores storage changes to keys that are not its own.
+- The app shares the `ryankelley7.github.io` origin, and so its localStorage, with the personal site and any other project served there. Every localStorage key the app stores starts with `nyc-golf-`, apart from the shared style's `shared-theme` (see Look), and it ignores storage changes to keys that are not its own.
 - Ryan said on 2026-12-22 that the site will probably move to Vercel. That is a separate change, planned for after this one is live and before friends are invited, so that friends only ever learn one address. A browser keeps a separate record for each address, and signing in is what carries a record across: sign in at the old address, then at the new one. The old address therefore has to keep serving the app until everyone with a record there has signed in.
 - GitHub Pages serves static files only. Compared with Firebase Hosting, that brings the limits below. Ryan accepted them on 2026-12-17 and will move the app to another host when one of them blocks a feature.
   - No redirect sign-in. Google sign-in by redirect fails in browsers that block third-party storage, such as Safari, unless the app runs on its Firebase auth domain, which needs Firebase Hosting. Sign-in uses a popup instead. `ryankelley7.github.io` must be one of Firebase Auth's authorized domains, and Google's sign-in screen names the project's `firebaseapp.com` domain, not Ryan's site. Email-link sign-in is unaffected.
@@ -183,8 +205,12 @@ Hosting
 - Searching "Bally’s" with a curly apostrophe, as iPhones type it: finds Bally's Golf Links at Ferry Point.
 - localStorage unavailable or full (for example private mode or quota exceeded): the app still renders. Saving shows a visible error that changes were not saved, and the in-memory record keeps working for the session.
 - All 50 played: the closest-unplayed stat reads "All done".
-- Another page on `ryankelley7.github.io` writes its own localStorage key: this app does not reload or re-render.
-- Opening `https://ryankelley7.github.io/nyc-golf` without the trailing slash: GitHub Pages redirects to the slash form and the app loads.
+- Another page on `ryankelley7.github.io` writes its own localStorage key: this app does not reload or re-render. When the key is `shared-theme`, the colours change and nothing else does: the open course, the filters and anything typed in the round form stay.
+- The theme is switched while a round is half typed: the same holds.
+- Every course is played: every logo on the wall is in colour and its heading reads "50 of 50 played".
+- A long course name wraps beside its logo, and the logo keeps its size.
+- A logo file is missing or cannot be read: its tile shows the course's initials, and nothing else changes.
+- Opening `https://ryankelley7.github.io/nyc-golf` without the trailing slash: GitHub Pages redirects to the slash form and the app loads. Manual check, again whenever the host changes: open that address.
 - Google popup blocked, or closed before finishing: the app says so and stays signed out, and the buttons work again. In an in-app browser where Google refuses to sign people in, the message suggests opening the page in Safari or Chrome, or using an email link.
 - Email link expired, already used, or opened with a different address: the app says which and offers to send a new one.
 - Email link opened by a mail app in its own browser: the person is signed in there, not in the browser holding their record. The app shows the account's record, and the unlinked record is still offered when they sign in where it is saved.
@@ -218,6 +244,8 @@ Hosting
 - Editing a logged round in place (delete and re-add instead).
 - Changing the course list, rankings or drive times, or editing courses in the app.
 - Offline support or installing as an app (PWA).
+- Asking each course for permission to show its logo. If an owner objects, its logo is taken out and the tile shows initials.
+- Photos and maps of the courses.
 
 ## Definition of done
 
@@ -227,3 +255,4 @@ Hosting
 - [ ] Before merge, done by Ryan: the Firebase setup above, with the rules deployed.
 - [ ] After merge, checked by Ryan on a phone at `https://ryankelley7.github.io/nyc-golf/`, because real sign-in works only on the live address: the record already there is offered and kept, Google and an email link both sign in to the same account, and a friend with the invite code sees Ryan's record and Ryan sees theirs.
 - [x] First milestone, after merge, checked by Ryan: Pages is enabled and the app works at `https://ryankelley7.github.io/nyc-golf/` on his phone.
+- [ ] After the shared style merges, checked by Ryan: both themes and the switch look right on his phone and his computer.

@@ -44,7 +44,7 @@ describe("the page as it starts", () => {
     expect(friends()?.hidden).toBe(true);
     expect(friends()?.innerHTML).toBe("");
     expect(loadFirebase).not.toHaveBeenCalled();
-    document.querySelector<HTMLElement>('button.box[aria-label^="Ballyowen,"]')?.click();
+    document.querySelector<HTMLElement>('button.toggle[aria-label="Mark played: Ballyowen"]')?.click();
     expect(JSON.parse(localStorage.getItem("nyc-golf-record-v1") ?? "")).toEqual({
       version: 1,
       courses: { ballyowen: { played: true, rounds: [] } },

@@ -13,6 +13,10 @@ Filled in at kickoff (see KICKOFF.md). Until then, treat each value as unknown a
 - Lint: `_command_`
 - Verify (all of the above): `./scripts/verify`
 
+## Style
+
+Use the shared style in `shared/` at the repo root by default: its colours, type, header, light and dark switch and controls. `shared/README.md` says how. Add a colour or control to this app only when `shared/` has none that fits.
+
 ## Known gotchas
 
 _None yet. Add one line per surprise that an agent could not discover by reading the code._

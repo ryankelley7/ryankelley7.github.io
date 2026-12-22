@@ -29,7 +29,7 @@ The invite code there is `local-code`. No emails are sent: type any address, pre
 ./scripts/verify
 ```
 
-Runs this project's tests, typecheck, lint and production build. It also tests the access rules in `firestore.rules` on the emulators, so it needs Java 25 and stops with a message when that is missing. It starts its own emulators, so stop `npm run emulators` first. CI runs it through the root `scripts/verify` on every pull request that changes this folder or anything outside `apps/`, and on every push to main.
+Runs this project's tests, typecheck, lint and production build. Some tests drive the Google Chrome installed on your machine. If it lives somewhere unusual, set `CHROME_PATH` to its binary. Verify also tests the access rules in `firestore.rules` on the emulators, so it needs Java 25 and stops with a message when that is missing. It starts its own emulators, so stop `npm run emulators` first. CI runs it through the root `scripts/verify` on every pull request that changes this folder or anything outside `apps/`, and on every push to main.
 
 ## Setting up Firebase
 

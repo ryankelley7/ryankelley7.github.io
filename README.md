@@ -5,6 +5,8 @@ Ryan Kelley's personal site and the apps it links to, all served from https://ry
 - `apps/toastsite/`: the personal site and project hub, served at `/`.
 - `apps/nyc-golf/`: NYC Public Golf, served at `/nyc-golf/`.
 
+Their common look, with its light and dark themes, is in `shared/`. `shared/README.md` describes it.
+
 ## Verify
 
 ```sh

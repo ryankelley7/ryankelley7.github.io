@@ -1,14 +1,12 @@
 ---
-// Marks the header link of the section being read. This is the only JavaScript the site ships,
-// and the page works without it.
+// Marks the header link of the section being read. This and the light and dark switch are the only
+// JavaScript the site ships, and the page works without either.
 ---
 
 <script>
-  const header = document.querySelector<HTMLElement>('[data-header]');
-  const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-section-link]')];
-  const headings = links.map((link) =>
-    document.querySelector<HTMLElement>(`#${link.dataset.sectionLink} h2`),
-  );
+  const header = document.querySelector('.site-header');
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.site-links a[href^="#"]')];
+  const headings = links.map((link) => document.querySelector(`${link.hash} h2`));
 
   function update() {
     if (!header) return;
