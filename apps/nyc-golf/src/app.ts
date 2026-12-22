@@ -374,7 +374,7 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
     }
     const words = entry.played ? "Played" : "Mark played";
     const text = entry.played ? `<span aria-hidden="true">✓</span> ${words}` : words;
-    return `<button type="button" class="button toggle${entry.played ? " button-main" : ""}" data-action="toggle" data-id="${esc(course.id)}" data-focus="toggle:${esc(course.id)}" aria-label="${words}: ${esc(course.name)}">${text}</button>`;
+    return `<button type="button" class="button toggle${entry.played ? " button-main" : ""}" data-action="toggle" data-id="${esc(course.id)}" data-played="${entry.played}" data-focus="toggle:${esc(course.id)}" aria-label="${words}: ${esc(course.name)}">${text}</button>`;
   }
 
   function nameHtml(course: Course, open: boolean): string {
@@ -468,15 +468,15 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
     }
     const readOnly = Boolean(group?.viewing);
     // Newest date first; on the same date, the most recently logged first.
-    const rounds = entry.rounds
-      .map((round, index) => ({ round, index }))
-      .sort((a, b) => (a.round.date < b.round.date ? 1 : a.round.date > b.round.date ? -1 : b.index - a.index))
+    const rounds = [...entry.rounds]
+      .reverse()
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
       .map(
-        ({ round, index }, position) => `<li>
+        (round) => `<li>
           <span class="score">${round.score ?? "–"}</span>
           <span class="date">${esc(round.date)}</span>
           <span class="notes">${esc(round.notes)}</span>
-          ${readOnly ? "" : `<button type="button" class="del" data-action="delete-round" data-id="${id}" data-index="${index}" data-focus="delete:${position}" aria-label="Delete round on ${esc(round.date)}">✕</button>`}
+          ${readOnly ? "" : `<button type="button" class="del" data-action="delete-round" data-id="${id}" data-round="${esc(round.id)}" data-focus="delete:${esc(round.id)}" aria-label="Delete round on ${esc(round.date)}">✕</button>`}
         </li>`,
       )
       .join("");
@@ -538,13 +538,16 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
     render();
   }
 
+  // Another tab or a sync can change the record after a control is drawn, so each one says which round
+  // or mark it was drawn for, and a tap never does anything to another one.
   root.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-action]") : null;
     if (!target) return;
     const { id = "", value = "", key = "" } = target.dataset;
     switch (target.dataset.action) {
       case "toggle":
-        if (store.togglePlayed(id)) render();
+        // A mark that has already changed is now what this tap asked for, so it only has to be shown.
+        if (String(store.entry(id).played) !== target.dataset.played || store.togglePlayed(id)) render();
         else {
           const name = courseById.get(id)?.name ?? "This course";
           env.alert(`${name} has rounds logged, so it stays played. Delete its rounds first to mark it not played.`);
@@ -577,12 +580,13 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
         }
         break;
       case "delete-round": {
-        const index = Number(target.dataset.index);
-        const round = store.entry(id).rounds[index];
-        if (round && env.confirm(`Delete the round on ${round.date}?`)) {
-          store.deleteRound(id, index);
-          render();
+        const round = store.entry(id).rounds.find((logged) => logged.id === target.dataset.round);
+        if (round) {
+          const score = round.score === null ? "" : ` with a score of ${round.score}`;
+          if (!env.confirm(`Delete the round on ${round.date}${score}?`)) break;
+          store.deleteRound(id, round.id);
         }
+        render();
         break;
       }
       case "export":

@@ -275,8 +275,8 @@ export interface RecordStore {
   /** Returns false, changing nothing, when the course has rounds and so must stay played. */
   togglePlayed(id: string): boolean;
   addRound(id: string, round: Round): void;
-  /** Deletes the round at this index in the course's rounds. The course stays played. */
-  deleteRound(id: string, index: number): void;
+  /** Deletes the round with this id from a course. The course stays played. */
+  deleteRound(id: string, roundId: string): void;
   /** Uses an imported record. When linked, the next sync makes the account's record the same. */
   replace(record: GolfRecord): void;
   /**
@@ -519,9 +519,9 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
       record.courses[id] = { played: true, rounds: [...entry(id).rounds, round] };
       changed();
     },
-    deleteRound(id, index) {
+    deleteRound(id, roundId) {
       const current = entry(id);
-      record.courses[id] = { played: current.played, rounds: current.rounds.filter((_, i) => i !== index) };
+      record.courses[id] = { played: current.played, rounds: current.rounds.filter((round) => round.id !== roundId) };
       changed();
     },
     replace(next) {

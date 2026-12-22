@@ -360,8 +360,8 @@ describe("record store", () => {
     const { storage, store } = setup();
     store.addRound("ballyowen", { id: "r1", date: "2026-10-12", score: 80, notes: "" });
     store.addRound("ballyowen", { id: "r2", date: "2026-10-13", score: null, notes: "" });
-    store.deleteRound("ballyowen", 0);
-    store.deleteRound("ballyowen", 0);
+    store.deleteRound("ballyowen", "r1");
+    store.deleteRound("ballyowen", "r2");
     expect(store.entry("ballyowen")).toEqual({ played: true, rounds: [] });
     expect(JSON.parse(storage.getItem(RECORD_KEY) ?? "")).toEqual({
       version: 1,
@@ -584,7 +584,7 @@ describe("a record linked to an account", () => {
       });
 
       it("so a round deleted here is found again when another tab has given it another id", () => {
-        const { storage, store, saved } = setupOwned(null, courses, (target) => target.deleteRound("ballyowen", 0));
+        const { storage, store, saved } = setupOwned(null, courses, (target) => target.deleteRound("ballyowen", round.id));
         const now = { ballyowen: { played: true, rounds: [theirs, { ...round, id: "account" }] } };
         anotherTab(storage, al, { courses: now, sync: { ...link, courses: now } });
         expect(store.refresh()).toBe(true);
@@ -731,7 +731,7 @@ describe("a record linked to an account", () => {
     expect(changes).toBe(0);
     store.togglePlayed("knoll-west");
     store.addRound("knoll-west", round);
-    store.deleteRound("knoll-west", 0);
+    store.deleteRound("knoll-west", round.id);
     store.replace({ version: 1, courses });
     expect(changes).toBe(4);
   });

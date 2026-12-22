@@ -144,7 +144,7 @@ describe("linking a browser", () => {
     const tab = open("al", storage);
     await tab.sync.run();
     tab.backend.during = () => {
-      tab.store.deleteRound("ballyowen", 0);
+      tab.store.deleteRound("ballyowen", "same");
       tab.store.addRound("ballyowen", round("later", "2026-11-05"));
     };
     await tab.sync.add();
@@ -227,7 +227,7 @@ describe("syncing", () => {
     const phone = await linked();
     const laptop = await linked();
     phone.store.addRound("ballyowen", round("p1", "2026-11-01"));
-    phone.store.deleteRound("ballyowen", 0);
+    phone.store.deleteRound("ballyowen", "r1");
     laptop.store.addRound("ballyowen", round("l1", "2026-11-02"));
     laptop.store.togglePlayed("knoll-west");
     await phone.sync.run();
@@ -271,7 +271,7 @@ describe("syncing", () => {
     expect(phone.sync.problem).toBe("offline");
     expect(serverIds("ballyowen")).toEqual(["r1", "r2", "p1"]);
     await laptop.sync.run();
-    laptop.store.deleteRound("ballyowen", 2);
+    laptop.store.deleteRound("ballyowen", "p1");
     await laptop.sync.run();
     const settled = server.account("al");
     await phone.sync.run();
@@ -287,7 +287,7 @@ describe("syncing", () => {
     phone.backend.loseNextReply = true;
     await phone.sync.run();
     await laptop.sync.run();
-    laptop.store.deleteRound("knoll-west", 0);
+    laptop.store.deleteRound("knoll-west", "p1");
     laptop.store.togglePlayed("knoll-west");
     await laptop.sync.run();
     expect(server.courses("al")["knoll-west"]).toEqual({ played: false, rounds: [] });
@@ -303,7 +303,7 @@ describe("syncing", () => {
       tab.store.addRound("knoll-west", round(`typo-${lose}`, "2026-11-01"));
       tab.backend.loseNextReply = lose;
       await tab.sync.run();
-      tab.store.deleteRound("knoll-west", 0);
+      tab.store.deleteRound("knoll-west", `typo-${lose}`);
     };
     for (const lose of [false, true]) {
       await logAndDelete(lose);
@@ -324,7 +324,7 @@ describe("syncing", () => {
     tab.store.togglePlayed("knoll-west");
     tab.backend.loseNextReply = true;
     await tab.sync.run();
-    tab.store.deleteRound("ballyowen", 2);
+    tab.store.deleteRound("ballyowen", "typo");
     tab.store.addRound("ballyowen", round("fixed", "2026-11-01", 84));
     tab.store.togglePlayed("knoll-west");
     // The page may even be closed and opened again in between.
@@ -341,7 +341,7 @@ describe("syncing", () => {
     tab.store.addRound("ballyowen", round("one", "2026-11-01"));
     tab.backend.during = () => {
       tab.store.addRound("ballyowen", round("two", "2026-11-02"));
-      tab.store.deleteRound("ballyowen", 0);
+      tab.store.deleteRound("ballyowen", "r1");
       tab.store.togglePlayed("knoll-west");
     };
     await tab.sync.run();
@@ -442,7 +442,7 @@ describe("a sync that fails", () => {
     await vi.advanceTimersByTimeAsync(TIMEOUT);
     await run;
     expect(tab.sync.problem).toBe("offline");
-    tab.store.deleteRound("ballyowen", 2);
+    tab.store.deleteRound("ballyowen", "slow");
     answer();
     await vi.advanceTimersByTimeAsync(0);
     expect(serverIds("ballyowen")).toEqual(["r1", "r2"]);
@@ -521,6 +521,24 @@ describe("a sync that fails", () => {
     expect(tab.ids("knoll-west")).toEqual(["unsaved"]);
     expect(Object.keys(server.courses("al"))).toEqual(["ballyowen"]);
     expect(tab.saved().courses).toEqual(server.courses("al"));
+  });
+
+  it.each([
+    ["a sync", "sync", (tab: Tab) => tab.sync.run()],
+    ["adding the record", "add", (tab: Tab) => tab.sync.add()],
+  ])("has the page show what another tab saved as soon as %s reads it, not once the account answers", async (_, kind, start) => {
+    const storage = save(new MemoryStorage(), kind === "sync" ? {} : { "rock-spring": played() });
+    const tab = open("al", storage);
+    await tab.sync.run();
+    save(storage, { "knoll-west": played() }, { sync: tab.saved().sync });
+    tab.onUpdate.mockClear();
+    let shown = false;
+    tab.backend.during = () => {
+      shown = tab.onUpdate.mock.calls.some(([record]) => record);
+    };
+    await start(tab);
+    expect(tab.store.entry("knoll-west").played).toBe(true);
+    expect(shown).toBe(true);
   });
 
   it("carries on by itself when storage is full only for a moment during a sync", async () => {
@@ -811,7 +829,7 @@ describe("importing while linked", () => {
 
   it("brings back a round the account counted as deleted, and counts the replaced ones as deleted", async () => {
     const tab = await linked();
-    tab.store.deleteRound("ballyowen", 0);
+    tab.store.deleteRound("ballyowen", "r1");
     await tab.sync.run();
     expect(server.account("al").deleted).toEqual(["r1"]);
     tab.store.replace(backup);
@@ -841,7 +859,7 @@ describe("importing while linked", () => {
     expect(phone.sync.problem).toBe("offline");
     await laptop.sync.run();
     laptop.store.addRound("ballyowen", round("after", "2026-12-01"));
-    laptop.store.deleteRound("ballyowen", 1);
+    laptop.store.deleteRound("ballyowen", "old");
     await laptop.sync.run();
     await phone.sync.run();
     expect(serverIds("ballyowen")).toEqual(["r1", "after"]);
@@ -906,9 +924,9 @@ it("agrees on every device in the end, losing no round and bringing none back", 
         logged.add(id);
         tab.store.addRound(course, round(id));
       } else if (action < 0.75 && rounds.length > 0) {
-        const index = Math.floor(random() * rounds.length);
-        deleted.add(rounds[index]?.id ?? "");
-        tab.store.deleteRound(course, index);
+        const { id } = pick(rounds);
+        deleted.add(id);
+        tab.store.deleteRound(course, id);
       } else tab.store.togglePlayed(course);
     };
 

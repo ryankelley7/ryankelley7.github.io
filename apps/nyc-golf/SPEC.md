@@ -71,7 +71,8 @@ Course list (same features as the prototype)
 - An open course stays in the list until it is closed, even if logging a round or toggling played means it no longer matches the filters. Changing the status filter, region filter or search closes it if it no longer matches.
 - One tap on a course's toggle marks it played or unplayed. The toggle is a button that reads "Mark played", or "✓ Played" once the course is played.
 - Logging a round takes a date (defaults to today's local date), an optional score and optional notes. Logging marks the course played, resets the form to its defaults (date back to today, score and notes empty) and keeps the details open.
-- Deleting a round asks for confirmation first.
+- Deleting a round asks for confirmation first. The question gives the round's date, and its score when it has one, so two rounds on one date can be told apart.
+- A tap acts on what the page shows. If a sync or another tab has already deleted that round, or changed that played mark, the page is only brought up to date, and no other round or mark is touched. What a sync reads from another tab is shown at once, before the account answers.
 - Export downloads the whole record as JSON, including entries for courses not in the list. The file is named `nyc-golf-record-YYYY-MM-DD.json` with today's local date.
 
 Phone-first layout

@@ -167,11 +167,22 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
     return answer;
   }
 
+  // Reads the saved record again. The page shows any change at once, not when the sync has finished,
+  // because what is on it is what the person is about to tap.
+  function refresh(): void {
+    const before = view();
+    if (!store.refresh()) throw new SyncFailure("storage");
+    if (view() !== before) onUpdate(true);
+  }
+
+  // What the page shows of the record.
+  const view = () => `${isLinked()} ${store.hasUnsavedChanges} ${recordText(store.record.courses)}`;
+
   // Before a result is written: the same person is still signed in, and this browser's record is read
   // again. False means the result no longer belongs here and is dropped.
   function stillMine(): boolean {
     if (stopped || backend.person?.uid !== uid) return false;
-    if (!store.refresh()) throw new SyncFailure("storage");
+    refresh();
     return true;
   }
 
@@ -265,7 +276,7 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
   }
 
   async function pass(): Promise<void> {
-    if (!store.refresh()) throw new SyncFailure("storage");
+    refresh();
     if (isOthers()) return;
     if (store.sync) await syncLinked(store.sync);
     else await linkRecord();
@@ -279,7 +290,6 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
       timer = undefined;
       running = true;
       onUpdate(false);
-      const view = () => `${isLinked()} ${store.hasUnsavedChanges} ${recordText(store.record.courses)}`;
       const before = view();
       try {
         await work();
@@ -338,7 +348,7 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
     changed,
     add: () =>
       task(async () => {
-        if (!store.refresh()) throw new SyncFailure("storage");
+        refresh();
         if (!isUnlinked()) return void run();
         const start = courseMap(store.record.courses);
         const account = await transact((current) => {
