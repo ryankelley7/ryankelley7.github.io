@@ -29,10 +29,11 @@ export interface SignInSetup {
 }
 
 /**
- * The setup for a build mode, or null when signing in is hidden. Only a production build may reach
- * the live project. `npm run dev`, and a build in any other mode, use the local emulators.
+ * The setup for this copy of the page, or null when signing in is hidden. Only a production build may
+ * reach the live project. The dev server in any mode, `--mode production` included, and a build in
+ * any other mode use the local emulators. `built` says that this is a build (see vite.config.ts).
  */
-export function signInSetup(mode: string, live: FirebaseOptions = firebaseConfig): SignInSetup | null {
-  if (mode !== "production") return { config: emulatorConfig, emulators: true };
+export function signInSetup(mode: string, built: boolean, live: FirebaseOptions = firebaseConfig): SignInSetup | null {
+  if (!built || mode !== "production") return { config: emulatorConfig, emulators: true };
   return live.apiKey ? { config: live, emulators: false } : null;
 }

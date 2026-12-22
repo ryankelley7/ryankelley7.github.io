@@ -28,7 +28,7 @@ if (root) {
   };
   const app = mountApp(root, env);
   // The page is rendered and usable by now. Firebase is most of the app's size, so it loads after that.
-  const setup = signInSetup(import.meta.env.MODE);
+  const setup = signInSetup(import.meta.env.MODE, __BUILT__);
   if (setup) {
     mountGroup(app, env, async () => {
       const { createFirebaseBackend } = await import("./auth/firebase");

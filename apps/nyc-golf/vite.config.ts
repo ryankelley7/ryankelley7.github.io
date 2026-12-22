@@ -5,9 +5,12 @@ import { configDefaults, defineConfig } from "vitest/config";
 // checkout's own worktrees folder, anchored to this file, so a worktree still watches itself.
 const agentWorktrees = fileURLToPath(new URL("./.claude/worktrees/", import.meta.url));
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   // GitHub Pages serves the app at https://ryankelley7.github.io/nyc-golf/, so assets load from under that path.
   base: "/nyc-golf/",
+  // Whether this is a build, not the dev server. Vite's own PROD flag follows NODE_ENV instead, which the
+  // dev server can also run with. src/auth/config.ts keeps the dev server off the live Firebase project.
+  define: { __BUILT__: JSON.stringify(command === "build") },
   optimizeDeps: { entries: ["index.html"] },
   server: { watch: { ignored: (path: string) => path.startsWith(agentWorktrees) } },
   test: {
@@ -16,4 +19,4 @@ export default defineConfig({
     // CI already rejects a leftover .only; reject it locally too so verify gives the same answer.
     allowOnly: false,
   },
-});
+}));
