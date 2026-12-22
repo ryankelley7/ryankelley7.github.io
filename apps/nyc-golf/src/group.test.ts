@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountApp } from "./app";
 import { EMAIL_KEY } from "./auth/link";
+import { BackendError } from "./backend";
 import { COURSES } from "./courses";
 import { FakeBackend, FakeServer } from "./fake-backend";
 import { mountGroup } from "./group";
@@ -948,4 +949,243 @@ it("gives every control in the section a name", async () => {
       expect(button.getAttribute("aria-label") ?? button.textContent).toBeTruthy();
     }
   }
+});
+
+describe("keyboard focus", () => {
+  /** The data-focus key of the focused control or heading, or its id. "" when nothing has focus. */
+  const focused = () => {
+    const el = document.activeElement;
+    return el instanceof HTMLElement && el !== document.body ? (el.dataset.focus ?? el.id) : "";
+  };
+  type Page = Awaited<ReturnType<typeof mount>>;
+  /** Presses a button. A keyboard or a mouse focuses it first, and Safari on an iPhone does not. */
+  const tap = async (page: Page, label: string, focusFirst = true) => {
+    if (focusFirst) page.find(label)?.focus();
+    await page.press(label);
+  };
+  const type = (page: Page, name: string, value: string) => {
+    const input = page.one<HTMLInputElement>(`[data-part="friends"] input[name="${name}"]`);
+    input.focus();
+    input.value = value;
+  };
+
+  describe.each([
+    ["when the tapped button takes focus", true],
+    ["when it does not, as on an iPhone", false],
+  ])("follows the person's own tap, %s", (_, focusFirst) => {
+    it("to the invite code after signing in with Google", async () => {
+      const page = await mount();
+      await tap(page, "Continue with Google", focusFirst);
+      expect(focused()).toBe("group:code");
+    });
+
+    it("to the heading after signing in with Google as someone who has joined", async () => {
+      server.addMember("al", "Al");
+      const page = await mount();
+      await tap(page, "Continue with Google", focusFirst);
+      expect(focused()).toBe("group:heading");
+    });
+
+    it("to the question about this browser's record after joining, and shows all of it", async () => {
+      const scrolled = vi.fn<(this: Element) => void>();
+      Element.prototype.scrollIntoView = scrolled;
+      cleanUp.push(() => Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
+      const page = await mount({ person: AL, courses: { ballyowen: played() } });
+      type(page, "code", "Birdie-Fescue-41");
+      await tap(page, "Join the group", focusFirst);
+      expect(focused()).toBe("group:question");
+      expect(document.activeElement?.textContent).toBe("Add this browser's record to your account?");
+      expect(scrolled.mock.contexts.at(-1)).toBe(page.one(".notice-warning"));
+    });
+
+    it("to the heading after joining when there is nothing to ask", async () => {
+      const page = await mount({ person: AL });
+      type(page, "code", "Birdie-Fescue-41");
+      await tap(page, "Join the group", focusFirst);
+      expect(focused()).toBe("group:heading");
+    });
+
+    it("to the name field on Change name, and back to the button on Cancel and after saving", async () => {
+      server.addMember("al", "Al");
+      const page = await mount({ person: AL });
+      await tap(page, "Change name", focusFirst);
+      expect(focused()).toBe("group:name");
+      await tap(page, "Cancel", focusFirst);
+      expect(focused()).toBe("group:rename");
+      await tap(page, "Change name", focusFirst);
+      type(page, "name", "Alex");
+      await tap(page, "Save name", focusFirst);
+      expect(focused()).toBe("group:rename");
+    });
+
+    it("to the name field when saving a name finds that the record is gone", async () => {
+      server.addMember("al", "Al");
+      const page = await mount({ person: AL });
+      await tap(page, "Change name", focusFirst);
+      server.records.delete("al");
+      await tap(page, "Save name", focusFirst);
+      expect(page.text()).toContain("Your invite code was accepted.");
+      expect(focused()).toBe("group:name");
+    });
+
+    it("to whose record this browser holds, and to the heading after signing out from there", async () => {
+      server.addMember("al", "Al");
+      server.addMember("sam", "Sam", { ballyowen: played() });
+      const { storage } = await mount({ person: SAM });
+      const page = await mount({ storage });
+      await tap(page, "Continue with Google", focusFirst);
+      expect(focused()).toBe("group:question");
+      expect(document.activeElement?.textContent).toBe("This browser holds Sam's record");
+      await tap(page, "Sign out", focusFirst);
+      expect(focused()).toBe("group:heading");
+    });
+
+    it("to the join form when Refresh finds that the person was removed", async () => {
+      server.addMember("al", "Al");
+      const page = await mount({ person: AL });
+      server.remove("al");
+      await tap(page, "Refresh", focusFirst);
+      expect(focused()).toBe("group:code");
+    });
+
+    it("to Try again while the account cannot be reached, then to the question", async () => {
+      server.addMember("al", "Al");
+      const page = await mount({
+        person: AL,
+        courses: { ballyowen: played() },
+        load: (backend) => {
+          backend.fail = "offline";
+          return Promise.resolve(backend);
+        },
+      });
+      await tap(page, "Try again", focusFirst);
+      expect(focused()).toBe("group:enter");
+      page.backend.fail = null;
+      await tap(page, "Try again", focusFirst);
+      expect(focused()).toBe("group:question");
+    });
+
+    it("to a question that a sync raises when it is tried again", async () => {
+      server.addMember("al", "Al");
+      const page = await mount({
+        person: AL,
+        courses: { ballyowen: played() },
+        load: (backend) => {
+          vi.spyOn(backend, "updateAccount").mockRejectedValueOnce(new BackendError("offline"));
+          return Promise.resolve(backend);
+        },
+      });
+      expect(page.text()).toContain("Not synced: your account could not be reached.");
+      await tap(page, "Try again", focusFirst);
+      expect(focused()).toBe("group:question");
+    });
+  });
+
+  it("goes to the invite code, or to the address it asks for, when the person opens a sign-in link", async () => {
+    window.history.replaceState(null, "", linkFor("al@example.test"));
+    const storage = new MemoryStorage();
+    storage.setItem(EMAIL_KEY, "al@example.test");
+    await mount({ storage });
+    expect(focused()).toBe("group:code");
+
+    window.history.replaceState(null, "", linkFor("al@example.test"));
+    const page = await mount();
+    expect(focused()).toBe("group:email");
+    type(page, "email", "sam@example.test");
+    await tap(page, "Sign in");
+    expect(page.text()).toContain("This sign-in link was sent to a different email address.");
+    expect(focused()).toBe("group:email");
+    type(page, "email", "al@example.test");
+    await tap(page, "Sign in");
+    expect(focused()).toBe("group:code");
+  });
+
+  it("goes to the email field when the person asks for a new link", async () => {
+    window.history.replaceState(null, "", linkFor("al@example.test"));
+    const page = await mount();
+    await tap(page, "Send a new link");
+    expect(page.find("Email me a link")).toBeDefined();
+    expect(focused()).toBe("group:email");
+  });
+
+  it("stays put when signing in or saving a name does not work", async () => {
+    server.addMember("al", "Al");
+    const page = await mount();
+    page.backend.failSignIn = "popup-closed";
+    await tap(page, "Continue with Google");
+    expect(focused()).toBe("group:google");
+    page.backend.setPerson(AL);
+    await settle();
+    await tap(page, "Change name");
+    page.backend.fail = "offline";
+    await tap(page, "Save name");
+    expect(focused()).toBe("group:save-name");
+  });
+
+  it("is not taken by a page load, whatever that finds", async () => {
+    server.addMember("sam", "Sam");
+    for (const person of [null, AL, SAM]) {
+      await mount({ person, courses: { ballyowen: played() } });
+      expect(focused(), person?.uid).toBe("");
+    }
+  });
+
+  it("is not taken by a sync, a refresh or a sign-in that the person did not start here", async () => {
+    server.addMember("al", "Al");
+    const page = await mount();
+    page.one("#search").focus();
+    page.backend.setPerson(AL);
+    await settle();
+    expect(page.text()).toContain("You are signed in as Al.");
+    expect(focused()).toBe("search");
+    // The record is deleted and made again, so the next sync has a question.
+    page.toggleFor("Ballyowen").click();
+    server.records.delete("al");
+    server.addMember("al", "Al");
+    await vi.advanceTimersByTimeAsync(SYNC_DELAY);
+    expect(page.find("Add to my account")).toBeDefined();
+    expect(focused()).toBe("search");
+    server.remove("al");
+    vi.setSystemTime(Date.now() + 61_000);
+    await setVisible(true);
+    expect(page.all('input[name="code"]')).toHaveLength(1);
+    expect(focused()).toBe("search");
+  });
+
+  it("stops following once the person's own step is done", async () => {
+    server.addMember("al", "Al");
+    const page = await mount();
+    await tap(page, "Continue with Google");
+    (document.activeElement as HTMLElement).blur();
+    page.backend.setPerson(null);
+    await settle();
+    expect(page.text()).toContain("You are signed out.");
+    expect(focused()).toBe("");
+  });
+
+  it("is left alone when the person has moved on while signing in", async () => {
+    const page = await mount();
+    page.backend.during = () => page.one("#search").focus();
+    await tap(page, "Continue with Google");
+    expect(page.all('input[name="code"]')).toHaveLength(1);
+    expect(focused()).toBe("search");
+  });
+
+  it("stays in the section when something else takes away the control that has it", async () => {
+    server.addMember("al", "Al");
+    const page = await mount({ person: AL });
+    page.find("Refresh")?.focus();
+    page.backend.setPerson(null);
+    await settle();
+    expect(page.text()).toContain("You are signed out.");
+    expect(focused()).toBe("group:heading");
+  });
+
+  it("goes to the next control in the section once the question is answered", async () => {
+    server.addMember("al", "Al");
+    const page = await mount({ person: AL, courses: { ballyowen: played() } });
+    await tap(page, "Add to my account");
+    expect(page.text()).toContain("Your record is synced.");
+    expect(focused()).toBe("group:rename");
+  });
 });

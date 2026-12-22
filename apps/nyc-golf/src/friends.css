@@ -1,6 +1,8 @@
 /* The Friends section. It reuses the buttons, cards, notices and colors in styles.css. */
 
 .friends p { margin: 0 0 12px; }
+/* Focus moves to a heading only to show and read out what a tap brought up. Nothing in it can be pressed. */
+.friends h2:focus-visible { outline: none; }
 .friends .notice p { margin: 0; }
 .friends .cards + p { margin-top: 12px; }
 .friends [data-group="question"], .friends [data-group="status"], .friends [data-group="message"] { margin-bottom: 12px; }

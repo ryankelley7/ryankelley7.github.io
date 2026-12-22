@@ -172,23 +172,25 @@ export function mountApp(root: HTMLElement, env: AppEnv): App {
   const recordOption = sortSelect.querySelector<HTMLOptionElement>('[value="record"]');
 
   // Controls a keyboard user can be on, in page order, each named by a data-focus key.
-  const focusables = () =>
-    [...root.querySelectorAll<HTMLElement>("[data-focus]")].filter((el) => el.closest("[hidden]") === null);
+  const focusables = (within: HTMLElement) =>
+    [...within.querySelectorAll<HTMLElement>("[data-focus]")].filter((el) => el.closest("[hidden]") === null);
 
   // Re-rendering replaces elements, so focus is carried over by each control's data-focus key.
   // When the focused control is gone or hidden, focus moves to the nearest control that came
-  // after it, or else before it, so keyboard and screen reader users keep their place.
+  // after it, or else before it, so keyboard and screen reader users keep their place. It never
+  // leaves the Friends section, whose forms come and go, because the page would scroll away from it.
   function keepingFocus(update: () => void): void {
     const active = root.ownerDocument.activeElement;
     const focused = active instanceof HTMLElement && root.contains(active) ? active : null;
     const key = focused?.dataset.focus;
-    const before = key === undefined ? [] : focusables().map((el) => el.dataset.focus);
+    const within = focused?.closest<HTMLElement>('[data-part="friends"]') ?? root;
+    const before = key === undefined ? [] : focusables(within).map((el) => el.dataset.focus);
     const caret = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd] : null;
     update();
     if (!focused || key === undefined || (focused.isConnected && focused.closest("[hidden]") === null)) return;
     const at = before.indexOf(key);
     const candidates = [key, ...before.slice(at + 1), ...before.slice(0, at).reverse()];
-    const now = new Map(focusables().map((el) => [el.dataset.focus, el]));
+    const now = new Map(focusables(within).map((el) => [el.dataset.focus, el]));
     const next = candidates.map((candidate) => now.get(candidate)).find((el) => el !== undefined);
     next?.focus();
     // A field someone is typing in keeps the caret where it was. Only text fields have one.

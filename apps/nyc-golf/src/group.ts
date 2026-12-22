@@ -26,6 +26,16 @@ type Stage =
   | "name" // the invite code was accepted, but there is no record yet
   | "joined";
 
+// Where focus goes when the person's own tap brings up a stage, by data-focus key. For the others it
+// goes to the section's heading, or to the question about this browser's record when there is one.
+const FIRST: Partial<Record<Stage, string>> = {
+  unavailable: "group:load",
+  link: "group:email",
+  unreached: "group:enter",
+  join: "group:code",
+  name: "group:name",
+};
+
 const SIGN_IN_FAILURES: Partial<Record<FailureCode, string>> = {
   offline: "The sign-in service could not be reached. Check your connection and try again.",
   address: "Signing in does not work at this address. The record in this browser works as before.",
@@ -93,6 +103,9 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
   let typedName = "";
   // A form or button is waiting for an answer, so a second tap does nothing.
   let busy = false;
+  // The person's own tap in this section is moving it to another stage, so focus goes there with it.
+  // A page load, a sync in the background and another tab never move focus.
+  let following = false;
 
   // --- What the rest of the page shows ---
 
@@ -118,7 +131,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
 
   // --- Rendering ---
 
-  section.innerHTML = `<h2 id="friends-heading">Friends</h2>
+  section.innerHTML = `<h2 id="friends-heading" tabindex="-1" data-focus="group:heading">Friends</h2>
     ${["message", "main", "question", "status", "person", "board"].map((name) => `<div data-group="${name}"></div>`).join("")}`;
   section.hidden = false;
 
@@ -216,7 +229,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     if (!question) return "";
     const box = (heading: string, text: string, buttons: string) =>
       `<section class="notice notice-warning" aria-labelledby="question-heading">
-        <h2 id="question-heading">${heading}</h2>${text}<div class="group-actions">${buttons}</div>
+        <h2 id="question-heading" tabindex="-1" data-focus="group:question">${heading}</h2>${text}<div class="group-actions">${buttons}</div>
       </section>`;
     if (question.kind === "add") {
       return box(
@@ -306,6 +319,30 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     busy = false;
     if (next === "joined") app.render();
     else leaveGroup();
+    if (following) moveTo(sync?.question ? "group:question" : (FIRST[next] ?? "group:heading"));
+    if (next !== "loading" && next !== "checking") following = false;
+  }
+
+  // Moves focus to what the person's own tap has brought up, so that a phone shows it and a screen
+  // reader reads it. Someone who has gone on to another part of the page is left there.
+  function moveTo(key: string): void {
+    const { activeElement, body } = page.document;
+    if (activeElement !== null && activeElement !== body && !section.contains(activeElement)) return;
+    const target = section.querySelector<HTMLElement>(`[data-focus="${key}"]`);
+    target?.focus();
+    // Focus only brings the heading of a question into view, and its buttons matter as much.
+    target?.closest(".notice")?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  // Syncs because the person asked for it, or has just come in. If that raises a question about this
+  // browser's record, focus goes to it, unless they are typing by then.
+  async function syncAndAsk(): Promise<void> {
+    const current = sync;
+    if (!current) return;
+    const asked = current.question !== null;
+    await current.run();
+    if (current !== sync || asked || !current.question) return;
+    if (!(page.document.activeElement instanceof HTMLInputElement)) moveTo("group:question");
   }
 
   // Friends' records are only for someone in the group, so leaving this stage drops them.
@@ -342,6 +379,8 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       dropLink();
       void enter();
     } else if (backend?.isLink(page.location.href)) {
+      // Opening the link is how this person signs in, so it counts as a tap here.
+      following = true;
       void openLink(email.get());
     } else {
       show("signed-out", wasSignedIn ? "You are signed out. Your record is still in this browser." : "");
@@ -399,8 +438,9 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       }
       sync = createSync({ store, backend, uid: who, onUpdate: syncUpdated, onGone: () => void enter() });
       setFriends(accounts);
+      const followed = following;
       show("joined");
-      void sync.run();
+      void (followed ? syncAndAsk() : sync.run());
     } catch (error) {
       if (uid !== who) return;
       show("unreached", UNREACHED[codeOf(error)] ?? "", true);
@@ -419,23 +459,27 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     if (!group.viewing) viewingUid = null;
   }
 
-  async function refresh(): Promise<void> {
+  async function refresh(tapped = false): Promise<void> {
     const who = uid;
     if (!backend || refreshing || stage !== "joined") return;
     refreshing = true;
+    const again = () => {
+      following = tapped;
+      void enter();
+    };
     update();
     try {
       const accounts = await answerInTime(backend.group());
       if (uid !== who || stage !== "joined") return;
       refreshing = false;
-      if (!accounts.has(uid ?? "")) return void enter();
+      if (!accounts.has(uid ?? "")) return again();
       setFriends(accounts);
       app.render();
     } catch (error) {
       if (uid !== who || stage !== "joined") return;
       refreshing = false;
       // The rules let only members read, so this may mean that the person has been removed.
-      if (codeOf(error) === "denied") return void enter();
+      if (codeOf(error) === "denied") return again();
       notRefreshed = true;
       update();
     }
@@ -467,7 +511,8 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
 
   async function continueWithGoogle(): Promise<void> {
     if (!backend) return;
-    // Nothing may come before this call, or a phone no longer counts it as part of the tap.
+    following = true;
+    // Nothing slow may come before this call, or a phone no longer counts it as part of the tap.
     const popup = backend.signInWithGoogle();
     say("");
     update();
@@ -476,6 +521,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     } catch (error) {
       const code = codeOf(error);
       if (code === "popup-replaced" || uid !== null) return;
+      following = false;
       say(signInFailed(code), true);
       update();
     }
@@ -547,6 +593,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
         // Only joining makes the document.
         await saveName(who, name, { name, record: recordText({}), deleted: [] });
         if (uid !== who) return;
+        following = true;
         await enter();
       },
       (code) => {
@@ -556,15 +603,15 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     );
   }
 
-  function rename(name: string): Promise<void> {
+  async function rename(name: string): Promise<void> {
     const problem = nameProblem(name);
     const who = uid;
     if (problem || who === null) {
       say(problem, true);
       update();
-      return Promise.resolve();
+      return;
     }
-    return request(
+    await request(
       "Saving your name…",
       async () => {
         const saved = await saveName(who, name, null);
@@ -573,6 +620,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
           // The document is gone. Making an empty one here would look, to this person's other
           // devices, like their record. The next step makes it, once this browser has let go of it.
           typedName = name;
+          following = true;
           return enter();
         }
         friends = friends.map((friend) => (friend.uid === who ? { ...friend, name } : friend));
@@ -584,6 +632,14 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       (code) =>
         code === "denied" ? "That name could not be saved." : "Your name was not changed: your account could not be reached.",
     );
+    if (uid === who && stage === "joined" && !renaming) moveTo("group:rename");
+  }
+
+  function setRenaming(on: boolean): void {
+    renaming = on;
+    say("");
+    update();
+    moveTo(on ? "group:name" : "group:rename");
   }
 
   function signOut(): Promise<void> {
@@ -599,9 +655,13 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
             : "Some changes have not synced to your account. Sign out anyway? They stay in this browser and will sync the next time you sign in here.";
           if (!env.confirm(text)) return say("");
         }
+        following = true;
         await backend?.signOut();
       },
-      () => "Signing out did not work. Try again.",
+      () => {
+        following = false;
+        return "Signing out did not work. Try again.";
+      },
     );
   }
 
@@ -622,13 +682,16 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
         void continueWithGoogle();
         break;
       case "load":
+        following = true;
         void start();
         break;
       case "new-link":
         dropLink();
         show("signed-out");
+        moveTo("group:email");
         break;
       case "enter":
+        following = true;
         void enter();
         break;
       case "sign-out":
@@ -641,16 +704,14 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
         void sync?.useAccount();
         break;
       case "sync":
-        void sync?.run();
+        void syncAndAsk();
         break;
       case "refresh":
-        void refresh();
+        void refresh(true);
         break;
       case "rename":
       case "keep-name":
-        renaming = target.dataset.action === "rename";
-        say("");
-        update();
+        setRenaming(target.dataset.action === "rename");
         break;
       case "friend":
         view(target.dataset.uid ?? null);
@@ -670,6 +731,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
         void sendLink(field(form, "email"));
         break;
       case "link":
+        following = true;
         void openLink(field(form, "email"));
         break;
       case "join":
