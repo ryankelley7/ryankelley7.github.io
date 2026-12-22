@@ -83,6 +83,7 @@ Signing in
 - Email sign-in sends a link to the address typed. The app keeps that address in localStorage as `nyc-golf-email-v1` until sign-in finishes, so opening the link in the same browser signs the person in with no more typing. Opened in another browser, the app asks for the address again. The link's parameters are removed from the page address once used.
 - The same email address gives the same account through Google or a link. If Firebase refuses Google because the address already signs in by link, the app says to use an email link instead.
 - The person stays signed in on that browser until they sign out.
+- Nothing in sign-in or sync depends on the host. Email links return to whatever address the app is open at, the site's address is not written into the sign-in code, and a new address needs only an entry in Firebase's authorized domains. The same build works on GitHub Pages and on Vercel.
 - The project stays on Firebase's free Spark plan, which sends at most 5 sign-in emails a day for the whole project. Google is therefore the first, larger option. When the limit is reached, the app says that no more sign-in emails can be sent today and suggests Google.
 
 Joining the group
@@ -141,7 +142,7 @@ Checks
 - `npm run dev` uses the local emulators, never the live project.
 
 Firebase setup (Ryan, before merge)
-- The agent gives the steps and does not do them: create the project on the Spark plan, register the web app and share its config, turn on Google and email-link sign-in with one account per email address (the console offers email links only with email and password sign-in switched on, which the app does not use), add `ryankelley7.github.io` as an authorized domain, create the Firestore database in a US East location, add `config/invite` with a random code of at least 12 characters (the rules cannot slow down guessing), and deploy the rules with `npx firebase deploy --only firestore`.
+- The agent gives the steps and does not do them: create the project on the Spark plan, register the web app and share its config, turn on Google and email-link sign-in with one account per email address (the console offers email links only with email and password sign-in switched on, which the app does not use), add `ryankelley7.github.io` as an authorized domain (and the Vercel address when the site moves), create the Firestore database in a US East location, add `config/invite` with a random code of at least 12 characters (the rules cannot slow down guessing), and deploy the rules with `npx firebase deploy --only firestore`.
 - Google's sign-in screen shows the project's `firebaseapp.com` name and the support email chosen in the console, so both should be ones Ryan is happy for friends to see.
 - The rules must be deployed before the pull request is merged. Merging deploys only the page.
 
@@ -150,6 +151,7 @@ Hosting
 - The repo's deploy workflow, `.github/workflows/deploy.yml`, builds every app with `scripts/build-site`, which places this one at `/nyc-golf/`, and deploys the whole site to GitHub Pages on every push to main, one deploy at a time. Ryan approved deploys on merge on 2026-12-17.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request. Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
 - The app shares the `ryankelley7.github.io` origin, and so its localStorage, with the personal site and any other project served there. Every localStorage key the app stores starts with `nyc-golf-`, and it ignores storage changes to keys that are not its own.
+- Ryan said on 2026-12-22 that the site will probably move to Vercel. That is a separate change, planned for after this one is live and before friends are invited, so that friends only ever learn one address. A browser keeps a separate record for each address, and signing in is what carries a record across: sign in at the old address, then at the new one. The old address therefore has to keep serving the app until everyone with a record there has signed in.
 - GitHub Pages serves static files only. Compared with Firebase Hosting, that brings the limits below. Ryan accepted them on 2026-12-17 and will move the app to another host when one of them blocks a feature.
   - No redirect sign-in. Google sign-in by redirect fails in browsers that block third-party storage, such as Safari, unless the app runs on its Firebase auth domain, which needs Firebase Hosting. Sign-in uses a popup instead. `ryankelley7.github.io` must be one of Firebase Auth's authorized domains, and Google's sign-in screen names the project's `firebaseapp.com` domain, not Ryan's site. Email-link sign-in is unaffected.
   - No preview deploys. A pull request cannot be tried at its own URL before merge. It is checked locally with `npm run dev` (`npm run dev -- --host` opens it to a phone on the same Wi-Fi), and the live site changes only when main does.
@@ -189,10 +191,12 @@ Hosting
 - A record over 250,000 characters: it is not synced, and the app says why. The browser still saves it.
 - The person was removed from the group: friends' records disappear, their own record stays in the browser, and the join form shows again.
 - Two friends with the same name: both are listed.
+- The app is opened at an address that is not an authorized domain: signing in fails with a message saying it does not work at this address, and the browser's record works as before.
 - No friends have joined yet: the leaderboard shows only the person, and says how to invite others.
 
 ## Out of scope
 
+- Moving the site to Vercel, its preview deploys, and serving Firebase's sign-in pages from the site's own address so that Google's screen names it. Those come with the move.
 - More than one group, roles, or managing the code and members inside the app. Ryan uses the Firebase console.
 - Leaving the group or deleting an account from the app. Ryan does it in the console when asked.
 - Hiding notes, single rounds or a whole record from the group.
