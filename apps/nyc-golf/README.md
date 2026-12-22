@@ -19,7 +19,7 @@ npm run dev   # serves the app at http://localhost:5173/nyc-golf/
 ./scripts/verify
 ```
 
-Runs this project's tests, typecheck, lint and production build. CI runs it through the root `scripts/verify` on every pull request that changes this folder or anything outside `apps/`, and on every push to main.
+Runs this project's tests, typecheck, lint and production build. Some tests drive the Google Chrome installed on your machine. If it lives somewhere unusual, set `CHROME_PATH` to its binary. CI runs it through the root `scripts/verify` on every pull request that changes this folder or anything outside `apps/`, and on every push to main.
 
 ## Working on this repo
 

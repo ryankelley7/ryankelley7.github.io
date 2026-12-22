@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mountApp, type AppEnv } from "./app";
 import { COURSES } from "./courses";
 import { CORRUPT_PREFIX, RECORD_KEY } from "./record";
@@ -7,6 +7,23 @@ import { MemoryStorage } from "./test-helpers";
 
 // 17 December 2026, 9:30 in the morning, local time.
 const NOW = new Date(2026, 11, 17, 9, 30);
+
+// The page reaches storage only through the store module, which gets it from AppEnv. In these tests
+// any use of the browser's own localStorage throws and is counted, so code that goes around the
+// store fails them even if it catches the error.
+const directUse = vi.fn((): never => {
+  throw new Error("The page used localStorage directly instead of going through src/record.ts.");
+});
+beforeAll(() => {
+  const traps = { get: directUse, set: directUse, has: directUse, ownKeys: directUse, deleteProperty: directUse };
+  vi.stubGlobal("localStorage", new Proxy({}, traps));
+});
+afterEach(() => {
+  expect(directUse).not.toHaveBeenCalled();
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 
 function setup(options: { wide?: boolean; saved?: unknown; storage?: MemoryStorage } = {}) {
   const storage = options.storage ?? new MemoryStorage();
@@ -244,6 +261,7 @@ describe("table at 640px and wider", () => {
     expect(all("li.card")).toHaveLength(0);
     expect(all("tr.course")).toHaveLength(50);
     expect(one("tr.detail").textContent).toContain("crystalgolfresort.com/golf/courses/ballyowen");
+    expect(byText("button.name", "Ballyowen").closest("tr")?.nextElementSibling).toBe(one("tr.detail"));
     setWide(false);
     expect(all("li.card")).toHaveLength(50);
   });
@@ -390,6 +408,17 @@ describe("open course and filters", () => {
     expect(all(".details")).toHaveLength(0);
   });
 
+  it.each([
+    ["status", "Played"],
+    ["region", "NYC (0/1)"],
+  ])("closes when a new %s filter hides it", (_, chip) => {
+    const { byText, all, listed } = setup();
+    byText("button.name", "Rock Spring").click();
+    byText("button.chip", chip).click();
+    expect(listed()).not.toContain("Rock Spring");
+    expect(all(".details")).toHaveLength(0);
+  });
+
   it("stays open when the selected chip is tapped again, since the filter has not changed", () => {
     const { byText, all } = setup();
     byText("button.chip", "Still to play").click();
@@ -528,6 +557,16 @@ describe("escaping", () => {
     byText("button.name", "Ballyowen").click();
     expect(one(".rounds .notes").textContent).toBe(attack);
     expect(one(".rounds").querySelector("img")).toBeNull();
+  });
+
+  it("keeps notes typed in the form as text when the list re-renders", () => {
+    const attack = '"><img src=x onerror="alert(1)">';
+    const { byText, one, root, toggleFor } = setup();
+    byText("button.name", "Ballyowen").click();
+    one<HTMLInputElement>('[name="notes"]').value = attack;
+    toggleFor("Rock Spring").click();
+    expect(one<HTMLInputElement>('[name="notes"]').value).toBe(attack);
+    expect(root.querySelector("img")).toBeNull();
   });
 });
 
