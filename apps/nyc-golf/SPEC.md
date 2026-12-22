@@ -121,6 +121,7 @@ Friends' records (joined people only)
 - Tapping a friend in the leaderboard shows their record in the course list and the stats, under a line naming them with a "Back to my record" button. Filters, search and sort work as usual. Nothing in it can be changed: the played marks are not buttons, and the round form, delete controls and import are hidden.
 - Unlisted course ids are ignored, as they are for the person's own record.
 - Friends' records are loaded when the page loads, when it becomes visible again at least a minute after the last load, and from a Refresh button. They are not saved in the browser.
+- The new screens reuse the app's existing buttons, chips, cards and notices and add no new colors, so a restyle of the app covers them.
 - Friends' names, notes and records are untrusted input. Each record goes through the record validator, and all text is HTML-escaped.
 
 Backend
