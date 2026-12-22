@@ -65,9 +65,15 @@ const controlsOf = (page: Page) =>
       }),
   );
 
-/** The text sizes at which the page is wider than the window. */
+/**
+ * The text sizes at which the page is wider than the window. The page uses each device's own font, and
+ * some are much wider than others, so the letters are spaced out to stand in for the widest.
+ */
 async function sizesThatScrollSideways(page: Page): Promise<string[]> {
   const sizes: string[] = [];
+  // Buttons and fields do not take their letter spacing from the page. The serif font comes with the site.
+  const inDeviceFont = "*:not(.serif, .serif *, h1, h1 *, h2, h2 *, h3, h3 *)";
+  await page.addStyleTag({ content: `${inDeviceFont} { letter-spacing: 0.1em !important; }` });
   for (const size of ["16px", "20px", "24px"]) {
     const wider = await page.evaluate((fontSize) => {
       const { documentElement } = document;
