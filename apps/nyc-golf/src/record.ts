@@ -2,7 +2,7 @@
 // reads or writes it in localStorage, and its validator is the one definition of a well-formed
 // record: loading, import, the round form and sync all use it.
 
-import { carryOver } from "./merge";
+import { carryOver, changedIds, keepsAll, renameRounds } from "./merge";
 
 export const RECORD_KEY = "nyc-golf-record-v1";
 // Unreadable saved data is copied to this prefix plus an ISO timestamp before it is replaced.
@@ -261,7 +261,7 @@ export interface RecordStore {
   readonly hasUnsavedChanges: boolean;
   /** The account this browser's record is linked to, or null. */
   readonly sync: SyncState | null;
-  /** The person this browser's record belongs to, known even when `sync` has been lost. */
+  /** The person this record belongs to, known even when `sync` has been lost. */
   readonly owner: Owner | null;
   /** Reads the saved record. Unreadable data is backed up and replaced with an empty record. */
   load(): void;
@@ -307,8 +307,12 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
   let saveBlocked = false;
   let saveFailed = false;
   let unsaved = false;
-  // What this tab last read or saved, to tell whether another tab has saved something since.
-  let last: { text: string | null; courses: Courses; replace?: string } = { text: null, courses: courseMap() };
+  // An import has not been saved yet. Once it can be, it replaces whatever is saved by then.
+  let imported = false;
+  // What this tab last read or saved, to tell whether another tab has saved something since, and
+  // whose record that was, or null when nobody is known to own it.
+  let last: { text: string | null; courses: Courses } = { text: null, courses: courseMap() };
+  let mine: Owner | null = null;
   const listeners: (() => void)[] = [];
 
   // Writes a record and its link in one go, so the two can never disagree, and says whether it was written.
@@ -317,44 +321,55 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     try {
       const text = JSON.stringify({ version: 1, courses, ...(link && { sync: link }) });
       storage().setItem(RECORD_KEY, text);
-      last = { text, courses: courseMap(courses), replace: link?.replace };
+      last = { text, courses: courseMap(courses) };
+      imported = false;
       return true;
     } catch {
       return false;
     }
   }
 
-  // Saves a change made here. A change that cannot be written stays in memory, unsaved.
-  function save(): void {
-    unsaved = unsaved ? !saveAgain() : !put(record.courses, sync);
+  // Runs after every change made here. One that cannot be saved stays in memory, unsaved.
+  function changed(): void {
+    unsaved = !save();
     saveFailed = unsaved && !saveBlocked;
     for (const listener of listeners) listener();
   }
 
-  // Saves the record when an earlier change in it could not be saved. If another tab has saved since,
-  // this tab's changes are made to what it saved, so neither is lost. They stay unsaved when that
-  // record is linked to someone else, or can no longer be read.
-  function saveAgain(): boolean {
+  // Saves the record in memory. If another tab has saved since this one last did, this tab's changes
+  // are made to what it saved, so neither is lost. Returns false, leaving them unsaved, when that
+  // record belongs to someone else or can no longer be read.
+  function save(): boolean {
     let text: string | null;
     try {
       text = storage().getItem(RECORD_KEY);
     } catch {
       return false;
     }
-    let courses = record.courses;
-    let link = sync;
+    let saved: { courses: Courses; sync: SyncState | null } = { courses: last.courses, sync };
+    const merge = text !== null && text !== last.text && !imported;
     if (text !== null && text !== last.text) {
-      const saved = parseSaved(text);
-      if (!saved.ok || saved.value.sync?.uid !== sync?.uid) return false;
-      // An import that could not be saved replaces whatever is there, so it is saved as it is.
-      if (sync?.replace === last.replace) {
-        courses = carryOver(last.courses, record.courses, saved.value.record.courses);
-        link = saved.value.sync;
-      }
+      const parsed = parseSaved(text);
+      if (!parsed.ok) return false;
+      saved = { courses: parsed.value.record.courses, sync: parsed.value.sync };
     }
+    // An older version of the page drops the ids of rounds, and adding a record to an account can change them.
+    const ids = changedIds(last.courses, saved.courses);
+    const before = renameRounds(last.courses, ids);
+    const owner = saved.sync ?? savedOwner();
+    if (owner?.uid !== mine?.uid) {
+      // Another page may have cleared localStorage. Otherwise the record has to be the one this tab
+      // was showing, which nobody owned until another tab linked it to an account.
+      const cleared = text === null && !owner;
+      if (!cleared && (mine || !keepsAll(before, saved.courses))) return false;
+    }
+    const courses = merge ? carryOver(before, renameRounds(record.courses, ids), saved.courses) : record.courses;
+    const link = merge ? saved.sync : sync;
     if (!put(courses, link)) return false;
     record = { version: 1, courses: courseMap(courses) };
     sync = link;
+    if (mine && !owner) putOwner(mine);
+    mine = currentOwner();
     unsaved = false;
     saveFailed = false;
     return true;
@@ -403,8 +418,10 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
 
   function load(): void {
     unsaved = false;
+    imported = false;
     record = emptyRecord();
     sync = null;
+    mine = savedOwner();
     let raw: string | null;
     try {
       raw = storage().getItem(RECORD_KEY);
@@ -416,7 +433,8 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     const parsed = parseSaved(raw);
     if (parsed.ok) {
       ({ record, sync } = parsed.value);
-      last = { text: raw, courses: courseMap(record.courses), replace: sync?.replace };
+      last = { text: raw, courses: courseMap(record.courses) };
+      mine = currentOwner();
       // New ids are saved straight away, so that every later read finds the same ones. If that
       // fails, nothing the person did is lost, so there is nothing to tell them.
       if (parsed.value.newIds) put(record.courses, sync);
@@ -440,6 +458,19 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     }
   }
 
+  function putOwner({ uid, name }: Owner): void {
+    try {
+      storage().setItem(OWNER_KEY, JSON.stringify({ uid, name }));
+    } catch {
+      // A link saved with the record names the owner too, and the next sync tries this again.
+    }
+  }
+
+  // The link is saved with the record itself, so it is right even if saving the owner failed.
+  function currentOwner(): Owner | null {
+    return sync ? { uid: sync.uid, name: sync.name } : savedOwner();
+  }
+
   function entry(id: string): CourseEntry {
     return record.courses[id] ?? { played: false, rounds: [] };
   }
@@ -461,13 +492,13 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
       return sync;
     },
     get owner() {
-      // The link is saved with the record itself, so it is right even if saving the owner failed.
-      return sync ? { uid: sync.uid, name: sync.name } : savedOwner();
+      // While changes are unsaved, the record in memory may not be the one another tab has saved since.
+      return unsaved ? mine : currentOwner();
     },
     load,
     refresh() {
       // Changes this tab could not save exist only here, and reading the record again would lose them.
-      if (saveBlocked || (unsaved && !saveAgain())) return false;
+      if (saveBlocked || (unsaved && !save())) return false;
       try {
         storage().getItem(RECORD_KEY);
       } catch {
@@ -481,17 +512,17 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
       const current = entry(id);
       if (current.rounds.length > 0) return false;
       record.courses[id] = { played: !current.played, rounds: [] };
-      save();
+      changed();
       return true;
     },
     addRound(id, round) {
       record.courses[id] = { played: true, rounds: [...entry(id).rounds, round] };
-      save();
+      changed();
     },
     deleteRound(id, index) {
       const current = entry(id);
       record.courses[id] = { played: current.played, rounds: current.rounds.filter((_, i) => i !== index) };
-      save();
+      changed();
     },
     replace(next) {
       record = next;
@@ -499,19 +530,15 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
         const { uid, name, createdAt } = sync;
         sync = { uid, name, createdAt, courses: courseMap(next.courses), replace: newId() };
       }
-      save();
+      imported = true;
+      changed();
     },
     commit(courses, link) {
       if (unsaved || !put(courses, link)) return false;
       record = { version: 1, courses: courseMap(courses) };
       sync = link;
-      if (link) {
-        try {
-          storage().setItem(OWNER_KEY, JSON.stringify({ uid: link.uid, name: link.name }));
-        } catch {
-          // The link saved with the record already names the owner. The next sync tries this again.
-        }
-      }
+      if (link) putOwner(link);
+      mine = currentOwner();
       return true;
     },
     setAside() {

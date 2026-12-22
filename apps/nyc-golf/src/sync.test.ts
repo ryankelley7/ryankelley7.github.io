@@ -492,6 +492,37 @@ describe("a sync that fails", () => {
     expect(tab.onUpdate).toHaveBeenLastCalledWith(true);
   });
 
+  it("adds a change that could not be saved once another tab has added the record to the account", async () => {
+    const storage = save(new MemoryStorage(), { "rock-spring": played(round("mine", "2026-11-01")) });
+    const [tab, other] = [open("al", storage), open("al", storage)];
+    storage.failWrites = true;
+    tab.store.addRound("knoll-west", round("unsaved", "2026-11-02"));
+    storage.failWrites = false;
+    await other.sync.run();
+    await other.sync.add();
+    expect(other.sync.linked).toBe(true);
+    await tab.sync.run();
+    expect(tab.sync.problem).toBeNull();
+    expect(tab.store.hasUnsavedChanges).toBe(false);
+    expect([serverIds("ballyowen"), serverIds("rock-spring"), serverIds("knoll-west")]).toEqual([["r1", "r2"], ["mine"], ["unsaved"]]);
+    expect(tab.saved().courses).toEqual(server.courses("al"));
+  });
+
+  it("keeps a change that could not be saved out of the account when another tab did not add the record", async () => {
+    const storage = save(new MemoryStorage(), { "rock-spring": played(round("friend", "2026-11-01")) });
+    const [tab, other] = [open("al", storage), open("al", storage)];
+    storage.failWrites = true;
+    tab.store.addRound("knoll-west", round("unsaved", "2026-11-02"));
+    storage.failWrites = false;
+    await other.sync.run();
+    await other.sync.useAccount();
+    await tab.sync.run();
+    expect(tab.sync.problem).toBe("storage");
+    expect(tab.ids("knoll-west")).toEqual(["unsaved"]);
+    expect(Object.keys(server.courses("al"))).toEqual(["ballyowen"]);
+    expect(tab.saved().courses).toEqual(server.courses("al"));
+  });
+
   it("carries on by itself when storage is full only for a moment during a sync", async () => {
     const tab = await linked();
     tab.store.togglePlayed("rock-spring");

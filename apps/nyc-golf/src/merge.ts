@@ -106,6 +106,32 @@ export function carryOver(before: Courses, after: Courses, onto: Courses): Cours
   return applyChanges(changesBetween(before, after), { courses: onto, deleted: [] }).courses;
 }
 
+/** Whether a later version of a record still has every round and played mark of an earlier one. */
+export function keepsAll(before: Courses, after: Courses): boolean {
+  const { courses, removed } = changesBetween(before, after);
+  return removed.length === 0 && [...courses.values()].every((change) => change.played !== false);
+}
+
+/**
+ * Finds rounds whose ids changed from one version of a record to a later one. A round whose id is
+ * gone is paired with a new one at the same course with the same date, score and notes. Maps the
+ * earlier ids to the later ones.
+ */
+export function changedIds(before: Courses, after: Courses): Map<string, string> {
+  const had = roundIds(before);
+  const has = roundIds(after);
+  const ids = new Map<string, string>();
+  for (const [id, { rounds }] of Object.entries(before)) {
+    const unpaired = entryIn(after, id).rounds.filter((round) => !had.has(round.id));
+    for (const round of rounds.filter((gone) => !has.has(gone.id))) {
+      const match = unpaired.findIndex((other) => sameRound(round, other));
+      const pair = match === -1 ? undefined : unpaired.splice(match, 1)[0];
+      if (pair) ids.set(round.id, pair.id);
+    }
+  }
+  return ids;
+}
+
 /**
  * Makes the account hold exactly these courses, for an import. Rounds they hold no longer count as
  * deleted, and the rounds they replace do. `mark` is kept in the same list, so that running this

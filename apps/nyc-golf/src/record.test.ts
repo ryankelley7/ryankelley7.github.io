@@ -14,6 +14,7 @@ import {
   validateEntry,
   validateRecord,
   validateRound,
+  type Courses,
   type Result,
   type RecordStore,
   type SyncState,
@@ -528,6 +529,99 @@ describe("a record linked to an account", () => {
       expect(saved().sync.replace).toEqual(anId);
     });
 
+    describe("and knows whose record it was", () => {
+      const al = JSON.stringify({ uid: "al", name: "Al" });
+      const sam = JSON.stringify({ uid: "sam", name: "Sam" });
+      /** A tab with a record that is not linked, belongs to `owner`, and has a round it could not save. */
+      const setupOwned = (owner: string | null, had: Courses = courses, change = (store: RecordStore) => store.addRound("knoll-west", mine)) => {
+        const storage = new MemoryStorage();
+        storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: had }));
+        if (owner) storage.setItem(OWNER_KEY, owner);
+        const store = createRecordStore(() => storage, () => NOW);
+        store.load();
+        storage.failWrites = true;
+        change(store);
+        storage.failWrites = false;
+        return { storage, store, saved: () => JSON.parse(storage.getItem(RECORD_KEY) ?? "null") };
+      };
+      const anotherTab = (storage: MemoryStorage, owner: string | null, now: object) => {
+        if (owner) storage.setItem(OWNER_KEY, owner);
+        storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, ...now }));
+      };
+
+      it.each([
+        ["with other rounds", { "rock-spring": { played: true, rounds: [theirs] } }],
+        // The saved text is then the same as before, and only the owner tells them apart.
+        ["with the same marks", { ballyowen: { played: true, rounds: [] } }],
+      ])("so it is not added to someone else's record %s", (_, now) => {
+        const { storage, store, saved } = setupOwned(sam, { ballyowen: { played: true, rounds: [] } });
+        anotherTab(storage, al, { courses: now });
+        expect(store.refresh()).toBe(false);
+        store.togglePlayed("rock-spring");
+        expect(saved()).toEqual({ version: 1, courses: now });
+        expect(storage.getItem(OWNER_KEY)).toBe(al);
+        expect(store.entry("knoll-west").rounds).toEqual([mine]);
+        expect(store.entry("rock-spring").played).toBe(true);
+        // The page still shows Sam's record, so that is whose it says it is.
+        expect(store.owner).toEqual({ uid: "sam", name: "Sam" });
+        expect(store.hasUnsavedChanges).toBe(true);
+        expect(store.saveFailed).toBe(true);
+      });
+
+      it.each([
+        ["that person's", al],
+        ["nobody's yet", null],
+      ])("so it is added once another tab has linked it, when it was %s", (_, owner) => {
+        const { storage, store, saved } = setupOwned(owner);
+        // Adding it to the account gave the round the account's id, and brought the account's rounds.
+        const now = { ballyowen: { played: true, rounds: [{ ...round, id: "account" }, theirs] } };
+        anotherTab(storage, al, { courses: now, sync: { ...link, courses: now } });
+        expect(store.refresh()).toBe(true);
+        expect(saved().courses).toEqual({ ...now, "knoll-west": { played: true, rounds: [mine] } });
+        expect(saved().sync).toEqual({ ...link, courses: now });
+        expect(store.record.courses).toEqual(saved().courses);
+        expect(store.hasUnsavedChanges).toBe(false);
+      });
+
+      it("so a round deleted here is found again when another tab has given it another id", () => {
+        const { storage, store, saved } = setupOwned(null, courses, (target) => target.deleteRound("ballyowen", 0));
+        const now = { ballyowen: { played: true, rounds: [theirs, { ...round, id: "account" }] } };
+        anotherTab(storage, al, { courses: now, sync: { ...link, courses: now } });
+        expect(store.refresh()).toBe(true);
+        expect(saved().courses).toEqual({ ballyowen: { played: true, rounds: [theirs] } });
+      });
+
+      it.each([
+        ["a round", courses],
+        ["a played mark", { "rock-spring": { played: true, rounds: [] } }],
+      ])("so it stays on the page when another tab has replaced a record nobody owned, with %s missing", (_, had) => {
+        const { storage, store, saved } = setupOwned(null, had);
+        const now = { ballyowen: { played: true, rounds: [theirs] } };
+        anotherTab(storage, al, { courses: now, sync: { ...link, courses: now } });
+        expect(store.refresh()).toBe(false);
+        expect(saved().courses).toEqual(now);
+        expect(store.entry("knoll-west").rounds).toEqual([mine]);
+        expect(store.hasUnsavedChanges).toBe(true);
+      });
+
+      it("so it is saved when an older version of the page has dropped the link and the ids", () => {
+        const { storage, store, saved } = setupUnsaved(link);
+        const bare = { date: round.date, score: round.score, notes: round.notes };
+        anotherTab(storage, al, { courses: { ballyowen: { played: true, rounds: [bare] } } });
+        expect(store.refresh()).toBe(true);
+        expect(saved()).toEqual({ version: 1, courses: { ballyowen: { played: true, rounds: [{ ...round, id: anId }, mine] } } });
+        expect(store.owner).toEqual({ uid: "al", name: "Al" });
+      });
+
+      it("so the record still has its owner when localStorage has been cleared since", () => {
+        const { storage, store, saved } = setupOwned(sam);
+        storage.clear();
+        expect(store.refresh()).toBe(true);
+        expect(saved().courses).toEqual({ ...courses, "knoll-west": { played: true, rounds: [mine] } });
+        expect(store.owner).toEqual({ uid: "sam", name: "Sam" });
+      });
+    });
+
     it.each([
       ["linked it to someone else", { version: 1, courses: {}, sync: { ...link, uid: "sam", name: "Sam" } }],
       ["dropped the link", { version: 1, courses: {} }],
@@ -538,6 +632,33 @@ describe("a record linked to an account", () => {
       expect(store.refresh()).toBe(false);
       expect(saved()).toEqual(now);
       expect(store.entry("ballyowen").rounds).toEqual([round, mine]);
+      expect(store.hasUnsavedChanges).toBe(true);
+    });
+  });
+
+  describe("when another tab has saved something this one has not heard about yet", () => {
+    const theirs = { id: "theirs", date: "2026-11-02", score: 95, notes: "" };
+
+    it("adds a change to it", () => {
+      const { storage, store, saved } = setup(link);
+      const newer = { ballyowen: { played: true, rounds: [round, theirs] } };
+      storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: newer, sync: { ...link, courses: newer } }));
+      store.togglePlayed("knoll-west");
+      expect(saved()).toEqual({
+        version: 1,
+        courses: { ...newer, "knoll-west": { played: true, rounds: [] } },
+        sync: { ...link, courses: newer },
+      });
+      expect(store.record.courses).toEqual(saved().courses);
+    });
+
+    it("never writes one person's record over another's", () => {
+      const { storage, store, saved } = setup({ ...link, uid: "sam", name: "Sam" });
+      const now = { version: 1, courses: { "rock-spring": { played: true, rounds: [theirs] } }, sync: link };
+      storage.setItem(RECORD_KEY, JSON.stringify(now));
+      store.togglePlayed("knoll-west");
+      expect(saved()).toEqual(now);
+      expect(store.entry("knoll-west").played).toBe(true);
       expect(store.hasUnsavedChanges).toBe(true);
     });
   });

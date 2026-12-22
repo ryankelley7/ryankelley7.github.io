@@ -3,10 +3,12 @@ import {
   MAX_DELETED,
   applyChanges,
   carryOver,
+  changedIds,
   changesBetween,
   combineRecords,
   hasChanges,
   isEmpty,
+  keepsAll,
   renameRounds,
   replaceAccount,
   sameRecord,
@@ -276,5 +278,26 @@ describe("comparing records", () => {
   it("renames rounds and leaves the rest", () => {
     const renamed = renameRounds({ a: played(round("1"), round("2")) }, new Map([["1", "2"], ["2", "3"]]));
     expect(ids(renamed, "a")).toEqual(["2", "3"]);
+  });
+});
+
+describe("one record saved by two tabs", () => {
+  it("finds the rounds whose ids changed, pairing equal rounds one to one", () => {
+    const before = { a: played(round("same"), round("x1"), round("x2"), round("x3")), b: played(round("gone", "2026-10-05")) };
+    const after = { a: played(round("y1"), round("same"), round("y2"), round("new", "2026-10-09")), c: played(round("y3")) };
+    expect([...changedIds(before, after)]).toEqual([
+      ["x1", "y1"],
+      ["x2", "y2"],
+    ]);
+    expect(changedIds(before, before).size).toBe(0);
+  });
+
+  it("knows whether the later one still has everything", () => {
+    const before = { a: played(round("r1")), b: played() };
+    expect(keepsAll(before, { ...before, c: played(round("r2")) })).toBe(true);
+    expect(keepsAll({}, {})).toBe(true);
+    expect(keepsAll(before, { ...before, a: played() })).toBe(false);
+    expect(keepsAll(before, { a: before.a })).toBe(false);
+    expect(keepsAll(before, { ...before, b: unplayed })).toBe(false);
   });
 });
