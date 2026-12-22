@@ -2,7 +2,7 @@
 // reads or writes it in localStorage, and its validator is the one definition of a well-formed
 // record: loading, import, the round form and sync all use it.
 
-import { carryOver, changedIds, keepsAll, renameRounds } from "./merge";
+import { carryOver, changedIds, renameRounds } from "./merge";
 
 export const RECORD_KEY = "nyc-golf-record-v1";
 // Unreadable saved data is copied to this prefix plus an ISO timestamp before it is replaced.
@@ -52,6 +52,11 @@ export interface SyncState extends Owner {
   createdAt: number;
   /** The courses as they were after the last sync. Comparing with them shows what changed here. */
   courses: Courses;
+  /**
+   * The record was nobody's until the person added it to this account. A tab still showing that record
+   * may then save its changes here. Missing when it was replaced instead, or when nobody was asked.
+   */
+  added?: true;
   sent?: Sent;
   /** Set by an import: the next sync replaces the account's record. The value is new for each import. */
   replace?: string;
@@ -202,6 +207,7 @@ function validateSync(raw: unknown): SyncState | null {
   const courses = validateCourses(raw.courses, ids);
   if (!courses.ok || ids.added) return null;
   const sync: SyncState = { ...owner, createdAt: raw.createdAt, courses: courses.value };
+  if (raw.added === true) sync.added = true;
   if (raw.sent !== undefined) {
     if (!isPlainObject(raw.sent) || !isTextList(raw.sent.rounds) || !isTextList(raw.sent.played)) return null;
     sync.sent = { rounds: raw.sent.rounds, played: raw.sent.played };
@@ -250,6 +256,13 @@ export function summarizeImport(record: GolfRecord, listedIds: ReadonlySet<strin
   return summary;
 }
 
+/** Why a change was not saved although storage works. */
+export type Refusal =
+  /** The saved record is not the one that was changed. `name` is its owner's, or "" when not known. */
+  | { kind: "other-record"; name: string }
+  /** Another tab or page left something that cannot be read. */
+  | { kind: "unreadable" };
+
 export interface RecordStore {
   /** The record in memory. Change it only through this store. */
   readonly record: GolfRecord;
@@ -259,6 +272,8 @@ export interface RecordStore {
   readonly saveFailed: boolean;
   /** A change made here could not be saved, so the record in memory is its only copy. */
   readonly hasUnsavedChanges: boolean;
+  /** Set when unsaved changes were kept from the saved record on purpose, and not for lack of storage. */
+  readonly refusal: Refusal | null;
   /** The saved data cannot be read, and is left as it is because nothing may be written (see hold). */
   readonly leftUnreadable: boolean;
   /** The account this browser's record is linked to, or null. */
@@ -291,6 +306,11 @@ export interface RecordStore {
    * changing nothing, when it cannot be saved. The record's own changes go through the methods above.
    */
   commit(courses: Courses, sync: SyncState | null): boolean;
+  /**
+   * Gives up a record whose changes were refused: sets it aside with those changes, then reads the saved
+   * one. Returns false, changing nothing, when the copy could not be saved.
+   */
+  letGo(): boolean;
   /** Copies the record aside before it is replaced. Returns the copy's key, or null if it could not be saved. */
   setAside(): string | null;
   /** Calls the listener after every change made through this store, but not after a load or a sync. */
@@ -319,6 +339,7 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
   let leftAlone = false;
   // An import has not been saved yet. Once it can be, it replaces whatever is saved by then.
   let imported = false;
+  let refusal: Refusal | null = null;
   // What this tab last read or saved, to tell whether another tab has saved something since, and
   // whose record that was, or null when nobody is known to own it.
   let last: { text: string | null; courses: Courses } = { text: null, courses: courseMap() };
@@ -350,6 +371,7 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
   // are made to what it saved, so neither is lost. Returns false, leaving them unsaved, when that
   // record belongs to someone else or can no longer be read.
   function save(): boolean {
+    refusal = null;
     let text: string | null;
     try {
       text = storage().getItem(RECORD_KEY);
@@ -360,7 +382,10 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     const merge = text !== null && text !== last.text && !imported;
     if (text !== null && text !== last.text) {
       const parsed = parseSaved(text);
-      if (!parsed.ok) return false;
+      if (!parsed.ok) {
+        refusal = { kind: "unreadable" };
+        return false;
+      }
       saved = { courses: parsed.value.record.courses, sync: parsed.value.sync };
     }
     // An older version of the page drops the ids of rounds, and adding a record to an account can change them.
@@ -369,9 +394,13 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     const owner = saved.sync ?? savedOwner();
     if (owner?.uid !== mine?.uid) {
       // Another page may have cleared localStorage. Otherwise the record has to be the one this tab
-      // was showing, which nobody owned until another tab linked it to an account.
+      // was showing, which nobody owned until the person added it to an account in another tab. Only the
+      // link says so: an account can hold the same rounds as a record that was not added to it.
       const cleared = text === null && !owner;
-      if (!cleared && (mine || !keepsAll(before, saved.courses))) return false;
+      if (!cleared && (mine || !saved.sync?.added)) {
+        refusal = { kind: "other-record", name: owner?.name ?? "" };
+        return false;
+      }
     }
     const courses = merge ? carryOver(before, renameRounds(record.courses, ids), saved.courses) : record.courses;
     const link = merge ? saved.sync : sync;
@@ -429,6 +458,7 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
   function load(): void {
     unsaved = false;
     imported = false;
+    refusal = null;
     leftAlone = false;
     record = emptyRecord();
     sync = null;
@@ -463,6 +493,14 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
       return;
     }
     saveFailed = !put(record.courses, sync);
+  }
+
+  function setAside(): string | null {
+    try {
+      return writeCopy(REPLACED_PREFIX, recordText(record.courses));
+    } catch {
+      return null;
+    }
   }
 
   function savedOwner(): Owner | null {
@@ -502,6 +540,9 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     },
     get hasUnsavedChanges() {
       return unsaved;
+    },
+    get refusal() {
+      return refusal;
     },
     get leftUnreadable() {
       return leftAlone;
@@ -549,8 +590,8 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
     replace(next) {
       record = next;
       if (sync) {
-        const { uid, name, createdAt } = sync;
-        sync = { uid, name, createdAt, courses: courseMap(next.courses), replace: newId() };
+        const { uid, name, createdAt, added } = sync;
+        sync = { uid, name, createdAt, courses: courseMap(next.courses), ...(added && { added }), replace: newId() };
       }
       imported = true;
       changed();
@@ -563,13 +604,13 @@ export function createRecordStore(storage: () => Storage, now: () => Date): Reco
       mine = currentOwner();
       return true;
     },
-    setAside() {
-      try {
-        return writeCopy(REPLACED_PREFIX, recordText(record.courses));
-      } catch {
-        return null;
-      }
+    letGo() {
+      if (held || setAside() === null) return false;
+      saveFailed = false;
+      load();
+      return true;
     },
+    setAside,
     onChange(listener) {
       listeners.push(listener);
     },

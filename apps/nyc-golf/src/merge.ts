@@ -106,12 +106,6 @@ export function carryOver(before: Courses, after: Courses, onto: Courses): Cours
   return applyChanges(changesBetween(before, after), { courses: onto, deleted: [] }).courses;
 }
 
-/** Whether a later version of a record still has every round and played mark of an earlier one. */
-export function keepsAll(before: Courses, after: Courses): boolean {
-  const { courses, removed } = changesBetween(before, after);
-  return removed.length === 0 && [...courses.values()].every((change) => change.played !== false);
-}
-
 /**
  * Finds rounds whose ids changed from one version of a record to a later one. A round whose id is
  * gone is paired with a new one at the same course with the same date, score and notes. Maps the

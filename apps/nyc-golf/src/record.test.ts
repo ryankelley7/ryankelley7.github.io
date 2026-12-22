@@ -575,10 +575,10 @@ describe("a record linked to an account", () => {
         const { storage, store, saved } = setupOwned(owner);
         // Adding it to the account gave the round the account's id, and brought the account's rounds.
         const now = { ballyowen: { played: true, rounds: [{ ...round, id: "account" }, theirs] } };
-        anotherTab(storage, al, { courses: now, sync: { ...link, courses: now } });
+        anotherTab(storage, al, { courses: now, sync: { ...link, courses: now, added: true } });
         expect(store.refresh()).toBe(true);
         expect(saved().courses).toEqual({ ...now, "knoll-west": { played: true, rounds: [mine] } });
-        expect(saved().sync).toEqual({ ...link, courses: now });
+        expect(saved().sync).toEqual({ ...link, courses: now, added: true });
         expect(store.record.courses).toEqual(saved().courses);
         expect(store.hasUnsavedChanges).toBe(false);
       });
@@ -586,7 +586,7 @@ describe("a record linked to an account", () => {
       it("so a round deleted here is found again when another tab has given it another id", () => {
         const { storage, store, saved } = setupOwned(null, courses, (target) => target.deleteRound("ballyowen", round.id));
         const now = { ballyowen: { played: true, rounds: [theirs, { ...round, id: "account" }] } };
-        anotherTab(storage, al, { courses: now, sync: { ...link, courses: now } });
+        anotherTab(storage, al, { courses: now, sync: { ...link, courses: now, added: true } });
         expect(store.refresh()).toBe(true);
         expect(saved().courses).toEqual({ ballyowen: { played: true, rounds: [theirs] } });
       });
@@ -594,11 +594,13 @@ describe("a record linked to an account", () => {
       it.each([
         ["a round", courses],
         ["a played mark", { "rock-spring": { played: true, rounds: [] } }],
-      ])("so it stays on the page when another tab has replaced a record nobody owned, with %s missing", (_, had) => {
+      ])("so it stays on the page when another tab has replaced a record nobody owned, which had %s", (_, had) => {
         const { storage, store, saved } = setupOwned(null, had);
-        const now = { ballyowen: { played: true, rounds: [theirs] } };
+        // The account may hold all of the old record too. Without `added`, that proves nothing.
+        const now = { ...had, "retired": { played: true, rounds: [theirs] } };
         anotherTab(storage, al, { courses: now, sync: { ...link, courses: now } });
         expect(store.refresh()).toBe(false);
+        expect(store.refusal).toEqual({ kind: "other-record", name: "Al" });
         expect(saved().courses).toEqual(now);
         expect(store.entry("knoll-west").rounds).toEqual([mine]);
         expect(store.hasUnsavedChanges).toBe(true);

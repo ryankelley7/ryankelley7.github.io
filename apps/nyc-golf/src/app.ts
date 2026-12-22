@@ -313,9 +313,23 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       parts.push(
         `<p class="notice notice-error" role="alert">Saved data in this browser could not be read, and there was no room to back it up, so changes will not be saved. Export your record before you close this page to keep them.</p>`,
       );
+    } else if (store.refusal) {
+      const { refusal } = store;
+      const now =
+        refusal.kind === "unreadable"
+          ? "the record this browser holds can no longer be read"
+          : `this browser now holds ${refusal.name ? `${esc(refusal.name)}'s` : "another"} record, and they were made to another one`;
+      parts.push(
+        `<p class="notice notice-error" role="alert">Your changes were not saved: ${now}. They are only on this page until you close it. Export your record to keep them.</p>`,
+      );
     } else if (store.saveFailed) {
       parts.push(
         `<p class="notice notice-error" role="alert">Your changes were not saved: this browser's storage is unavailable or full. They stay on this page until you close it. Export your record to keep them.</p>`,
+      );
+    }
+    if (store.leftUnreadable) {
+      parts.push(
+        `<p class="notice notice-warning">This browser holds saved data the app cannot read. It stays as it is while you look around.</p>`,
       );
     }
     const orDelete = lookingAround ? "" : ", or delete it";
@@ -327,11 +341,6 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
         label: "copy from",
         heading: "Saved data that could not be read",
         text: `This browser held saved data the app could not read. The app kept a copy and started with an empty record. Download each copy to keep it${orDelete}.`,
-    if (store.leftUnreadable) {
-      parts.push(
-        `<p class="notice notice-warning">This browser holds saved data the app cannot read. It stays as it is while you look around.</p>`,
-      );
-    }
       }),
       copiesHtml({
         id: "replaced-heading",

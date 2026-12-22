@@ -8,7 +8,6 @@ import {
   combineRecords,
   hasChanges,
   isEmpty,
-  keepsAll,
   renameRounds,
   replaceAccount,
   sameRecord,
@@ -290,14 +289,5 @@ describe("one record saved by two tabs", () => {
       ["x2", "y2"],
     ]);
     expect(changedIds(before, before).size).toBe(0);
-  });
-
-  it("knows whether the later one still has everything", () => {
-    const before = { a: played(round("r1")), b: played() };
-    expect(keepsAll(before, { ...before, c: played(round("r2")) })).toBe(true);
-    expect(keepsAll({}, {})).toBe(true);
-    expect(keepsAll(before, { ...before, a: played() })).toBe(false);
-    expect(keepsAll(before, { a: before.a })).toBe(false);
-    expect(keepsAll(before, { ...before, b: unplayed })).toBe(false);
   });
 });

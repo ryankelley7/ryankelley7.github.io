@@ -501,6 +501,9 @@ describe("a sync that fails", () => {
     await other.sync.run();
     await other.sync.add();
     expect(other.sync.linked).toBe(true);
+    // Later syncs keep the fact that it was added.
+    await other.sync.run();
+    expect(other.saved().sync?.added).toBe(true);
     await tab.sync.run();
     expect(tab.sync.problem).toBeNull();
     expect(tab.store.hasUnsavedChanges).toBe(false);
@@ -517,7 +520,8 @@ describe("a sync that fails", () => {
     await other.sync.run();
     await other.sync.useAccount();
     await tab.sync.run();
-    expect(tab.sync.problem).toBe("storage");
+    expect(tab.sync.problem).toBeNull();
+    expect(tab.sync.question).toEqual({ kind: "unsaved", name: "Al" });
     expect(tab.ids("knoll-west")).toEqual(["unsaved"]);
     expect(Object.keys(server.courses("al"))).toEqual(["ballyowen"]);
     expect(tab.saved().courses).toEqual(server.courses("al"));

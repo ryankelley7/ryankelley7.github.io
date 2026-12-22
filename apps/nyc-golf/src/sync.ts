@@ -38,7 +38,9 @@ export type Question =
   /** The browser's record is not linked to any account. */
   | { kind: "add"; played: number; rounds: number }
   /** The browser's record belongs to someone else. `unsynced` says whether it holds changes they have not synced. */
-  | { kind: "switch"; name: string; unsynced: boolean };
+  | { kind: "switch"; name: string; unsynced: boolean }
+  /** Changes on this page were made to a record this browser no longer holds. `name` is whose it holds now, or "". */
+  | { kind: "unsaved"; name: string };
 
 export interface Sync {
   readonly question: Question | null;
@@ -118,6 +120,8 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
   const isUnlinked = () => !store.sync && !isOthers();
 
   function question(): Question | null {
+    const { refusal } = store;
+    if (refusal) return { kind: "unsaved", name: refusal.kind === "other-record" ? refusal.name : "" };
     if (isOthers()) return { kind: "switch", name: store.owner?.name ?? "", unsynced: hasUnsyncedChanges(store) };
     if (!mustAsk || !isUnlinked()) return null;
     const entries = Object.values(store.record.courses);
@@ -168,27 +172,30 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
   }
 
   // Reads the saved record again. The page shows any change at once, not when the sync has finished,
-  // because what is on it is what the person is about to tap.
-  function refresh(): void {
+  // because what is on it is what the person is about to tap. Returns false when the page's changes were
+  // made to another record than the saved one, which only the person can settle: see question().
+  function refresh(): boolean {
     const before = view();
-    if (!store.refresh()) throw new SyncFailure("storage");
+    const read = store.refresh();
+    if (!read && !store.refusal) throw new SyncFailure("storage");
     if (view() !== before) onUpdate(true);
+    return read;
   }
 
   // What the page shows of the record.
-  const view = () => `${isLinked()} ${store.hasUnsavedChanges} ${recordText(store.record.courses)}`;
+  const view = () => `${isLinked()} ${store.hasUnsavedChanges} ${JSON.stringify(store.refusal)} ${recordText(store.record.courses)}`;
 
   // Before a result is written: the same person is still signed in, and this browser's record is read
   // again. False means the result no longer belongs here and is dropped.
   function stillMine(): boolean {
     if (stopped || backend.person?.uid !== uid) return false;
-    refresh();
-    return true;
+    return refresh();
   }
 
   // Saves the browser's record, linked to the account as it is after a sync.
-  function save(courses: Courses, account: Answer): void {
-    const link = { uid, name: account.name, createdAt: account.createdAt, courses: account.courses };
+  function save(courses: Courses, account: Answer, added = store.sync?.uid === uid && store.sync.added): void {
+    const link: SyncState = { uid, name: account.name, createdAt: account.createdAt, courses: account.courses };
+    if (added) link.added = true;
     if (!store.commit(courses, link)) throw new SyncFailure("storage");
   }
 
@@ -265,19 +272,18 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
   }
 
   // Links the browser to an account that now holds everything the browser's record did at `start`.
-  function adopt(start: Courses, account: Answer): void {
+  function adopt(start: Courses, account: Answer, added = false): void {
     // An older version of the page may have saved here meanwhile and dropped every id. The rounds it
     // kept are given back the ids they had, or they would all look deleted and logged again.
     const now = store.record.courses;
     const since = renameRounds(now, combineRecords({ courses: start, deleted: [] }, now).renamed);
     // The account may have the same rounds under other ids, so changes made since are matched to those.
     const { renamed } = combineRecords({ courses: account.courses, deleted: [] }, start);
-    save(carryOver(renameRounds(start, renamed), renameRounds(since, renamed), account.courses), account);
+    save(carryOver(renameRounds(start, renamed), renameRounds(since, renamed), account.courses), account, added);
   }
 
   async function pass(): Promise<void> {
-    refresh();
-    if (isOthers()) return;
+    if (!refresh() || isOthers()) return;
     if (store.sync) await syncLinked(store.sync);
     else await linkRecord();
   }
@@ -318,7 +324,7 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
   }
 
   function changed(): void {
-    if (stopped || timer !== undefined || !isLinked() || !hasUnsyncedChanges(store)) return;
+    if (stopped || timer !== undefined || store.refusal || !isLinked() || !hasUnsyncedChanges(store)) return;
     timer = setTimeout(() => {
       timer = undefined;
       void run();
@@ -348,7 +354,7 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
     changed,
     add: () =>
       task(async () => {
-        refresh();
+        if (!refresh()) return;
         if (!isUnlinked()) return void run();
         const start = courseMap(store.record.courses);
         const account = await transact((current) => {
@@ -358,13 +364,17 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
         if (!account) return gone();
         if (!stillMine()) return;
         if (!isUnlinked()) return void run();
-        adopt(start, account);
+        // A record that already had an owner is not one that a tab showing nobody's record can have open.
+        adopt(start, account, store.owner === null);
       }),
     useAccount: () =>
       task(async () => {
         const account = await transact(() => null);
         if (!account) return gone();
-        if (!stillMine()) return;
+        if (!stillMine()) {
+          if (stopped || !store.refusal) return;
+          if (!store.letGo()) throw new SyncFailure("copy");
+        }
         // Another tab may have answered already.
         if (isLinked()) return void run();
         const copy = hasUnsyncedChanges(store) ? store.setAside() : undefined;

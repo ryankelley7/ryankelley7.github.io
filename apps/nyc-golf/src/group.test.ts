@@ -336,6 +336,7 @@ describe("looking around", () => {
     const notice = "This browser holds saved data the app cannot read. It stays as it is while you look around.";
     expect(page.one('[data-part="notices"]').textContent).toContain(notice);
     await page.press("Sign in");
+    expect(page.one('[data-part="notices"]').textContent).not.toContain(notice);
     const [copy = ""] = page.app.store.corruptCopies();
     expect(copy.startsWith(CORRUPT_PREFIX)).toBe(true);
     expect(storage.getItem(copy)).toBe("{broken");
@@ -464,7 +465,6 @@ describe("looking around", () => {
     expect(opening.all("button.toggle")).toHaveLength(COURSES.length);
   });
 
-  it("is forgotten when the person signs in, here or in another tab", async () => {
   it.each([
     ["Google's window is open", "signInWithGoogle", "Continue with Google"],
     ["a sign-in link is being sent", "sendLink", "Email me a link"],
@@ -484,6 +484,7 @@ describe("looking around", () => {
     expect(page.app.lookingAround).toBe(true);
   });
 
+  it("is forgotten when the person signs in, here or in another tab", async () => {
     server.addMember("al", "Al");
     const page = await mount({ storage: remembered() });
     page.backend.setPerson(AL);
@@ -559,6 +560,98 @@ describe("looking around", () => {
     expect(page.text()).toContain("You are signed in as Al.");
     // They had moved on to the courses, so focus stays there.
     expect(document.activeElement).toBe(page.one("#courses-heading"));
+  });
+});
+
+describe("a change to a record this browser no longer holds", () => {
+  const tell = (key: string) => window.dispatchEvent(new StorageEvent("storage", { key }));
+  const NOT_SAVED = "Your changes were not saved: this browser now holds Sam's record, and they were made to another one. They are only on this page until you close it. Export your record to keep them.";
+  const notices = (page: Awaited<ReturnType<typeof mount>>) => page.one('[data-part="notices"]').textContent;
+
+  /** Al's tab has a change it could not save, and another tab has signed Al out and Sam in, and switched. */
+  const switchedElsewhere = async () => {
+    server.addMember("al", "Al", { ballyowen: played() });
+    server.addMember("sam", "Sam", { "knoll-west": played() });
+    const page = await mount({ person: AL });
+    page.storage.failWrites = true;
+    page.toggleFor("Rock Spring").click();
+    page.storage.failWrites = false;
+    const courses = { "knoll-west": played() };
+    const { createdAt } = server.account("sam");
+    page.storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses, sync: { uid: "sam", name: "Sam", createdAt, courses } }));
+    page.storage.setItem(OWNER_KEY, JSON.stringify({ uid: "sam", name: "Sam" }));
+    tell(RECORD_KEY);
+    tell(OWNER_KEY);
+    page.backend.setPerson(SAM);
+    await settle();
+    return page;
+  };
+
+  it("says whose record it is, not that storage failed, and switches with the changes kept in a copy", async () => {
+    const page = await switchedElsewhere();
+    const before = page.storage.getItem(RECORD_KEY);
+    await page.press("Switch to my record");
+    await vi.advanceTimersByTimeAsync(SYNC_DELAY * 2);
+    expect(page.text()).toContain("Your record is synced.");
+    expect(notices(page)).not.toContain("not saved");
+    expect(page.toggleFor("Knoll West").textContent).toContain("Played");
+    const [copy = ""] = page.app.store.replacedCopies();
+    expect(JSON.parse(page.storage.getItem(copy) ?? "").courses).toEqual({ ballyowen: played(), "rock-spring": played() });
+    expect(JSON.parse(page.storage.getItem(RECORD_KEY) ?? "").courses).toEqual(JSON.parse(before ?? "").courses);
+    expect(Object.keys(server.courses("sam"))).toEqual(["knoll-west"]);
+    expect(Object.keys(server.courses("al"))).toEqual(["ballyowen"]);
+  });
+
+  it("explains itself while it waits, and never says the changes are safe", async () => {
+    const page = await switchedElsewhere();
+    expect(notices(page)).toContain(NOT_SAVED);
+    expect(page.text()).toContain("If you switch, the app keeps a copy");
+    expect(page.text()).not.toContain("storage is unavailable");
+    expect(page.text()).not.toContain("safe in this browser");
+    await vi.advanceTimersByTimeAsync(SYNC_DELAY * 5);
+    expect(page.app.store.hasUnsavedChanges).toBe(true);
+  });
+
+  it("does not switch when the copy cannot be kept", async () => {
+    const page = await switchedElsewhere();
+    const before = page.storage.getItem(RECORD_KEY);
+    page.storage.failWrites = true;
+    await page.press("Switch to my record");
+    expect(page.text()).toContain("Nothing was replaced");
+    expect(page.storage.getItem(RECORD_KEY)).toBe(before);
+    expect(page.app.store.entry("rock-spring").played).toBe(true);
+    page.storage.failWrites = false;
+    await page.press("Switch to my record");
+    expect(page.app.store.replacedCopies()).toHaveLength(1);
+    expect(page.text()).toContain("Your record is synced.");
+  });
+
+  it("says so when signed out too, and when the saved record can no longer be read", async () => {
+    const page = await mount({ courses: { ballyowen: played() } });
+    page.storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: {}, sync: { uid: "sam", name: "Sam", createdAt: 5, courses: {} } }));
+    page.toggleFor("Rock Spring").click();
+    expect(notices(page)).toContain(NOT_SAVED);
+    page.storage.setItem(RECORD_KEY, "{bad");
+    page.toggleFor("Knoll West").click();
+    expect(notices(page)).toContain("Your changes were not saved: the record this browser holds can no longer be read.");
+  });
+
+  it.each([
+    ["everything in it is in the account", { ballyowen: played() }],
+    ["it was empty", {}],
+  ])("never reaches the account after Don't add it, even when %s", async (_, courses) => {
+    server.addMember("sam", "Sam", { ballyowen: played(), "knoll-west": played() });
+    const page = await mount({ courses });
+    page.storage.failWrites = true;
+    page.toggleFor("Rock Spring").click();
+    page.storage.failWrites = false;
+    const other = await mount({ storage: page.storage, person: SAM });
+    if (other.find("Don't add it")) await other.press("Don't add it");
+    expect(page.app.store.refresh()).toBe(false);
+    tell(RECORD_KEY);
+    await vi.advanceTimersByTimeAsync(SYNC_DELAY * 3);
+    expect(Object.keys(server.courses("sam")).sort()).toEqual(["ballyowen", "knoll-west"]);
+    expect(page.app.store.entry("rock-spring").played).toBe(true);
   });
 });
 
@@ -881,7 +974,7 @@ describe("a record this browser already holds", () => {
     const { press, storage, text, toggleFor } = await mount({ person: AL, courses: mine });
     storage.failWrites = true;
     await press("Don't add it");
-    expect(text()).toContain("Nothing was replaced: this browser has no room to keep a copy of the record it holds.");
+    expect(text()).toContain("Nothing was replaced: this browser has no room to keep a copy of the old record.");
     expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
   });
 

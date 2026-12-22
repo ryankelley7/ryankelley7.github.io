@@ -68,7 +68,7 @@ const PROBLEMS: Record<Problem, string> = {
     "Not synced: your record is over 250,000 characters, which is too long for an account. Deleting rounds with long notes makes it shorter.",
   unreadable: "Not synced: the record in your account cannot be read, so it was left as it is and syncing has stopped.",
   storage: "Not synced: this browser's storage is unavailable or full.",
-  copy: "Nothing was replaced: this browser has no room to keep a copy of the record it holds.",
+  copy: "Nothing was replaced: this browser has no room to keep a copy of the old record.",
 };
 const SAFE = "Your changes are safe in this browser meanwhile.";
 
@@ -252,6 +252,14 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
         button("add", "Add to my account") + button("use-account", "Don't add it"),
       );
     }
+    if (question.kind === "unsaved") {
+      const now = question.name ? `${esc(question.name)}'s record` : "another record";
+      return box(
+        "This page shows a record this browser no longer holds",
+        `<p>Its last changes are only on this page, because this browser now holds ${now}. If you switch, the app keeps a copy of the record on this page here, with those changes.</p>`,
+        button("use-account", "Switch to my record") + button("sign-out", "Sign out"),
+      );
+    }
     const name = esc(question.name);
     return box(
       `This browser holds ${name}'s record`,
@@ -267,7 +275,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       return `<div class="notice notice-warning" role="alert"><p>${PROBLEMS[sync.problem]}${unsaved ? "" : ` ${SAFE}`}</p>
         <div class="group-actions">${button("sync", "Try again")}</div></div>`;
     }
-    if (sync.question) return `<p class="small">Not synced: choose what to do with the record in this browser first. ${SAFE}</p>`;
+    if (sync.question) return `<p class="small">Not synced: choose what to do with the record ${store.hasUnsavedChanges ? "on this page first." : `in this browser first. ${SAFE}`}</p>`;
     return `<p class="small">${sync.busy || !sync.linked ? "Syncing your record…" : "Your record is synced."}</p>`;
   }
 
@@ -543,6 +551,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
     // Nothing slow may come before this call, or a phone no longer counts it as part of the tap.
     const popup = backend.signInWithGoogle();
     say("");
+    windows += 1;
     update();
     try {
       await popup;
@@ -551,10 +560,11 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       if (code === "popup-replaced" || uid !== null) return;
       following = false;
       // They gave up on the window when they chose to look around instead.
-    windows += 1;
       if (code === "popup-closed" && app.lookingAround) return;
       say(signInFailed(code), true);
       update();
+    } finally {
+      windows -= 1;
     }
   }
 
@@ -563,8 +573,6 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
       "Sending the link…",
       async () => {
         await backend?.sendLink(address, pageAddress(page.location.href));
-    } finally {
-      windows -= 1;
         email.set(address);
         say(`A sign-in link is on its way to ${address}. Open it in this browser if you can. If it does not arrive in a few minutes, look in your spam folder.`);
       },
