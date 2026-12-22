@@ -101,7 +101,7 @@ Fixes over the prototype
 
 Signing in
 - Signing in is optional. Signed out, the app does everything it did before, and nothing leaves the browser, unless the person has chosen to look around (see Looking around).
-- A Friends section sits between the stats and the course list. Signed out, it says what signing in gives, and offers "Continue with Google", an email field that sends a sign-in link, and "Look around without signing in". There are no passwords.
+- A Friends section sits between the stats and the course list. Signed out, it says what signing in gives, and offers "Continue with Google", an email field that sends a sign-in link, and "Skip signing in, just poke around". There are no passwords.
 - Google sign-in uses a popup. The Firebase code loads after the first render, and the sign-in controls stay disabled until it is ready, because a phone browser blocks a popup that does not open directly from a tap. For the same reason, on phones and in Safari, Firebase fetches Google's sign-in script and a hidden page from the project's `firebaseapp.com` address when it loads. That sends nothing from the record.
 - Email sign-in sends a link to the address typed. The app keeps that address in localStorage as `nyc-golf-email-v1` until sign-in finishes, so opening the link in the same browser signs the person in with no more typing. Opened in another browser, the app asks for the address again. The link's parameters are removed from the page address once used.
 - The same email address gives the same account through Google or a link. If Firebase refuses Google because the address already signs in by link, the app says to use an email link instead.
@@ -110,7 +110,7 @@ Signing in
 - The project stays on Firebase's free Spark plan, which sends at most 5 sign-in emails a day for the whole project. Google is therefore the first, larger option. When the limit is reached, the app says that no more sign-in emails can be sent today and suggests Google.
 
 Looking around
-- "Look around without signing in" folds the Friends section down to its heading, one short line and a "Sign in" button. The line says that nothing is saved while looking around, and that signing in keeps a record and shows friends' records. Focus and the page move to "The courses" heading.
+- "Skip signing in, just poke around" folds the Friends section down to its heading, one short line and a "Sign in" button. The line says that nothing is saved while looking around, and that signing in keeps a record and shows friends' records. Focus and the page move to "The courses" heading.
 - Looking around is look-only. Searching, filtering, sorting, opening courses and following links work as usual. A course cannot be marked played, a round cannot be logged or deleted, and nothing can be imported. The list is drawn as a friend's is, with plain text in place of the played buttons, and without the line that names a friend. A tap on a control that is out of date changes nothing either.
 - Nothing is written to the record, not even the ids and copies that loading a record can save. A record this browser already holds is never changed, moved or deleted. It is shown, and Export is there whenever it holds anything. Copies of records can be downloaded but not deleted. Changes that could not be saved earlier stay on the page. A half-typed round goes, as it does when a friend's list is opened.
 - The storage notice says that nothing is saved while looking around, and that a record already here stays as it is.

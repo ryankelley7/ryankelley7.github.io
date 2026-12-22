@@ -28,7 +28,7 @@
   outline: none;
 }
 
-/* "Look around without signing in" goes here. The heading is not pressed against the top of the window. */
+/* "Skip signing in, just poke around" goes here. The heading is not pressed against the top of the window. */
 #courses-heading {
   scroll-margin-top: 1rem;
 }

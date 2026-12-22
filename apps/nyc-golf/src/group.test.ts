@@ -181,7 +181,7 @@ describe("signed out", () => {
 });
 
 describe("looking around", () => {
-  const LOOK = "Look around without signing in";
+  const LOOK = "Skip signing in, just poke around";
   const held = { ballyowen: played(round("r1")), "knoll-west": played() };
   // Written by hand, so any rewriting of it shows. The live app saves rounds without ids.
   const OLD_RECORD = `{ "version": 1, "courses": { "ballyowen": { "played": true, "rounds": [{ "date": "2026-10-01", "score": 90, "notes": "" }] } } }`;

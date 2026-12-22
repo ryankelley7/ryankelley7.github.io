@@ -202,7 +202,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
             <input type="email" class="field" id="group-email" name="email" autocomplete="email" required value="${esc(email.get())}" data-focus="group:email" data-needs-firebase>
             <button type="submit" class="button" data-focus="group:send" data-needs-firebase>Email me a link</button>
           </form>
-          <div class="group-actions">${button("look-around", "Look around without signing in")}</div>`;
+          <div class="group-actions">${button("look-around", "Skip signing in, just poke around")}</div>`;
       case "unavailable":
         return `<p>Signing in could not be loaded. Check your connection and try again, or reload the page. The record in this browser works as before.</p>
           <div class="group-actions">${button("load", "Try again")}</div>`;

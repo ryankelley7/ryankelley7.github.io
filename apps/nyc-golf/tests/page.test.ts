@@ -179,7 +179,7 @@ describe("controls", () => {
     expect(named("searchbox")).toEqual(["Search"]);
     expect(named("Date")).toEqual(["Date"]);
     expect(named("textbox")).toEqual(["Or get a sign-in link by email", "Score", "Notes"]);
-    expect(named("button")).toEqual(expect.arrayContaining(["Continue with Google", "Email me a link", "Look around without signing in"]));
+    expect(named("button")).toEqual(expect.arrayContaining(["Continue with Google", "Email me a link", "Skip signing in, just poke around"]));
     expect(named("combobox")).toEqual(width < 640 ? ["Sort by"] : []);
     // Chrome falls back to a field's placeholder, which disappears on typing, so each needs a label.
     const unlabelled = await page.$$eval("input:not([type=file]), select", (fields) =>
