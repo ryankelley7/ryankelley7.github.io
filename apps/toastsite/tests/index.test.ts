@@ -81,20 +81,17 @@ describe('page structure', () => {
 
   test('"At work" is one sentence and a resume link, with no list', async () => {
     expect(await texts(page, '.pair-side p')).toEqual([
-      'Backend engineer at Walmart Global Tech, on the marketplace pricing anomaly detection team.',
+      'Software Engineer at Walmart Global Tech on the Pricing Anomaly Detection Team.',
       'Resume (PDF)',
     ]);
     expect(await page.$$eval('.pair-side ul, .pair-side ol, .pair-side li', (lists) => lists.length)).toBe(0);
   });
 
-  test('About is two paragraphs, work then life, with no photo', async () => {
-    expect(await texts(page, '#about p')).toEqual([
-      "I'm a backend engineer living in Greenpoint, Brooklyn. I studied computer science at Georgetown and have worked at Walmart Global Tech since 2021.",
-      'Away from work I play golf and tennis, and I cook.',
-    ]);
+  test('About is one paragraph, with no photo', async () => {
+    expect(await texts(page, '#about p')).toEqual(['I live in NYC. I play tennis, golf and like to cook.']);
     expect(await page.$$eval('#about img, #about picture, #about figure, #about svg', (e) => e.length)).toBe(0);
-    // Nothing in About besides the heading and the paragraphs, so no empty photo slot either.
-    expect(await page.$eval('#about', (about) => about.querySelectorAll('*').length)).toBe(4);
+    // Nothing in About besides the heading and the paragraph, so no empty photo slot either.
+    expect(await page.$eval('#about', (about) => about.querySelectorAll('*').length)).toBe(3);
   });
 
   test('Contact links to email, GitHub, LinkedIn and the resume, each with an icon and a name', async () => {

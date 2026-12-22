@@ -7,7 +7,8 @@ import { rgb, tokens } from './helpers/tokens.ts';
 
 let server: Site;
 // The fixture with several projects is long enough for the Projects and About headings to reach
-// the header on the short viewports used below. The real page, with one project, is not.
+// the header on the short viewports used below. The real page, with one project, is not. About and
+// Contact are short, so the About heading only gets there when the viewport is shorter than they are.
 let tall: Site;
 
 beforeAll(async () => {
@@ -128,8 +129,8 @@ describe('layout', () => {
 
 describe('current section marker', () => {
   test.each([
-    [1280, 480],
-    [360, 560],
+    [1280, 380],
+    [360, 460],
   ])('follows the reader down the page at %i×%i', async (width, height) => {
     const page = await tall.open({ width, height });
     // Above Projects, no link is marked.
@@ -191,9 +192,9 @@ describe('current section marker', () => {
 
 describe('header links', () => {
   test.each([
-    [1280, 480],
-    [360, 560],
-    [320, 500],
+    [1280, 380],
+    [360, 460],
+    [320, 460],
   ])('clicking a link lands the heading fully visible below the header and marks it, at %i×%i', async (width, height) => {
     const page = await tall.open({ width, height });
     for (const [id, label] of [['about', 'About'], ['projects', 'Projects']]) {
@@ -245,14 +246,14 @@ describe('header links', () => {
         await page.close();
       }
     }
-    const page = await tall.open({ path: '/#about', height: 480 });
+    const page = await tall.open({ path: '/#about', height: 380 });
     await settle(page);
     expect(await current(page)).toEqual(['About=location']);
     await page.close();
   });
 
   test('scrolling is smooth by default', async () => {
-    const page = await tall.open({ reducedMotion: false, height: 480 });
+    const page = await tall.open({ reducedMotion: false, height: 380 });
     expect(await page.$eval('html', (html) => getComputedStyle(html).scrollBehavior)).toBe('smooth');
     await page.click('header a[href="#about"]');
     // A smooth scroll is still on its way one frame later; an instant one would have arrived.
@@ -298,7 +299,7 @@ describe('reduced motion', () => {
 
 describe('with JavaScript disabled', () => {
   test('navigation, anchors and downloads all work; only the marker and the switch are lost', async () => {
-    const page = await tall.open({ javascript: false, height: 480 });
+    const page = await tall.open({ javascript: false, height: 380 });
     expect(await attributes(page, 'header a', 'href')).toEqual(['#top', '#projects', '#about', '#contact', '/resume.pdf']);
     await page.click('header a[href="#about"]');
     await settle(page);
