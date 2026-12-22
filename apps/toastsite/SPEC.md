@@ -15,8 +15,8 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 - The intro's `h1` is: "I build backend systems for work and small tools for my own life."
 - The Projects section is a paired layout with two labelled lists, "For myself" and "At work". They sit side by side at viewport widths of 48rem and up, and stack below that, "For myself" first.
 - "For myself" lists every project from the content collection, newest start date first, with ties ordered by title.
-- "At work" is one sentence and a resume link, with no list of achievements: "Backend engineer at Walmart Global Tech, on the marketplace pricing anomaly detection team."
-- The About section is two short paragraphs, work then life. Draft copy, for Ryan to edit: "I'm a backend engineer living in Greenpoint, Brooklyn. I studied computer science at Georgetown and have worked at Walmart Global Tech since 2021." and "Away from work I play golf and tennis, and I cook." It has no photo and no empty photo slot.
+- "At work" is one sentence and a resume link, with no list of achievements: "Software Engineer at Walmart Global Tech on the Pricing Anomaly Detection Team."
+- The About section is one short paragraph about life outside work, because "At work" covers the job. The copy is: "I live in NYC. I play tennis, golf and like to cook." It has no photo and no empty photo slot.
 - The Contact section links to email (`mailto:ryan.ace.kelley@gmail.com`), GitHub (`https://github.com/ryankelley7`) and LinkedIn (`https://linkedin.com/in/ryankelley7`), each with a minimalist inline SVG icon and an accessible name, plus the resume download.
 - An unknown URL shows a 404 page in the same style with a link home.
 - All site copy other than project entries (headline, the "At work" sentence, About text, empty-list text), plus contact links and site metadata, lives in one data file, not inside components. Project copy lives in the project files.
