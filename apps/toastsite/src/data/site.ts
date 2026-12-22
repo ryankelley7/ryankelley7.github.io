@@ -36,8 +36,7 @@ export const site = {
     },
     atWork: {
       heading: 'At work',
-      sentence:
-        'Backend engineer at Walmart Global Tech, on the marketplace pricing anomaly detection team.',
+      sentence: 'Software Engineer at Walmart Global Tech on the Pricing Anomaly Detection Team.',
     },
     status: {
       planned: 'planned',
@@ -53,10 +52,7 @@ export const site = {
   about: {
     id: 'about',
     heading: 'About',
-    paragraphs: [
-      'I am a backend software engineer living in New York City. I work at Walmart Global Tech on the Pricing Anomaly Detection Team.',
-      'I play tennis and golf, and I like to cook. Check out some of the projects I have been building.',
-    ],
+    paragraphs: ['I live in NYC. I play tennis, golf and like to cook.'],
   },
 
   contact: {
