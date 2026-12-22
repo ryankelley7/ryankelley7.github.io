@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const loadFirebase = vi.fn<() => void>();
 
-// The real setup, but with a web config that stays empty once Ryan has filled in the live one.
+// The real setup, but with an empty web config, which is what hides signing in.
 vi.mock("./auth/config", async (original) => {
   const { signInSetup } = await original<typeof import("./auth/config")>();
   return { signInSetup: (mode: string, built: boolean) => signInSetup(mode, built, { apiKey: "" }) };

@@ -2,17 +2,18 @@
 
 import type { FirebaseOptions } from "firebase/app";
 
-// PLACEHOLDER: the Firebase project does not exist yet. Ryan creates it, then pastes the web app's
-// config here from the Firebase console (Project settings, General, Your apps). The config is public
-// by design and safe to commit: firestore.rules is what controls access. README.md has all the steps.
+// The live project, nyc-public-golf. This is the web app's config from the Firebase console (Project
+// settings, General, Your apps). It is public by design and safe to commit: firestore.rules is what
+// controls access. The console also lists settings for Storage, Messaging and Analytics, which the app
+// does not use.
 //
-// While apiKey is empty, a production build hides signing in completely. There is no Friends section,
-// no Firebase code is loaded, and the app works as it did before sign-in was added.
+// With an empty apiKey, a production build hides signing in completely. There is no Friends section, no
+// Firebase code is loaded, and the app works as it did before sign-in was added.
 export const firebaseConfig: FirebaseOptions = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  appId: "",
+  apiKey: "AIzaSyAN7wk24mWgWoWTGFWLwVwgt334caobchQ",
+  authDomain: "nyc-public-golf.firebaseapp.com",
+  projectId: "nyc-public-golf",
+  appId: "1:112065450129:web:9426d86e5acaf47fd4af30",
 };
 
 /** The demo project the local emulators run. Firebase never connects a "demo-" project to a real one. */

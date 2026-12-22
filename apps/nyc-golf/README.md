@@ -4,7 +4,7 @@ A phone-first web app for a small group of friends to track which of the top 50 
 
 Built with TypeScript and Vite and served at https://ryankelley7.github.io/nyc-golf/ by the repo's deploy workflow, which publishes on every merge to main. Signing in, syncing between devices and friends' records use Firebase (Auth, Firestore) on the free plan. Signing in is optional, and the app works in full without it. The original single-page prototype is kept in `prototype/` for reference.
 
-Signing in stays hidden on the live site until the Firebase project exists and its web config is in `src/auth/config.ts`. See "Setting up Firebase" below.
+The live Firebase project is `nyc-public-golf`, and its web config is in `src/auth/config.ts`. With an empty `apiKey` there, the site hides signing in and works as it does signed out.
 
 ## Getting started
 
@@ -15,7 +15,7 @@ npm ci
 npm run dev   # serves the app at http://localhost:5173/nyc-golf/
 ```
 
-`npm run dev` never uses the live Firebase project. To sign in while developing, install Java 25 (for example from https://adoptium.net) and run the Firebase emulators in a second terminal:
+`npm run dev` never uses the live Firebase project, and neither do the tests or `npm run preview`, which builds the app for the emulators and serves that build. Only a production build uses it, so don't sign in on one you serve yourself. To sign in while developing, install Java 25 (for example from https://adoptium.net) and run the Firebase emulators in a second terminal:
 
 ```sh
 npm run emulators
@@ -33,7 +33,7 @@ Runs this project's tests, typecheck, lint and production build. Some tests driv
 
 ## Setting up Firebase
 
-Ryan does this once, before signing in goes live:
+Ryan does this once for each Firebase project, before the site uses it. The web config of `nyc-public-golf` is already in the code:
 
 1. In the [Firebase console](https://console.firebase.google.com), create a project on the Spark (free) plan. Friends see its `firebaseapp.com` name and support email when they sign in with Google.
 2. Register a web app in it, and put the config it shows in `src/auth/config.ts`. The config is public by design.
@@ -43,7 +43,11 @@ Ryan does this once, before signing in goes live:
 
 ## Deploying the access rules
 
-`firestore.rules` decides who can read and write what. Merging to main deploys only the page, so Ryan deploys the rules by hand whenever that file changes, from this folder:
+`firestore.rules` decides who can read and write what. Merging to main deploys only the page, so Ryan deploys the rules by hand whenever that file changes. There are two ways.
+
+In the [Firebase console](https://console.firebase.google.com), open the project, then Firestore and its Rules tab. Replace everything there with the contents of `apps/nyc-golf/firestore.rules`, and press Publish.
+
+Or from this folder:
 
 ```sh
 npx firebase login

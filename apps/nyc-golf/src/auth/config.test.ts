@@ -26,9 +26,11 @@ describe("which Firebase project a build uses", () => {
     expect(await flag("serve")).toBe("false");
   });
 
-  it("has a web config that is either still empty or complete", () => {
-    const { apiKey, authDomain, projectId, appId } = firebaseConfig;
-    const filled = [apiKey, authDomain, projectId, appId].filter(Boolean).length;
-    expect([0, 4]).toContain(filled);
+  it("has the live project's web config, with only the settings the app uses", () => {
+    expect(Object.keys(firebaseConfig).sort()).toEqual(["apiKey", "appId", "authDomain", "projectId"]);
+    expect(Object.values(firebaseConfig).every(Boolean)).toBe(true);
+    expect(firebaseConfig.projectId).toBe("nyc-public-golf");
+    expect(firebaseConfig.authDomain).toBe("nyc-public-golf.firebaseapp.com");
+    expect(signInSetup("production", true)).toEqual({ config: firebaseConfig, emulators: false });
   });
 });

@@ -1,9 +1,10 @@
 // The Friends section in Chrome, at every width and with larger text, with a made-up group in place
 // of Firebase. The dev server is enough for that. page.test.ts checks the rest of the page as built.
 import { fileURLToPath } from "node:url";
-import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import type { Browser, Page } from "puppeteer-core";
 import { createServer, type ViteDevServer } from "vite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { launchChrome, noteOutsideRequests, takeOutsideRequests } from "./chrome";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 let server: ViteDevServer | undefined;
@@ -28,17 +29,16 @@ beforeAll(async () => {
   const address = server.httpServer?.address();
   if (!address || typeof address === "string") throw new Error("The dev server has no port.");
   url = `http://127.0.0.1:${address.port}/nyc-golf/`;
-  // The same Chrome, and the same reason for the sandbox setting, as in page.test.ts.
-  const executablePath = process.env.CHROME_PATH;
-  browser = await puppeteer.launch({
-    ...(executablePath ? { executablePath } : { channel: "chrome" }),
-    args: process.env.CI ? ["--no-sandbox"] : [],
-  });
+  browser = await launchChrome();
 }, 60_000);
 
 afterAll(async () => {
   await browser?.close();
   await server?.close();
+});
+
+afterEach(() => {
+  expect(takeOutsideRequests()).toEqual([]);
 });
 
 /** Opens the page for this person in a profile of its own, and waits until `ready` is on screen. */
@@ -47,6 +47,7 @@ async function open(width: number, as: string, ready: string, saved: Record<stri
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   await page.setViewport({ width, height: 800 });
+  noteOutsideRequests(page);
   await page.goto(url);
   await page.evaluate((items) => Object.entries(items).forEach(([key, value]) => localStorage.setItem(key, value)), saved);
   await page.goto(`${url}?as=${as}`);
