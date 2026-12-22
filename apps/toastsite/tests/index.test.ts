@@ -69,6 +69,9 @@ describe('page structure', () => {
     expect(row).toContain("The top 50 public golf courses within two hours of Greenpoint, and which ones I've played.");
     expect(row).toContain("I want to play every public golf course near me in New York, and this is the best way I've found to keep track.");
     expect(await texts(page, '.project dd')).toEqual(['live', '2026', 'TypeScript, Vite']);
+    // The page shows only the year, but the month decides the order once there are more projects.
+    const entry = await readFile(join(root, 'src/content/projects/nyc-golf.md'), 'utf8');
+    expect(entry).toMatch(/^started: "2026-10"$/m);
     // It links to the app, and a page on this site shows its path as well as the host.
     expect(await attributes(page, '.project a', 'href')).toEqual(['https://ryankelley7.github.io/nyc-golf/']);
     expect(await texts(page, '.project-destination')).toEqual(['ryankelley7.github.io/nyc-golf →']);
