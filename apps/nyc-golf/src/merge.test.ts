@@ -113,14 +113,53 @@ describe("carrying changes into an account", () => {
   });
 });
 
+describe("a mark that only follows from a round", () => {
+  const before = { a: unplayed };
+  const logged = { a: played(round("r1")) };
+
+  it("is not sent as a change of its own, and still marks the course played", () => {
+    expect(changesBetween(before, logged).courses.get("a")).toEqual({ played: null, added: [round("r1")] });
+    expect(sync(before, logged, before).courses).toEqual(logged);
+  });
+
+  it("does not come back after another device deleted the round and unmarked the course", () => {
+    const first = sync(before, logged, before);
+    const elsewhere = sync(first.courses, before, first.courses, first.deleted);
+    expect(elsewhere).toEqual({ courses: before, deleted: ["r1"] });
+    expect(sync(before, logged, elsewhere.courses, elsewhere.deleted)).toEqual(elsewhere);
+  });
+
+  it("leaves the course played when the round is deleted again later", () => {
+    const first = sync(before, logged, before);
+    expect(sync(first.courses, { a: played() }, first.courses).courses).toEqual({ a: played() });
+    // Also when the round is deleted before the sync that added it has been answered.
+    const sent = sentBy(changesBetween(before, logged), before);
+    expect(applyChanges(changesBetween(before, { a: played() }, sent), first).courses).toEqual({ a: played() });
+  });
+});
+
 describe("changes sent without hearing back", () => {
   const before = { a: played(), b: unplayed };
   const after = { a: played(round("typo")), b: played() };
-  const sent = sentBy(changesBetween(before, after));
+  const sent = sentBy(changesBetween(before, after), before);
 
   it("lists the rounds and played marks that were sent, on top of earlier ones", () => {
     expect(sent).toEqual({ rounds: ["typo"], played: ["b"] });
-    expect(sentBy(changesBetween(after, { ...after, c: played() }), sent)).toEqual({ rounds: ["typo"], played: ["b", "c"] });
+    expect(sentBy(changesBetween(after, { ...after, c: played() }), after, sent)).toEqual({ rounds: ["typo"], played: ["b", "c"] });
+  });
+
+  it("lists the course of a round that was sent, when that round is what marks it played", () => {
+    const logged = { b: played(round("r1")) };
+    expect(sentBy(changesBetween({ b: unplayed }, logged), { b: unplayed })).toEqual({ rounds: ["r1"], played: ["b"] });
+  });
+
+  it("unmarks a course in the account when its round was sent, then deleted here and the course unmarked", () => {
+    const logged = { a: played(), b: played(round("r1")) };
+    const changes = changesBetween(before, logged);
+    const landed = applyChanges(changes, { courses: before, deleted: [] });
+    expect(landed.courses.b?.played).toBe(true);
+    const undone = changesBetween(before, before, sentBy(changes, before));
+    expect(applyChanges(undone, landed).courses).toEqual(before);
   });
 
   it("removes a round from the account when it was sent and then deleted here", () => {

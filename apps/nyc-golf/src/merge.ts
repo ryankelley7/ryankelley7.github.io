@@ -15,7 +15,7 @@ export interface AccountState {
 }
 
 interface CourseChange {
-  /** The new played mark, or null when it has not changed. */
+  /** The new played mark, or null when it has not changed or only follows from the course's rounds. */
   played: boolean | null;
   added: Round[];
 }
@@ -52,7 +52,10 @@ export function changesBetween(before: Courses, after: Courses, sent: Sent = { r
     const was = entryIn(before, id);
     const is = entryIn(after, id);
     const added = is.rounds.filter((round) => !had.has(round.id));
-    const played = is.played !== was.played || sent.played.includes(id) ? is.played : null;
+    // Rounds mark their course played wherever they are kept. Sending that mark as well would bring
+    // it back on its own after another device has deleted the rounds and unmarked the course.
+    const chosen = is.rounds.length === 0 && (is.played !== was.played || sent.played.includes(id));
+    const played = chosen ? is.played : null;
     // A course with a new entry is listed even when nothing in it is played, so the entry is kept.
     if (played !== null || added.length > 0 || !Object.hasOwn(before, id)) courses.set(id, { played, added });
   }
@@ -65,10 +68,15 @@ export function hasChanges(changes: Changes): boolean {
   return [...changes.courses.values()].some((change) => change.played !== null || change.added.length > 0);
 }
 
-/** What to remember while a sync with these changes is on its way, on top of any earlier unanswered one. */
-export function sentBy(changes: Changes, earlier: Sent = { rounds: [], played: [] }): Sent {
+/**
+ * What to remember while a sync with these changes from `before` is on its way, on top of any
+ * earlier unanswered one. An added round marks its course played in the account, so that counts too.
+ */
+export function sentBy(changes: Changes, before: Courses, earlier: Sent = { rounds: [], played: [] }): Sent {
   const rounds = [...changes.courses.values()].flatMap((change) => change.added.map((round) => round.id));
-  const played = [...changes.courses].filter(([, change]) => change.played !== null).map(([id]) => id);
+  const played = [...changes.courses]
+    .filter(([id, change]) => change.played !== null || (change.added.length > 0 && !entryIn(before, id).played))
+    .map(([id]) => id);
   return {
     rounds: [...new Set([...earlier.rounds, ...rounds])],
     played: [...new Set([...earlier.played, ...played])],

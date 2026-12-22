@@ -202,7 +202,7 @@ export function createSync({ store, backend, uid, onUpdate, onGone }: SyncEnv): 
     const changes = changesBetween(link.courses, start, link.sent);
     // Saved before sending, so that if the reply is lost and the person then takes the change back,
     // the next sync knows the account may hold it. This also checks that this browser can save.
-    const sent = hasChanges(changes) ? sentBy(changes, link.sent) : link.sent;
+    const sent = hasChanges(changes) ? sentBy(changes, link.courses, link.sent) : link.sent;
     if (!store.commit(start, { ...link, ...(sent && { sent }) })) throw new SyncFailure("storage");
 
     let recreated = false;

@@ -280,6 +280,44 @@ describe("syncing", () => {
     expect(phone.ids("ballyowen")).toEqual(["r1", "r2"]);
   });
 
+  it("does not mark a course played again when another device has deleted its round and unmarked it", async () => {
+    const phone = await linked();
+    const laptop = await linked();
+    phone.store.addRound("knoll-west", round("p1", "2026-11-01"));
+    phone.backend.loseNextReply = true;
+    await phone.sync.run();
+    await laptop.sync.run();
+    laptop.store.deleteRound("knoll-west", 0);
+    laptop.store.togglePlayed("knoll-west");
+    await laptop.sync.run();
+    expect(server.courses("al")["knoll-west"]).toEqual({ played: false, rounds: [] });
+    await phone.sync.run();
+    expect(server.courses("al")["knoll-west"]).toEqual({ played: false, rounds: [] });
+    expect(phone.saved().courses).toEqual(server.courses("al"));
+  });
+
+  it("leaves a course played when its round is deleted again, and unmarks it when asked to", async () => {
+    const tab = await linked();
+    const laptop = await linked();
+    const logAndDelete = async (lose: boolean) => {
+      tab.store.addRound("knoll-west", round(`typo-${lose}`, "2026-11-01"));
+      tab.backend.loseNextReply = lose;
+      await tab.sync.run();
+      tab.store.deleteRound("knoll-west", 0);
+    };
+    for (const lose of [false, true]) {
+      await logAndDelete(lose);
+      await tab.sync.run();
+      await laptop.sync.run();
+      expect(laptop.store.entry("knoll-west")).toEqual({ played: true, rounds: [] });
+      await logAndDelete(lose);
+      tab.store.togglePlayed("knoll-west");
+      await tab.sync.run();
+      await laptop.sync.run();
+      expect(laptop.store.entry("knoll-west")).toEqual({ played: false, rounds: [] });
+    }
+  });
+
   it("takes back a round and a mark that had arrived although the reply was lost", async () => {
     const tab = await linked();
     tab.store.addRound("ballyowen", round("typo", "2026-11-01", 48));
