@@ -11,7 +11,8 @@ export default defineConfig({
   optimizeDeps: { entries: ["index.html"] },
   server: { watch: { ignored: (path: string) => path.startsWith(agentWorktrees) } },
   test: {
-    exclude: [...configDefaults.exclude, ".claude/worktrees/**", "prototype/**"],
+    // Tests that need the Firebase emulators run separately, with vitest.emulators.config.ts.
+    exclude: [...configDefaults.exclude, ".claude/worktrees/**", "prototype/**", "src/**/*.emulator.test.ts"],
     // CI already rejects a leftover .only; reject it locally too so verify gives the same answer.
     allowOnly: false,
   },

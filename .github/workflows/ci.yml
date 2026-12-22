@@ -24,6 +24,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/*/package-lock.json
+      # nyc-golf's verify tests its access rules on the Firestore emulator, which needs Java 25.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
       # A pull request checks the apps it changes. A push to main has nothing to compare, so it checks every app.
       - run: ./scripts/verify
         env:

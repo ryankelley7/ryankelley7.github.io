@@ -1,0 +1,16 @@
+#!/bin/sh
+# Runs the Firebase emulators for `npm run dev`, with the invite code "local-code" already set up.
+# Everything in them is made up on this computer and gone when they stop. Sign-in emails are not
+# sent: the link to follow is printed here instead. Stop with Ctrl-C.
+set -eu
+cd "$(dirname "$0")/.."
+PATH="$(pwd)/node_modules/.bin:$PATH"
+
+firebase emulators:exec --project demo-nyc-golf --only auth,firestore '
+  curl -fsS -o /dev/null -X PATCH \
+    -H "Authorization: Bearer owner" -H "Content-Type: application/json" \
+    -d "{\"fields\":{\"code\":{\"stringValue\":\"local-code\"}}}" \
+    "http://127.0.0.1:8080/v1/projects/demo-nyc-golf/databases/(default)/documents/config/invite" &&
+  echo "The emulators are ready. The invite code is local-code. Run npm run dev in another terminal." &&
+  tail -f /dev/null
+'
