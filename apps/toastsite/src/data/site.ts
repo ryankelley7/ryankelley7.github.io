@@ -54,8 +54,8 @@ export const site = {
     id: 'about',
     heading: 'About',
     paragraphs: [
-      "I'm a backend engineer living in Greenpoint, Brooklyn. I studied computer science at Georgetown and have worked at Walmart Global Tech since 2021.",
-      'Away from work I play golf and tennis, and I cook.',
+      "I'm a backend engineer living in Greenpoint, Brooklyn. At Walmart Global Tech I work on the systems that catch prices that look wrong on marketplace listings. I've been there since 2021, the year I finished my computer science degree at Georgetown.",
+      'Away from work I play golf and tennis, and I cook. I want to play every public golf course near me, so I built NYC Public Golf to keep track.',
     ],
   },
 

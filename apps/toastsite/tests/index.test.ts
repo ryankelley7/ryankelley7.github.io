@@ -89,8 +89,8 @@ describe('page structure', () => {
 
   test('About is two paragraphs, work then life, with no photo', async () => {
     expect(await texts(page, '#about p')).toEqual([
-      "I'm a backend engineer living in Greenpoint, Brooklyn. I studied computer science at Georgetown and have worked at Walmart Global Tech since 2021.",
-      'Away from work I play golf and tennis, and I cook.',
+      "I'm a backend engineer living in Greenpoint, Brooklyn. At Walmart Global Tech I work on the systems that catch prices that look wrong on marketplace listings. I've been there since 2021, the year I finished my computer science degree at Georgetown.",
+      'Away from work I play golf and tennis, and I cook. I want to play every public golf course near me, so I built NYC Public Golf to keep track.',
     ]);
     expect(await page.$$eval('#about img, #about picture, #about figure, #about svg', (e) => e.length)).toBe(0);
     // Nothing in About besides the heading and the paragraphs, so no empty photo slot either.
