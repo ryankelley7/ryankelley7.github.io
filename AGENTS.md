@@ -27,7 +27,7 @@ Steps 1 to 3 are for a change in what people see or can do, or in how this repo 
 
 Run `./scripts/verify` from the repo root and show its output before saying work is done. In a cloud session run `bash scripts/check.sh` instead: it installs the Node and Java that verify needs and a cloud machine lacks, then runs verify. If it fails, or you could not run it, say so and do not describe the work as finished.
 
-Acceptance tests for a task I hand over go in `apps/NAME/tests/acceptance/`, where verify runs them. A project thread writes them in their own pull request, because a deny rule blocks that folder everywhere else. Once they're merged they say what done means, so never change them: if one is wrong, say which and why.
+Acceptance tests for a task I hand over go in `apps/NAME/tests/acceptance/`, where verify runs them. A project thread writes them, because a deny rule blocks that folder everywhere else. They fail until the task is built, so they can't be merged first: they go on one branch with the spec, as a draft pull request for me to review. Once I agree, name that commit in the pull request description, and build on that branch or on one that starts from it. From then on the tests say what done means, so never change them: if one is wrong, say which and why.
 
 An app's test, typecheck and lint commands are named only inside that app: in its `scripts/verify`, its npm scripts and its AGENTS.md. CI, hooks, the root scripts and the root docs call `./scripts/verify` or `scripts/check.sh` instead, so they stay right when an app changes its commands.
 
