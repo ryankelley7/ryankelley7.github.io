@@ -110,7 +110,7 @@ describe("dealing", () => {
     const release = pause();
     deck.skip();
     marks.set(7, "seen");
-    deck.drop(7);
+    deck.changed(7, "seen");
     release();
     await settle();
     expect(ids()).toEqual([2, 3, 4, 5, 6, 8, 9, 10]);
@@ -119,12 +119,12 @@ describe("dealing", () => {
   it("leaves out a movie that was marked on another page, and can deal it again once that mark is cleared", async () => {
     const { deck, marks, ids } = await deckOf(3);
     marks.set(1, "seen");
-    deck.drop(1);
+    deck.changed(1, "seen");
     expect(ids()).toEqual([2, 3]);
     await deck.fill();
     expect(ids()).toEqual([2, 3]);
     marks.delete(1);
-    deck.allow(1);
+    deck.changed(1, null);
     await deck.fill();
     expect(ids()).toEqual([2, 3, 1]);
   });
@@ -182,16 +182,20 @@ describe("Undo", () => {
     expect(deck.card?.id).toBe(1);
   });
 
-  it("R6: leaves alone a mark that was changed on another page since", async () => {
-    const { deck, marks } = await deckOf(9);
+  it.each([["changed", "seen"], ["cleared", null]] as const)("R6: leaves alone a mark that was %s on another page since", async (_, mark) => {
+    const { deck, marks, requests } = await deckOf(9);
+    marks.set(1, "no");
     deck.mark("want");
     await settle();
-    marks.set(1, "seen");
-    deck.drop(1);
+    deck.changed(1, mark);
     expect(deck.canUndo).toBe(false);
     deck.undo();
     await settle();
-    expect(marks.get(1)).toBe("seen");
+    expect(requests.filter((request) => !request.startsWith("GET"))).toEqual(["PUT /marks/1 want"]);
+    // What was done here after that can be taken back.
+    deck.skip();
+    deck.changed(1, null);
+    expect(deck.canUndo).toBe(true);
   });
 
   it("E1: when it can't be saved, says so and leaves the movie marked", async () => {

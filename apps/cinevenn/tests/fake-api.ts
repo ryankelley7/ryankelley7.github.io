@@ -102,7 +102,10 @@ export class FakeApi {
     this.failures.clear();
   }
 
-  /** Keeps back the answers to every request that starts with this. Call what it returns to let them go. */
+  /**
+   * Keeps back the answers to every request that starts with this. Call what it returns to let them go. What
+   * is read was read when it was asked for, so a late answer can be out of date. A change is made only then.
+   */
   hold(start: string): () => void {
     let release = () => undefined as void;
     this.waits.set(start, new Promise((resolve) => (release = resolve)));
@@ -120,21 +123,21 @@ export class FakeApi {
     const [method, path] = [request.method ?? "GET", url.pathname.replace("/api", "")];
     this.requests.push([method, path + url.search, body.mark].filter(Boolean).join(" "));
     const matching = <T>(all: Map<string, T>) => [...all].find(([start]) => `${method} ${path}`.startsWith(start))?.[1];
+    const work = (): [status: number, answer?: unknown] => {
+      try {
+        const answer = this.answer(method, path.split("/").slice(1).map(decodeURIComponent), url.searchParams, request.headers.authorization?.replace("Bearer ", "") ?? "", body);
+        return answer === undefined ? [204] : [method === "POST" && path === "/me" ? 201 : 200, answer];
+      } catch (error) {
+        if (!(error instanceof Refusal)) throw error;
+        return [error.status, { error: error.error }];
+      }
+    };
+    const early = method === "GET" && work();
     await matching(this.waits);
     const failure = matching(this.failures);
     if (failure === "silence") return;
-    const send = (status: number, answer?: unknown) => {
-      response.writeHead(status, { "content-type": "application/json" }).end(answer === undefined ? undefined : JSON.stringify(answer));
-    };
-    if (failure) return send(failure.status, failure.error && { error: failure.error });
-    try {
-      const answer = this.answer(method, path.split("/").slice(1).map(decodeURIComponent), url.searchParams, request.headers.authorization?.replace("Bearer ", "") ?? "", body);
-      if (answer === undefined) send(204);
-      else send(method === "POST" && path === "/me" ? 201 : 200, answer);
-    } catch (error) {
-      if (!(error instanceof Refusal)) throw error;
-      send(error.status, { error: error.error });
-    }
+    const [status, answer] = failure ? [failure.status, failure.error && { error: failure.error }] : early || work();
+    response.writeHead(status, { "content-type": "application/json" }).end(answer && JSON.stringify(answer));
   }
 
   private answer(method: string, [part, id = "", action]: string[], query: URLSearchParams, email: string, body: { mark?: Mark; name?: string; invite?: string }): unknown {

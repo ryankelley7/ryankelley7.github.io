@@ -1,17 +1,12 @@
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
-import { card, count, find, go, press, reads, shows, textOf, titles, type, useBrowser } from "./browser";
+import { card, count, find, go, hurry, press, reads, shows, textOf, titles, type, useBrowser } from "./browser";
 import type { SignInProblem } from "../src/signin";
 
 const app = useBrowser();
 const EMAIL = "Test account email";
 const SEARCH = "Find a movie by its title";
 const ALERT = '[role="alert"]';
-/** Makes ten seconds pass in half a second. src/api.test.ts checks the ten. */
-const hurry = () => {
-  const { setTimeout } = window;
-  window.setTimeout = ((run: TimerHandler, time = 0, ...rest: unknown[]) => setTimeout(run, time / 20, ...rest)) as typeof window.setTimeout;
-};
 /** Keeps the page from getting Firebase, once or for as long as it asks. */
 const withoutFirebase = (how: "fails" | "hangs") => async (page: Page) => {
   await page.setRequestInterception(true);
@@ -75,6 +70,20 @@ describe("signing in", () => {
     expect(app.api.people).toHaveLength(2);
   });
 
+  it("R3: lets someone in who had joined already, and only didn't get the answer", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ hash: `#/invite/${olive.invite}` });
+    await signIn(page, "new@example.com");
+    app.api.break("POST /me");
+    await press(page, "Join CineVenn");
+    await reads(page, "You have not joined yet.", ALERT);
+    app.api.mend();
+    Object.assign(app.api.join("New", olive), { email: "new@example.com" });
+    await press(page, "Join CineVenn");
+    await shows(page, "Movie 01");
+    expect(app.api.people).toHaveLength(2);
+  });
+
   it("R2: lets someone without an invite sign out again, to pick another account", async () => {
     const olive = app.api.join("Olive");
     const page = await app.open();
@@ -130,13 +139,20 @@ describe("while the API is starting or can't be reached", () => {
       first: () => {
         localStorage.setItem("cinevenn-signed-in", "yes");
         const { setTimeout } = window;
-        window.setTimeout = ((run: TimerHandler, time = 0) => setTimeout(run, time / 20)) as typeof window.setTimeout;
+        const waits: number[] = [];
+        window.setTimeout = ((run: TimerHandler, time = 0) => {
+          waits.push(time);
+          return setTimeout(run, time / 20);
+        }) as typeof window.setTimeout;
+        Object.assign(window, { waits });
       },
       prepare: withoutFirebase("hangs"),
     });
     await reads(page, "Loading…");
     await reads(page, "CineVenn can't be reached right now.", ALERT);
     await find(page, "button", "Reload").wait();
+    // Ten seconds, before `first` shortened them.
+    expect(await page.evaluate(() => (window as unknown as { waits: number[] }).waits)).toContain(10_000);
   });
 });
 
@@ -155,6 +171,9 @@ describe("a sign-in that expires", () => {
     expect(await page.evaluate(() => location.hash)).toBe("#/movies");
     expect(await find(page, "searchbox", SEARCH).map((field) => (field as HTMLInputElement).value).wait()).toBe("movie 2");
     expect(await titles(page, "Movies found")).toHaveLength(10);
+    // The next letter goes where the person was typing.
+    await page.keyboard.type("0");
+    await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Movies found"] li').length === 1);
   });
 
   it("E9: doesn't lose the mark that was being made", async () => {
@@ -189,6 +208,35 @@ describe("a sign-in that expires", () => {
   });
 });
 
+describe("another person", () => {
+  it("who signs in in another tab doesn't get the marks that are still waiting to be saved", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben");
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    const release = app.api.hold("PUT /marks");
+    await press(page, "Want to watch");
+    await shows(page, "Movie 02");
+    await press(page, "Seen");
+    await shows(page, "Movie 03");
+    const other = await app.openTab(page, "#/friends");
+    await press(other, "Sign out");
+    // Whoever signs out waits for their own marks, and this tab has none.
+    await find(other, "region", "How it works").wait();
+    await signIn(other, ben.email);
+    await reads(other, "Your friends see you as Ben.");
+    await page.bringToFront();
+    await shows(page, "Movie 01");
+    release();
+    await go(page, "Friends");
+    await reads(page, "Your friends see you as Ben.");
+    // The first one was sent as Olive, before she signed out. The second one is never sent.
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "want" });
+    expect(app.api.marksOf(ben)).toEqual({});
+    expect(app.api.requests.filter((request) => request.startsWith("PUT"))).toEqual(["PUT /marks/1 want"]);
+  });
+});
+
 describe("signing out", () => {
   it("leads to the welcome page, and leaves nothing of the person behind", async () => {
     const olive = app.api.join("Olive");
@@ -204,6 +252,22 @@ describe("signing out", () => {
     expect(await page.evaluate(() => [document.body.innerText.includes("Movie 03"), Object.keys(localStorage)])).toEqual([false, []]);
     await page.reload();
     await find(page, "region", "How it works").wait();
+  });
+
+  it("waits until the marks that were made before it are saved", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    const release = app.api.hold("PUT /marks");
+    await press(page, "Want to watch");
+    await shows(page, "Movie 02");
+    await press(page, "Seen");
+    await shows(page, "Movie 03");
+    await go(page, "Friends");
+    await press(page, "Sign out");
+    release();
+    await find(page, "region", "How it works").wait();
+    expect(app.api.marksOf(olive)).toEqual({ 1: "want", 2: "seen" });
   });
 
   it("does the same in every other tab, which isn't an expired sign-in", async () => {

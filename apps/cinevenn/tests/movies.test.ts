@@ -1,6 +1,6 @@
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
-import { find, go, lacks, press, reads, shows, titles, type, useBrowser } from "./browser";
+import { find, go, hurry, lacks, press, reads, shows, titles, type, useBrowser } from "./browser";
 import { DOWN, NO_MOVIE_DATA } from "./fake-api";
 
 const app = useBrowser();
@@ -24,6 +24,10 @@ const isPressed = (page: Page, title: string, name: string) =>
     .wait();
 const chips = (page: Page) => page.$$eval(".chips button", (all) => all.map((chip) => `${chip.textContent}${chip.getAttribute("aria-pressed") === "true" ? "*" : ""}`));
 const list = (page: Page, name: string) => page.locator(`.chips ::-p-text(${name})`).click();
+async function emptySearch(page: Page) {
+  await find(page, "searchbox", SEARCH).click();
+  while (await page.$eval("input[type=search]", (field) => (field as HTMLInputElement).value)) await page.keyboard.press("Backspace");
+}
 
 describe("the lists", () => {
   it("R8: shows each list with the newest mark first, and how many it has", async () => {
@@ -52,13 +56,50 @@ describe("the lists", () => {
   it("R7: takes a movie out of the deck once it is marked here, and lets it back in once that is cleared", async () => {
     const olive = app.api.join("Olive");
     const page = await app.open({ as: olive });
-    await shows(page, "Movie 01");
+    await page.waitForFunction(() => document.querySelectorAll("select option").length === 4);
+    // Movie 40 is the only Western.
+    await page.select("select", "37");
+    await shows(page, "Movie 40");
     await go(page, "My movies");
-    await type(page, SEARCH, "movie 01", "searchbox");
-    await button(page, "Movie 01", "Want").click();
-    await isPressed(page, "Movie 01", "Want");
+    await type(page, SEARCH, "movie 40", "searchbox");
+    await button(page, "Movie 40", "Want").click();
+    await isPressed(page, "Movie 40", "Want");
     await go(page, "Swipe");
+    await reads(page, "You have been through every Western movie.");
+    await go(page, "My movies");
+    await button(page, "Movie 40", "Want").click();
+    await reads(page, "Movies you want to watch are listed here.");
+    await go(page, "Swipe");
+    await shows(page, "Movie 40");
+  });
+
+  it("have the marks that were still on their way when the page opened", async () => {
+    const page = await app.open({ as: app.api.join("Olive") });
+    await shows(page, "Movie 01");
+    const release = app.api.hold("PUT /marks");
+    await press(page, "Want to watch");
     await shows(page, "Movie 02");
+    await go(page, "My movies");
+    await reads(page, "Loading…");
+    release();
+    await reads(page, "Movie 01");
+    expect(await titles(page, "Want")).toEqual(["Movie 01"]);
+  });
+
+  it("have a movie that was marked in the search while they were loading", async () => {
+    const olive = app.api.join("Olive");
+    app.api.mark(olive, "want", 3);
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    const release = app.api.hold("GET /marks");
+    await go(page, "My movies");
+    await type(page, SEARCH, "movie 12", "searchbox");
+    await button(page, "Movie 12", "Want").click();
+    await isPressed(page, "Movie 12", "Want");
+    release();
+    await emptySearch(page);
+    await find(page, "list", "Want").wait();
+    expect(await titles(page, "Want")).toEqual(["Movie 12", "Movie 03"]);
   });
 
   it("E1: shows a mark only once it is saved, and says so when it isn't", async () => {
@@ -67,12 +108,15 @@ describe("the lists", () => {
     const release = app.api.hold("PUT /marks");
     await button(page, "Movie 04", "Seen").click();
     await page.waitForSelector(".saving");
+    // Pressing it again in the meantime sends nothing more.
+    await button(page, "Movie 04", "Seen").click();
     expect(await pressed(page, "Movie 04", "Want")).toBe("true");
     expect(await pressed(page, "Movie 04", "Seen")).toBe("false");
     release();
     await reads(page, "“Movie 04” could not be marked as Seen.", '[role="alert"]');
     expect(await titles(page, "Want")).toContain("Movie 04");
     expect(await pressed(page, "Movie 04", "Want")).toBe("true");
+    expect(app.api.requests.filter((request) => request.startsWith("PUT"))).toHaveLength(1);
     app.api.mend();
     await press(page, "Try again");
     await page.waitForFunction(() => !document.querySelector('[role="alert"]') && document.querySelectorAll('ul[aria-label="Want"] li').length === 2);
@@ -102,6 +146,17 @@ describe("the lists", () => {
     await reads(page, "Movie 03");
     app.api.unknown.delete(5);
     await reads(page, "Movie 05");
+  });
+
+  it("E2: doesn't go on asking for details that don't come", async () => {
+    const olive = app.api.join("Olive");
+    app.api.mark(olive, "want", 3);
+    app.api.unknown.add(3);
+    const page = await app.open({ as: olive, hash: "#/movies", first: hurry });
+    await reads(page, "Title unavailable");
+    // Long enough for ten more requests.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(app.api.requests.filter((request) => request === "GET /marks")).toHaveLength(2);
   });
 
   it("shows a long list in parts", async () => {
@@ -143,8 +198,7 @@ describe("the search", () => {
     await button(page, "Movie 15", "Seen").click();
     await isPressed(page, "Movie 15", "Seen");
     // The lists are back once the field is empty, with what was marked in between.
-    await find(page, "searchbox", SEARCH).click();
-    for (let left = "MOVIE 1".length; left; left -= 1) await page.keyboard.press("Backspace");
+    await emptySearch(page);
     await find(page, "list", "Want").wait();
     expect(await chips(page)).toEqual(["Want3*", "Seen2", "Not interested0"]);
   });
@@ -159,6 +213,22 @@ describe("the search", () => {
     const { page } = await listing();
     await type(page, SEARCH, "<b>nothing</b>", "searchbox");
     await reads(page, "No movie found for “<b>nothing</b>”.");
+  });
+
+  it("shows only what was typed last when an earlier answer comes late", async () => {
+    const { page } = await listing();
+    const release = app.api.hold("GET /search");
+    await type(page, SEARCH, "movie 08", "searchbox");
+    await expect.poll(() => app.api.requests.at(-1)).toBe("GET /search?q=movie+08");
+    // From here on the answers come at once.
+    app.api.hold("GET /search")();
+    await type(page, SEARCH, "movie 20", "searchbox");
+    await reads(page, "Movie 20");
+    const late = page.waitForResponse((response) => response.url().endsWith("q=movie+08"));
+    release();
+    await (await late).text();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(await titles(page, "Movies found")).toEqual(["Movie 20"]);
   });
 
   it("asks once for what was typed, not for every letter", async () => {

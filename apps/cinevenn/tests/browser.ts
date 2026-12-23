@@ -147,6 +147,12 @@ export function useBrowser() {
   };
 }
 
+/** For `first`: makes ten seconds pass in half a second. src/api.test.ts checks the ten. */
+export const hurry = () => {
+  const { setTimeout } = window;
+  window.setTimeout = ((run: TimerHandler, time = 0, ...rest: unknown[]) => setTimeout(run, time / 20, ...rest)) as typeof window.setTimeout;
+};
+
 // --- What a person does and sees ---
 
 const named = (role: string, name: string) => `::-p-aria([name="${name}"][role="${role}"])`;

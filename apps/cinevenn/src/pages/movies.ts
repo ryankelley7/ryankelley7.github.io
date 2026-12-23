@@ -62,8 +62,7 @@ export function moviesPage(session: Session): View {
       for (const [kind] of LISTS) lists[kind] = lists[kind].filter(({ id }) => id !== movie.id);
       if (mark) lists[mark] = [movie, ...lists[mark]];
       found = found && found.map((other) => (other.id === movie.id ? { ...other, mark } : other));
-      if (mark) deck.drop(movie.id);
-      else deck.allow(movie.id);
+      deck.changed(movie.id, mark);
       says.textContent = mark ? `${titleOf(movie)} is marked as ${MARK_NAMES[mark]}.` : `The mark on ${titleOf(movie)} is removed.`;
     } catch (error) {
       troubles.add({ movie, words: notSaved(movie, mark, error), retry: () => void save(movie, mark) });

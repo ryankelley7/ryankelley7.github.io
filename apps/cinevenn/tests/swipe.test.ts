@@ -39,6 +39,32 @@ describe("the card", () => {
     await page.waitForFunction(() => (document.querySelector("article img") as HTMLImageElement | null)?.naturalWidth === 500);
   });
 
+  it("R6: can be brought back with Undo, which can't be used before there is something to take back", async () => {
+    const { page, olive } = await swiping();
+    const off = () => find(page, "button", "Undo").map((button) => button.getAttribute("aria-disabled")).wait();
+    expect(await off()).toBe("true");
+    await press(page, "Seen");
+    await shows(page, "Movie 02");
+    expect(await off()).toBe("false");
+    // Whoever can't see the card hears which one is next.
+    await reads(page, "Now showing Movie 02", '[role="status"]');
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen" });
+    await press(page, "Undo");
+    await shows(page, "Movie 01");
+    expect(await off()).toBe("true");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({});
+  });
+
+  it("R5: is marked once by an arrow key that is held down", async () => {
+    const { page, olive } = await swiping();
+    for (let times = 0; times < 4; times += 1) await page.keyboard.down("ArrowRight");
+    await page.keyboard.up("ArrowRight");
+    await shows(page, "Movie 02");
+    await page.keyboard.press("ArrowUp");
+    await shows(page, "Movie 03");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "want", 2: "seen" });
+  });
+
   it("R7: deals what a friend wants first, and only one genre once it is picked", async () => {
     const olive = app.api.join("Olive");
     app.api.mark(app.api.join("Ben", olive), "want", 9, 12);
@@ -111,6 +137,37 @@ describe("a swipe", () => {
     await page.waitForFunction(() => getComputedStyle(document.querySelector("article") as Element).transform === "none");
     expect(await card(page)).toBe("Movie 01");
     expect(changes()).toEqual([]);
+  });
+
+  it("R18: marks nothing when the phone takes the finger over, such as for a call", async () => {
+    const { page } = await swiping({ phone: true });
+    const { x, y, width } = await middle(page);
+    const chrome = await page.createCDPSession();
+    const touch = (type: "touchStart" | "touchMove" | "touchCancel", ...at: number[]) => chrome.send("Input.dispatchTouchEvent", { type, touchPoints: at.map((x) => ({ x, y })) });
+    await touch("touchStart", x);
+    await touch("touchMove", x + width * 0.2);
+    await touch("touchMove", x + width * 0.6);
+    await expect.poll(() => stamp(page)).toEqual({ words: "Want to watch", shows: 1 });
+    await touch("touchCancel");
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("article") as Element).transform === "none");
+    expect(await card(page)).toBe("Movie 01");
+    expect(changes()).toEqual([]);
+  });
+
+  it("R18: keeps an iPhone from going back a page when it starts at the edge of the screen", async () => {
+    const { page } = await swiping({ phone: true });
+    const { y } = await middle(page);
+    // Chrome doesn't go back this way, so this checks what Safari looks at.
+    await page.evaluate(() => addEventListener("touchstart", (event) => document.body.setAttribute("data-kept", String(event.defaultPrevented))));
+    const kept = async (x: number) => {
+      const finger = await page.touchscreen.touchStart(x, y);
+      await finger.end();
+      return page.$eval("body", (body) => body.dataset.kept);
+    };
+    expect(await kept(20)).toBe("true");
+    expect(await kept(355)).toBe("true");
+    // Anywhere else a tap has to stay a tap.
+    expect(await kept(180)).toBe("false");
   });
 
   it("R16: lets the card fly off, but not with reduced motion set", async () => {

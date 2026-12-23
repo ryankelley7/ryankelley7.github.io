@@ -114,18 +114,15 @@ export class Deck {
     if (this.last) this.takeBack(this.last);
   }
 
-  /** Leaves out a movie that was marked on another page. */
-  drop(id: number): void {
-    this.marked.add(id);
-    this.cards = this.cards.filter((card) => card.id !== id);
+  /** Follows a change of a mark on another page. A movie that is marked there is left out here. */
+  changed(id: number, mark: Mark | null): void {
+    // Undo would put back what was there before that change.
     if (this.last?.movie.id === id) this.last = null;
+    if (mark) {
+      this.marked.add(id);
+      this.cards = this.cards.filter((card) => card.id !== id);
+    } else this.over = false; // This movie can be dealt again.
     this.onChange();
-  }
-
-  /** Lets a movie be dealt again after its mark was cleared on another page. */
-  allow(id: number): void {
-    this.skipped.delete(id);
-    this.over = false;
   }
 
   private has(id: number): boolean {
@@ -196,7 +193,7 @@ export class Deck {
       .catch((error: unknown) => {
         // The mark is still there, so the movie goes again, unless the person has marked it anew.
         if (!step.saved || !this.has(movie.id)) return;
-        this.drop(movie.id);
+        this.changed(movie.id, step.mark);
         this.last ??= step;
         this.troubles.add({ movie, words: notSaved(movie, step.before, error), retry: () => this.takeBack(step) });
         void this.fill();

@@ -1,6 +1,6 @@
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
-import { count, find, go, lacks, press, reads, textOf, titles, useBrowser } from "./browser";
+import { count, find, go, lacks, press, reads, shows, textOf, titles, useBrowser } from "./browser";
 import { DOWN } from "./fake-api";
 
 const app = useBrowser();
@@ -41,6 +41,11 @@ describe("the invite link", () => {
     await press(page, "Replace link");
     await reads(page, "The old link stops working", "dialog");
     await press(page, "Cancel");
+    await page.waitForFunction(() => !document.querySelector("dialog"));
+    // A tap beside the window closes it too, and agrees to nothing.
+    await press(page, "Replace link");
+    await page.waitForSelector("dialog");
+    await page.mouse.click(5, 5);
     await page.waitForFunction(() => !document.querySelector("dialog"));
     expect(await link(page)).toBe(old);
     expect(app.api.requests).not.toContain("POST /me/invite");
@@ -132,9 +137,12 @@ describe("a friend", () => {
     await page.waitForFunction(() => !document.querySelector("dialog"));
     expect(ben.friends.has("olive")).toBe(true);
     await press(page, "Remove Ben");
+    // The list doesn't wait for the API to say again who is left.
+    const release = app.api.hold("GET /me");
     await page.locator('dialog button[value="yes"]').click();
     await at(page, "#/friends");
     await reads(page, "No friends yet.");
+    release();
     expect(ben.friends.size + olive.friends.size).toBe(0);
     // Going back leads to the list, and not to the page of someone who is no friend any more.
     await page.goBack();
@@ -170,6 +178,27 @@ describe("a friend", () => {
     await go(page, "Swipe");
     await go(page, "Friends");
     await find(page, "link", "Ben").wait();
+  });
+});
+
+describe("the deck", () => {
+  it("R7: starts with what a friend wants as soon as they are one, and not after that has ended", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben");
+    app.api.mark(ben, "want", 9);
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    await page.evaluate((code) => (location.hash = `#/invite/${code}`), ben.invite);
+    await press(page, "Connect");
+    await at(page, "#/friends/ben");
+    await go(page, "Swipe");
+    await shows(page, "Movie 09");
+    await page.evaluate(() => (location.hash = "#/friends/ben"));
+    await press(page, "Remove Ben");
+    await page.locator('dialog button[value="yes"]').click();
+    await at(page, "#/friends");
+    await go(page, "Swipe");
+    await shows(page, "Movie 01");
   });
 });
 
