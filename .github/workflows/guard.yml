@@ -34,7 +34,7 @@ jobs:
             case $file in
               # What runs, and what decides if it passes. A * also matches folders below.
               .* | scripts/* | shared/*.js | REVIEW.md) ;;
-              apps/*/.* | apps/*/scripts/* | apps/*/package*.json) ;;
+              apps/*/.* | apps/*/scripts/* | apps/*/tests/acceptance/* | apps/*/package*.json) ;;
               apps/*/*.config.* | apps/*/tsconfig*.json) ;;
               # Who can read and change the golf records, and the code that saves, converts or combines them.
               apps/nyc-golf/firestore.rules | apps/nyc-golf/firebase.json) ;;

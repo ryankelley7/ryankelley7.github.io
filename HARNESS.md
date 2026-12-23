@@ -31,7 +31,7 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
 - Reads `AGENTS.md` natively since 2.1.277, from the folder you start in and every folder above it, including `~/Development`. A `CLAUDE.md` or `CLAUDE.local.md` in any of those folders switches that off, so don't add one. Git ignores `CLAUDE.local.md`, so `git status` won't show it. `/memory` shows what is loaded.
 - Cloud threads of a Claude Code Project load `.claude/rules/` from this repo but, going by the docs, not AGENTS.md, so `.claude/rules/read-agents-md.md` tells them to read it. Confirmed in a real thread on 2026-12-23.
 - Run verify by asking for it, or type `! ./scripts/verify`.
-- Gotcha: the deny rules in `.claude/settings.json` block the Read tool and commands it recognises, such as `cat`. A different program that opens `.env` is not covered.
+- Gotcha: the deny rules in `.claude/settings.json` block the Read tool and commands it recognises, such as `cat`. A different program that opens `.env` is not covered. The Bash rules match only the text of a command, so `git -C . push --force` gets past them. The Edit rules protect the Stop hook, the settings, check.sh, the root's verify and the acceptance tests from Claude, so I change those in my own editor.
 - Gotcha: it reads `.claude/settings.json` only from the folder it was started in, so each app's file repeats the root's `permissions`. The root `scripts/verify` fails if they are missing or differ. Started at the repo root, it loads an app's AGENTS.md once it reads files in that app.
 
 **Claude Code in the cloud** (tested on 2.1.357, 2026-12-23)
@@ -107,7 +107,7 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
 - Ordinary tests don't wait, because most PRs change some. The AI reviewer names each one that was removed or made easier to pass.
 - It needs two settings outside this repo: an environment named `changes-to-checks` with me as a required reviewer, and `guard` as a required check in the ruleset. Leave "Prevent self-review" off, because Claude's PRs come from my account and I couldn't approve them. If the environment or its reviewer is missing, the guard fails and says so.
 - GitHub runs the copy on main, so a PR can't switch the guard off, and a change to it works only after the merge. In the ruleset, 15368 is GitHub Actions: a result with the same name from anything else doesn't count.
-- A Claude session uses my GitHub account, so I can't rule out that one could approve too. AGENTS.md and the project instructions forbid it.
+- A Claude session uses my GitHub account, so I can't rule out that one could approve too. AGENTS.md and the project instructions forbid it, and a deny rule blocks the usual command.
 - Tested: its file list on the last nine merged PRs (#8 to #17), of which six would have waited, 2026-12-23. Not run yet: the wait itself, which needs the workflow on main.
 - After changing `.github/ruleset.json`, apply it with `gh api -X PUT repos/ryankelley7/ryankelley7.github.io/rulesets/29384885 --input .github/ruleset.json`.
 

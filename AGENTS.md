@@ -6,7 +6,7 @@ Rules for the whole repo. Each app under `apps/` has its own AGENTS.md with its 
 
 - `shared/` is the style every app starts from: colours for a light and a dark theme, type, the header with the light and dark switch, and buttons, chips, fields, cards and notices. Use it by default, and add a colour or control to an app only when `shared/` has none that fits. `shared/README.md` says how an app takes it in. A change there changes every app.
 - Every app uses the Node version in the root `.nvmrc`. If `node -v` shows something older, run `nvm use` before any npm command, or `bash scripts/cloud-setup.sh` in a cloud session, which doesn't come with that version.
-- Each app's `.claude/settings.json` repeats the `permissions` of the root's, because Claude Code reads the file only from the folder it was started in. Change them together: verify fails if they differ. The Stop hook is only in the root's file, because it acts only in cloud sessions, which start at the root.
+- Each app's `.claude/settings.json` repeats the `permissions` of the root's, because Claude Code reads the file only from the folder it was started in. Its own rules stop you from editing the root's file, so show me the change instead, for the root and for every app: verify fails if they differ. The Stop hook is only in the root's file, because it acts only in cloud sessions, which start at the root.
 - A tool that scans from the repo root must skip `.claude/worktrees/`, where Claude Code keeps full copies of the repo.
 - `scripts/build-site` is the only place that says which path serves each app. The app's own base path must match it.
 - Every app is served from the same origin, `https://ryankelley7.github.io`, so they all share its localStorage, sessionStorage, IndexedDB and cookies. Start every key an app stores with the app's folder name, and build every asset URL from the app's base path. The one exception is `shared-theme`, the light or dark choice, which only `shared/theme.js` reads and writes.
@@ -23,6 +23,8 @@ Rules for the whole repo. Each app under `apps/` has its own AGENTS.md with its 
 
 Run `./scripts/verify` from the repo root and show its output before saying work is done. In a cloud session run `bash scripts/check.sh` instead: it installs the Node and Java that verify needs and a cloud machine lacks, then runs verify. If it fails, or you could not run it, say so and do not describe the work as finished.
 
+Acceptance tests for a task I hand over go in `apps/NAME/tests/acceptance/`, where verify runs them. A project thread writes them in their own pull request, because a deny rule blocks that folder everywhere else. Once I've merged them they say what done means, so never change them: if one is wrong, say which and why.
+
 An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` or `scripts/check.sh`, and nothing stack-specific.
 
 ## Working rules
@@ -33,5 +35,8 @@ An app's `scripts/verify` is the only place that knows its test, typecheck and l
 - When a review names a bug class, fix every instance of it, not only the line it cites.
 - Read the sensitive paths list in REVIEW.md. If your change touches one, say so in the PR description so I can read that part myself.
 - The `guard` check waits for my approval when a PR changes how the checks run, who can see the golf records or the code that saves them. Never approve it yourself or work around it, because that wait is how I find out.
-- Never read `.env`, `.env.*`, anything under `secrets/` or service-account key files, in any folder, or the Firebase CLI login at `~/.config/configstore/firebase-tools.json`. Each app documents its variable names in its own `env.example`.
+- Never read `.env`, `.env.*`, `*.pem` or `*.key` files, anything under `secrets/` or service-account key files, in any folder, or the Firebase CLI login at `~/.config/configstore/firebase-tools.json`. Each app documents its variable names in its own `env.example`.
 - Never deploy, publish a package or create a release unless I ask for it in the current session.
+- Never merge a pull request, because a merge is live within about a minute. Merging is mine.
+- Never throw away uncommitted changes or delete live data, because neither can be undone. To get changes out of the way use `git stash`, and to unstage a file use `git reset FILE`.
+- Deny rules block the usual commands for all of this, except in threads of a Claude Code Project, which don't load them. If a rule stops you, tell me what you wanted to do instead of finding another way.
