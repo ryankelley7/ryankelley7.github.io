@@ -1,14 +1,599 @@
 /* This app's own layout. Its colours are in colors.css, and everything the site's apps have in
-   common (base text, header, buttons, fields, cards, notices) is in shared/. */
+   common (base text, header, buttons, chips, fields, cards, notices) is in shared/.
+   Phone first: the 48rem query moves the bar to the top for a computer. swipe.css and welcome.css
+   hold what only those pages need. */
+
+:root {
+  --column: 44rem;
+  --bar-h: 3.5rem;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
 
 [hidden] {
   display: none !important;
 }
 
-.bar {
-  position: fixed;
-  inset: auto 0 0;
+/* The bar comes first on the page, so that a keyboard reaches it first. It shows at the bottom. */
+body {
   display: flex;
-  justify-content: space-around;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+main {
+  flex: 1;
+  order: 2;
+  min-width: 0;
+}
+
+.credits {
+  order: 3;
+}
+
+.bar {
+  position: sticky;
+  z-index: 3;
+  bottom: 0;
+  display: flex;
+  order: 4;
+  height: calc(var(--bar-h) + var(--safe-bottom));
+  padding: 0 env(safe-area-inset-right, 0px) var(--safe-bottom) env(safe-area-inset-left, 0px);
+  border-top: 1px solid var(--rule);
   background: var(--card);
+}
+
+.bar a {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+.bar a[aria-current] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.bar a[aria-current]::before {
+  position: absolute;
+  top: -1px;
+  width: 2.75rem;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--accent);
+  content: '';
+}
+
+.bar a:focus-visible {
+  outline-offset: -4px;
+}
+
+.icon {
+  display: block;
+  flex: none;
+}
+
+/* The left and right edges of a phone on its side */
+.column {
+  padding-right: max(var(--gutter), env(safe-area-inset-right, 0px));
+  padding-left: max(var(--gutter), env(safe-area-inset-left, 0px));
+}
+
+/* Every page */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding-block: 1.5rem 2.5rem;
+}
+
+.page > :empty {
+  display: none;
+}
+
+h1 {
+  font-size: clamp(1.875rem, 1.5rem + 1.6vw, 2.5rem);
+  overflow-wrap: anywhere;
+}
+
+h1:focus {
+  outline: none;
+}
+
+h2 {
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+h3 {
+  font-size: 1.0625rem;
+  line-height: 1.35;
+}
+
+p,
+li,
+label {
+  overflow-wrap: anywhere;
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+section + section {
+  margin-top: 1rem;
+}
+
+.small,
+.facts {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.rating {
+  white-space: nowrap;
+}
+
+.count {
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.buttons,
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.buttons.end {
+  margin-top: 1rem;
+}
+
+.buttons + .small:empty {
+  display: none;
+}
+
+/* A long name wraps instead of leaving the screen. */
+.button,
+.chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chip[aria-pressed='true'] .count {
+  color: inherit;
+}
+
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.problem p {
+  flex: 1 1 14rem;
+}
+
+/* What could not be saved stays in view while a list scrolls under it. */
+.troubles:not(:empty) {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  padding-block: 0.5rem;
+}
+
+.troubles .problem p {
+  flex-basis: 100%;
+}
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  padding-bottom: 2.5rem;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+form > .button {
+  align-self: flex-start;
+}
+
+form.buttons {
+  flex-direction: row;
+}
+
+.join > .button {
+  margin-top: 0.5rem;
+}
+
+/* Lists of movies */
+
+.movies {
+  display: flex;
+  flex-direction: column;
+}
+
+.movie {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  gap: 0.5rem 0.875rem;
+  align-items: start;
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--rule);
+}
+
+.movie:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.movie:focus {
+  outline: none;
+}
+
+.movie-text {
+  align-self: center;
+}
+
+.movie-title {
+  overflow-wrap: anywhere;
+}
+
+.poster {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.poster-row {
+  width: 3.5rem;
+  height: 5.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+
+.poster img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.no-poster {
+  width: 60%;
+  max-width: 7rem;
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+
+.poster-row .no-poster {
+  stroke-width: 3;
+}
+
+/* The three marks of a movie in a list */
+
+.marks {
+  display: flex;
+  grid-column: 1 / -1;
+}
+
+.mark {
+  flex: 1 1 auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.625rem;
+  border: 1px solid var(--edge);
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.mark + .mark {
+  margin-left: -1px;
+}
+
+.mark:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.mark:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.mark:focus-visible {
+  z-index: 1;
+}
+
+.mark[aria-pressed='true'] {
+  font-weight: 600;
+}
+
+.mark[aria-pressed='true'][data-kind='want'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.mark[aria-pressed='true'][data-kind='seen'] {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.mark[aria-pressed='true'][data-kind='no'] {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.saving .marks {
+  opacity: 0.55;
+}
+
+.more-rows {
+  align-self: flex-start;
+  margin-top: 1rem;
+}
+
+.empty-list {
+  color: var(--muted);
+}
+
+/* My movies */
+
+.chips + .movies,
+.chips + .empty-list {
+  margin-top: 1rem;
+}
+
+/* Friends */
+
+.people {
+  border-top: 1px solid var(--rule);
+}
+
+.people a {
+  display: flex;
+  align-items: center;
+  min-height: 3.25rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.people a::after {
+  margin-left: auto;
+  padding-left: 0.75rem;
+  color: var(--muted);
+  font-weight: 400;
+  content: '›' / '';
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 44px;
+  margin-block: -0.75rem -1.25rem;
+}
+
+.invite-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.invite-link .field {
+  text-overflow: ellipsis;
+}
+
+/* Match */
+
+.who {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.who legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+}
+
+.pick {
+  padding-block: 0.375rem;
+}
+
+.pick input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.pick:has(input:checked) {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.pick:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.pick input:focus-visible {
+  outline: none;
+}
+
+.places,
+.wanted-by {
+  grid-column: 2;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.places a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* Windows over the page */
+
+.dialog {
+  width: min(32rem, 100% - 2rem);
+  max-height: calc(100% - 4rem);
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: var(--shade);
+}
+
+.dialog-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem;
+}
+
+/* The credit that TMDB asks for, on every page */
+
+.credits {
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.credits .column {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding-block: 1rem;
+}
+
+.credits a {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.credits img {
+  display: block;
+}
+
+@media (width >= 48rem) {
+  .bar {
+    top: 0;
+    bottom: auto;
+    order: 1;
+    justify-content: center;
+    height: auto;
+    padding: 0;
+    border-top: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .bar a {
+    flex: none;
+    flex-direction: row;
+    gap: 0.5rem;
+    min-height: 3.25rem;
+    padding: 0 1.25rem;
+    font-size: 0.9375rem;
+  }
+
+  .bar a:hover {
+    color: var(--text);
+  }
+
+  .bar a[aria-current]::before {
+    top: auto;
+    bottom: -1px;
+    width: calc(100% - 2.5rem);
+    border-radius: 3px 3px 0 0;
+  }
+
+  .troubles:not(:empty) {
+    top: 3.25rem;
+  }
+
+  .page {
+    padding-block: 2.5rem 3.5rem;
+  }
+
+  .movie {
+    grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+    gap: 0.5rem 1.25rem;
+    align-items: center;
+  }
+
+  .marks {
+    grid-column: 3;
+  }
+
+  .places,
+  .wanted-by {
+    grid-column: 2 / -1;
+  }
+}
+
+/* A device that forces its own colours leaves out backgrounds, so what is chosen needs another sign. */
+@media (forced-colors: active) {
+  .mark[aria-pressed='true'] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
 }

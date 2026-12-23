@@ -2,6 +2,8 @@ import "shared/base.css";
 import "shared/controls.css";
 import "./colors.css";
 import "./styles.css";
+import "./swipe.css";
+import "./welcome.css";
 import { startApp } from "./app";
 import { setupFor } from "./config";
 

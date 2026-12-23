@@ -1,0 +1,74 @@
+import { codeOf, type Friend, type Movie } from "../api";
+import { confirmed } from "../dialog";
+import { el, put } from "../dom";
+import { longList, movieRow } from "../movie";
+import { fill, problem, wordsFor } from "../notices";
+import type { Session, View } from "../session";
+
+type List = "want" | "seen" | "bothSeen";
+
+export function friendPage(session: Session, id: string): View {
+  const known = session.me.friends.find((friend) => friend.id === id);
+  const title = el("h1", { tabindex: -1 }, known?.name ?? "Friend");
+  const part = el("div");
+  const errors = el("div");
+  const page = el("div", { class: "column page" }, el("a", { href: "#/friends", class: "back" }, "All friends"), title, part);
+  let list: List = "want";
+
+  function show(friend: Friend): void {
+    const { name } = friend;
+    title.textContent = name;
+    document.title = `${name} – CineVenn`;
+    const lists: [List, string, string, Movie[]][] = [
+      ["want", "Want", `${name} has not marked a movie as Want to watch yet.`, friend.want],
+      ["seen", "Seen", `${name} has not marked a movie as Seen yet.`, friend.seen],
+      ["bothSeen", "Both seen", `There is no movie yet that both ${name} and you have marked as Seen.`, friend.bothSeen],
+    ];
+    const chips = lists.map(([kind, label, , movies]) =>
+      el("button", { type: "button", class: "chip", "data-kind": kind, onclick: () => choose(kind) }, label, el("span", { class: "count" }, String(movies.length))),
+    );
+    const listed = el("div");
+    function choose(kind: List): void {
+      list = kind;
+      for (const chip of chips) chip.setAttribute("aria-pressed", String(chip.dataset.kind === kind));
+      const [, label, empty, movies] = lists.find(([other]) => other === kind) as (typeof lists)[number];
+      put(listed, ...(movies.length ? longList(movies, (movie) => movieRow(movie), label) : [el("p", { class: "empty-list" }, empty)]));
+    }
+    choose(list);
+    put(
+      part,
+      el("div", { class: "chips", role: "group", "aria-label": `${name}'s lists` }, ...chips),
+      listed,
+      el("div", { class: "buttons end" }, el("button", { type: "button", class: "button", onclick: () => void remove(name) }, `Remove ${name}`)),
+      errors,
+    );
+  }
+
+  async function remove(name: string): Promise<void> {
+    const sure = await confirmed(page, { title: `Remove ${name}?`, words: "You two can no longer see each other's lists or find a match together. To connect again, one of you needs the other's invite link.", action: `Remove ${name}` });
+    if (!sure) return;
+    put(errors);
+    try {
+      await session.api("DELETE", `/friends/${encodeURIComponent(id)}`);
+      session.unfriend(id);
+      location.replace("#/friends");
+    } catch (error) {
+      put(errors, problem(`${name} could not be removed. ${wordsFor(error)}`));
+    }
+  }
+
+  const ready = fill<Friend | null>(part, {
+    load: () =>
+      session.api<Friend>("GET", `/friends/${encodeURIComponent(id)}`).catch((error: unknown) => {
+        if (codeOf(error) === "not-found") return null;
+        throw error;
+      }),
+    show: (friend) => {
+      if (friend) return show(friend);
+      if (known) session.unfriend(id);
+      put(part, el("p", {}, known ? `${known.name} is no longer one of your friends.` : "This is not one of your friends."));
+    },
+    movies: (friend) => (friend ? [...friend.want, ...friend.seen] : []),
+  });
+  return { title: known?.name ?? "Friend", content: [page], ready };
+}

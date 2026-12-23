@@ -79,14 +79,20 @@ export class Deck {
   /** Starts over with this genre, or with all of them. */
   choose(genre: number | null): Promise<void> {
     this.genre = genre;
-    this.cards = [];
-    this.returned = [];
-    this.over = false;
-    this.loading = false;
-    this.request += 1;
+    this.restart();
     const filled = this.fill();
     this.onChange();
     return filled;
+  }
+
+  /** Forgets the movies to come, so that the next time it is filled it gets new ones. */
+  restart(): void {
+    this.cards = [];
+    this.returned = [];
+    this.over = false;
+    this.error = null;
+    this.loading = false;
+    this.request += 1;
   }
 
   mark(mark: Mark): void {
@@ -113,7 +119,6 @@ export class Deck {
     this.marked.add(id);
     this.cards = this.cards.filter((card) => card.id !== id);
     if (this.last?.movie.id === id) this.last = null;
-    void this.fill();
     this.onChange();
   }
 
@@ -195,6 +200,7 @@ export class Deck {
         this.drop(movie.id);
         this.last ??= step;
         this.troubles.add({ movie, words: notSaved(movie, step.before, error), retry: () => this.takeBack(step) });
+        void this.fill();
         this.onChange();
       });
   }

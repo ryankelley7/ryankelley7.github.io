@@ -1,20 +1,209 @@
-import type { Lists } from "../api";
-import { el } from "../dom";
-import { fill } from "../notices";
+import type { Found, Lists, Mark, Movie } from "../api";
+import { el, newId, put } from "../dom";
+import { movieRow, STEP } from "../movie";
+import { fill, loading, MARK_NAMES, notSaved, problem, titleOf, wordsFor } from "../notices";
 import type { Session, View } from "../session";
 
-export function moviesPage({ api, saver }: Session): View {
-  const part = el("div");
-  const ready = fill(
-    part,
-    async () => {
-      await saver.idle();
-      return api<Lists>("GET", "/marks");
-    },
-    ({ want, seen, no }) =>
-      [want, seen, no].map((list, index) =>
-        el("section", {}, el("h2", {}, ["Want", "Seen", "Not interested"][index]), el("ul", {}, ...list.map(({ title }) => el("li", {}, title)))),
-      ),
+const LISTS: [Mark, string, string][] = [
+  ["want", "Want", "Movies you want to watch are listed here. Mark some on Swipe, or find one by its title above."],
+  ["seen", "Seen", "Movies you have seen are listed here. Marking them keeps them out of your matches."],
+  ["no", "Not interested", "Movies you are not interested in are listed here. Only you can see this list."],
+];
+/** The pause after the last letter before the search starts. */
+const TYPING = 300;
+
+/** A movie's row with its three buttons, which show its mark. */
+interface Row {
+  element: HTMLElement;
+  update: () => void;
+}
+
+export function moviesPage(session: Session): View {
+  const { api, saver, deck, troubles } = session;
+  let lists: Lists = { want: [], seen: [], no: [] };
+  let loaded = false;
+  /** What the search found, or null while the lists are showing. */
+  let found: Found[] | null = null;
+  let shown = STEP;
+  /** Goes up with every change of a mark, so that lists read before it can be told apart. */
+  let changes = 0;
+  const saving = new Set<number>();
+  const rows = new Map<number, Row>();
+
+  const says = el("p", { class: "visually-hidden", role: "status" });
+  const search = el("input", { type: "search", class: "field", id: newId("search"), autocomplete: "off", enterkeyhint: "search", maxlength: 100, placeholder: "Find a movie by its title" });
+  const results = el("div", { hidden: true });
+  const listed = el("div");
+  const chips = LISTS.map(([kind, name]) => ({ kind, count: el("span", { class: "count" }), name }));
+  const tabs = el(
+    "div",
+    { class: "chips", role: "group", "aria-label": "Your lists" },
+    ...chips.map(({ kind, name, count }) => el("button", { type: "button", class: "chip", "data-kind": kind, onclick: () => choose(kind) }, name, count)),
   );
-  return { title: "My movies", content: [el("div", { class: "column page" }, el("h1", {}, "My movies"), part)], ready };
+  const list = el("ul", { class: "movies" });
+  const more = el("button", { type: "button", class: "button more-rows" });
+
+  // --- The marks ---
+
+  function markOf(id: number): Mark | null {
+    const kind = LISTS.find(([kind]) => lists[kind].some((movie) => movie.id === id))?.[0];
+    return kind ?? found?.find((movie) => movie.id === id)?.mark ?? null;
+  }
+
+  /** Saves a mark, or its removal, and shows it only then. */
+  async function save(movie: Movie, mark: Mark | null): Promise<void> {
+    if (saving.has(movie.id)) return;
+    saving.add(movie.id);
+    changes += 1;
+    troubles.settle(movie.id);
+    rows.get(movie.id)?.update();
+    try {
+      await saver.set(movie.id, mark);
+      for (const [kind] of LISTS) lists[kind] = lists[kind].filter(({ id }) => id !== movie.id);
+      if (mark) lists[mark] = [movie, ...lists[mark]];
+      found = found && found.map((other) => (other.id === movie.id ? { ...other, mark } : other));
+      if (mark) deck.drop(movie.id);
+      else deck.allow(movie.id);
+      says.textContent = mark ? `${titleOf(movie)} is marked as ${MARK_NAMES[mark]}.` : `The mark on ${titleOf(movie)} is removed.`;
+    } catch (error) {
+      troubles.add({ movie, words: notSaved(movie, mark, error), retry: () => void save(movie, mark) });
+    }
+    saving.delete(movie.id);
+    changes += 1;
+    draw();
+  }
+
+  function rowFor(movie: Movie): Row {
+    const buttons = LISTS.map(([kind, name]) => el("button", { type: "button", class: "mark", "data-kind": kind, onclick: () => void save(movie, markOf(movie.id) === kind ? null : kind) }, name));
+    const element = movieRow(movie, el("div", { class: "marks", role: "group", "aria-label": `Your mark on ${titleOf(movie)}` }, ...buttons));
+    const update = () => {
+      const mark = markOf(movie.id);
+      element.classList.toggle("saving", saving.has(movie.id));
+      for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.kind === mark));
+    };
+    return { element, update };
+  }
+
+  /** Puts these movies in a list. A row that is there already stays the same element, and keeps its poster and its focus. */
+  function rowsOf(movies: Movie[]): HTMLElement[] {
+    return movies.map((movie) => {
+      const row = rows.get(movie.id) ?? rowFor(movie);
+      rows.set(movie.id, row);
+      row.update();
+      return row.element;
+    });
+  }
+
+  // --- The lists ---
+
+  function choose(kind: Mark): void {
+    session.list = kind;
+    shown = STEP;
+    draw();
+  }
+
+  function draw(): void {
+    if (found) drawResults(found);
+    if (!loaded) return;
+    const at = document.activeElement;
+    const place = [...list.children].findIndex((row) => row.contains(at));
+
+    for (const { kind, count } of chips) count.textContent = String(lists[kind].length);
+    for (const chip of tabs.children) chip.setAttribute("aria-pressed", String((chip as HTMLElement).dataset.kind === session.list));
+    const all = lists[session.list];
+    const [, name, empty] = LISTS.find(([kind]) => kind === session.list) as (typeof LISTS)[number];
+    list.setAttribute("aria-label", name);
+    // While a search is showing, its results have the rows.
+    put(list, ...(found ? [] : rowsOf(all.slice(0, shown))));
+    more.hidden = all.length <= shown;
+    more.textContent = `Show ${Math.min(STEP, all.length - shown)} more`;
+    put(listed, tabs, all.length ? list : el("p", { class: "empty-list" }, empty), more);
+
+    // Moving a row takes the focus from it. When it left the list, the row now in its place goes on.
+    if (place < 0 || !(at instanceof HTMLElement)) return;
+    if (at.isConnected) at.focus({ preventScroll: true });
+    else {
+      const row = list.children[Math.min(place, list.children.length - 1)];
+      (row?.querySelector<HTMLElement>(`[data-kind="${at.dataset.kind}"]`) ?? tabs.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus({ preventScroll: true });
+    }
+  }
+  more.addEventListener("click", () => {
+    const first = shown;
+    shown += STEP;
+    draw();
+    list.children[first]?.querySelector<HTMLElement>("button")?.focus();
+  });
+
+  /** The lists with every mark made so far. */
+  async function load(): Promise<Lists> {
+    for (;;) {
+      await saver.idle();
+      const before = changes;
+      const answer = await api<Lists>("GET", "/marks");
+      if (before === changes) return answer;
+    }
+  }
+
+  // --- The search ---
+
+  let typed = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function onType(): void {
+    const text = search.value.trim();
+    const mine = (typed += 1);
+    clearTimeout(timer);
+    results.hidden = text === "";
+    listed.hidden = text !== "";
+    if (text === "") {
+      found = null;
+      draw();
+      return;
+    }
+    if (!found) put(results, loading("Searching…"));
+    timer = setTimeout(() => void look(text, mine), TYPING);
+  }
+
+  async function look(text: string, mine: number): Promise<void> {
+    try {
+      await saver.idle();
+      const { movies } = await api<{ movies: Found[] }>("GET", `/search?${new URLSearchParams({ q: text })}`);
+      if (mine !== typed) return;
+      found = movies;
+      drawResults(movies);
+      says.textContent = movies.length === 1 ? "1 movie found." : `${movies.length} movies found.`;
+    } catch (error) {
+      if (mine !== typed) return;
+      found = null;
+      put(results, problem(wordsFor(error), () => void look(text, mine)));
+    }
+  }
+
+  function drawResults(movies: Found[]): void {
+    const at = document.activeElement;
+    put(results, movies.length ? el("ul", { class: "movies", "aria-label": "Movies found" }, ...rowsOf(movies)) : el("p", { class: "empty-list" }, `No movie found for “${search.value.trim()}”.`));
+    if (at instanceof HTMLElement && results.contains(at)) at.focus({ preventScroll: true });
+  }
+
+  search.addEventListener("input", onType);
+  // The results are there already, so the search key only has to put a phone's keyboard away.
+  search.addEventListener("keydown", (event) => event.key === "Enter" && search.blur());
+  const ready = fill(listed, {
+    load,
+    show: (data) => {
+      lists = data;
+      loaded = true;
+      // Rows made before their details were there are made again.
+      rows.clear();
+      draw();
+    },
+    movies: ({ want, seen, no }) => [...want, ...seen, ...no],
+  });
+  return {
+    title: "My movies",
+    content: [
+      el("div", { class: "column page" }, el("h1", { tabindex: -1 }, "My movies"), el("div", { class: "search", role: "search" }, el("label", { for: search.id, class: "visually-hidden" }, "Find a movie by its title"), search), results, listed, says),
+    ],
+    ready,
+    leave: () => clearTimeout(timer),
+  };
 }

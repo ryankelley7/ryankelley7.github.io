@@ -1,7 +1,7 @@
 // What the page says while it waits and when something goes wrong.
 
 import { codeOf, type Mark, type Movie } from "./api";
-import { type Child, el, put } from "./dom";
+import { el, put } from "./dom";
 
 /** What each mark is called, on its button and in a sentence. */
 export const MARK_NAMES: Record<Mark, string> = { want: "Want to watch", seen: "Seen", no: "Not interested" };
@@ -37,12 +37,46 @@ export function problem(words: string, retry?: () => void, action = "Try again")
   );
 }
 
-/** Fills a part of the page once its data is there. Until then it says that it is loading, and a failure can be tried again. */
-export async function fill<T>(part: HTMLElement, load: () => Promise<T>, show: (data: T) => Child[]): Promise<void> {
+interface Filling<T> {
+  load: () => Promise<T>;
+  show: (data: T) => void;
+  /** The movies in the data, to see whether their details are there. */
+  movies: (data: T) => Movie[];
+}
+
+/** The pause before asking again for details that were missing. */
+const AGAIN = 1_000;
+
+/**
+ * Fills a part of the page once its data is there. Until then it says that it is loading, and a failure
+ * can be tried again.
+ *
+ * After a month away, many movies need new details from TMDB, and one request fetches only some of them.
+ * So this asks again for as long as that brings more. The promise doesn't wait for that.
+ */
+export async function fill<T>(part: HTMLElement, { load, show, movies }: Filling<T>): Promise<void> {
+  const missing = (data: T) => movies(data).filter(({ title }) => !title).length;
   put(part, loading());
+  let left: number;
   try {
-    put(part, ...show(await load()));
+    const data = await load();
+    left = missing(data);
+    show(data);
   } catch (error) {
-    put(part, problem(wordsFor(error), () => void fill(part, load, show)));
+    put(part, problem(wordsFor(error), () => void fill(part, { load, show, movies })));
+    return;
   }
+  const complete = async () => {
+    while (left > 0) {
+      await new Promise((resolve) => setTimeout(resolve, AGAIN));
+      if (!part.isConnected) return;
+      const data = await load();
+      const now = missing(data);
+      if (now >= left || !part.isConnected) return;
+      left = now;
+      show(data);
+    }
+  };
+  // What is there already stays when asking again fails.
+  complete().catch(() => undefined);
 }

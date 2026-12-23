@@ -1,5 +1,5 @@
 import { type Api, codeOf, type Invite, type Me } from "../api";
-import { el, newId } from "../dom";
+import { el, newId, put } from "../dom";
 import { problem, wordsFor } from "../notices";
 
 const LONGEST = 30;
@@ -17,31 +17,52 @@ export function joinPage({ api, suggested, invite, joined }: Options): HTMLEleme
   const name = el("input", { class: "field", id: newId("name"), autocomplete: "name", value: [...suggested.trim()].slice(0, LONGEST).join("") });
   const button = el("button", { type: "submit", class: "button button-main" }, "Join CineVenn");
   const errors = el("div");
-  const form = el(
-    "form",
-    {
-      onsubmit: (event) => {
-        event.preventDefault();
-        void join();
-      },
-    },
-    el("label", { for: name.id }, "Your name"),
-    name,
-    errors,
-    button,
-  );
+  const refuse = (words: string) => {
+    put(errors, problem(words));
+    name.focus();
+  };
 
   async function join(): Promise<void> {
+    const typed = name.value.trim();
+    if (!typed || [...typed].length > LONGEST) return refuse(`Your name needs 1 to ${LONGEST} characters.`);
+    put(errors);
     button.disabled = true;
     try {
-      joined(await api<Me>("POST", "/me", { name: name.value.trim(), ...(invite ? { invite: invite.code } : {}) }));
+      joined(await api<Me>("POST", "/me", { name: typed, ...(invite ? { invite: invite.code } : {}) }));
     } catch (error) {
-      const words = codeOf(error) === "bad-name" ? `Your name needs 1 to ${LONGEST} characters.` : wordsFor(error);
-      errors.replaceChildren(problem(words));
+      const code = codeOf(error);
+      if (code === "bad-name") refuse("This name can't be used. Try another one.");
+      else if (code === "invite-invalid") put(errors, problem("This invite link stopped working just now. Ask your friend for the new one."));
+      // It worked the first time, and only the answer got lost.
+      else if (code === "already-joined") joined(await api<Me>("GET", "/me"));
+      else put(errors, problem(`You have not joined yet. ${wordsFor(error)}`));
     } finally {
       button.disabled = false;
     }
   }
 
-  return el("div", { class: "column page" }, el("h1", {}, invite ? `${invite.from.name} invited you` : "Welcome to CineVenn"), form);
+  const from = invite?.from.name;
+  return el(
+    "div",
+    { class: "column page" },
+    el("h1", { tabindex: -1 }, from ? `${from} invited you` : "Welcome to CineVenn"),
+    from
+      ? el("p", {}, `Join, and you and ${from} are connected. You then see each other's Want and Seen lists, and can find movies that both of you want to watch. What you are not interested in stays private.`)
+      : el("p", {}, "You don't need an invite. Choose your name, then invite your friends."),
+    el(
+      "form",
+      {
+        class: "join",
+        onsubmit: (event) => {
+          event.preventDefault();
+          void join();
+        },
+      },
+      el("label", { for: name.id }, "Your name"),
+      name,
+      el("p", { class: "small" }, "This is what your friends see."),
+      errors,
+      button,
+    ),
+  );
 }

@@ -3,8 +3,13 @@
 import { type Api, codeOf, createApi, type Invite, type Me, PATIENCE } from "./api";
 import type { Setup } from "./config";
 import { type Child, el, put } from "./dom";
+import { ICONS } from "./icons";
 import { loading, problem, wordsFor } from "./notices";
+import { friendPage } from "./pages/friend";
+import { friendsPage } from "./pages/friends";
+import { invitePage } from "./pages/invite";
 import { joinPage } from "./pages/join";
+import { matchPage } from "./pages/match";
 import { moviesPage } from "./pages/movies";
 import { swipePage } from "./pages/swipe";
 import { welcomePage } from "./pages/welcome";
@@ -31,6 +36,23 @@ const PAGES = [
   ["match", "Match"],
 ] as const;
 
+function pageFor(route: Route, session: Session): View {
+  switch (route.page) {
+    case "swipe":
+      return swipePage(session);
+    case "movies":
+      return moviesPage(session);
+    case "friends":
+      return friendsPage(session);
+    case "friend":
+      return friendPage(session, route.id);
+    case "match":
+      return matchPage(session);
+    case "invite":
+      return invitePage(session, route.code);
+  }
+}
+
 /** A page of one short text, such as an error. */
 const plain = (...content: Child[]) => el("div", { class: "column page" }, ...content);
 
@@ -42,7 +64,7 @@ export function startApp(main: HTMLElement, env: Env): void {
   // Asks to sign in again in the place of the app, which stays as it is behind it.
   const gate = el("div", { class: "gate", hidden: true });
   put(main, app, gate);
-  const links = PAGES.map(([page, name]) => el("a", { href: `#/${page}`, "data-page": page }, name));
+  const links = PAGES.map(([page, name]) => el("a", { href: `#/${page}`, "data-page": page }, ICONS[page](), el("span", {}, name)));
   const bar = el("nav", { class: "bar", "aria-label": "CineVenn" }, ...links);
 
   const loaded = env.setup && env.loadSignIn(env.setup);
@@ -248,15 +270,6 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   // --- The pages ---
 
-  function pageFor(route: Route, session: Session): View {
-    switch (route.page) {
-      case "movies":
-        return moviesPage(session);
-      default:
-        return swipePage(session);
-    }
-  }
-
   async function open(): Promise<void> {
     if (!session) return;
     const route = readRoute(location.hash);
@@ -265,6 +278,8 @@ export function startApp(main: HTMLElement, env: Env): void {
     leave = page.leave;
     for (const link of links) {
       if (link.dataset.page === route.page) link.setAttribute("aria-current", "page");
+      // A friend's page belongs to Friends.
+      else if (link.dataset.page === "friends" && route.page === "friend") link.setAttribute("aria-current", "true");
       else link.removeAttribute("aria-current");
     }
     await page.ready;
