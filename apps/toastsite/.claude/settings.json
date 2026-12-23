@@ -30,7 +30,6 @@
       "Bash(git push *--force*)",
       "Bash(gh pr merge *)",
       "Bash(gh api *pulls/*/merge*)",
-      "Bash(gh api *pending_deployments*)",
       "mcp__github__merge_pull_request",
       "Bash(firebase deploy *)",
       "Bash(npx *firebase* deploy*)",

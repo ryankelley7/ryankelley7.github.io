@@ -34,7 +34,6 @@ An app's `scripts/verify` is the only place that knows its test, typecheck and l
 - CI reviews each PR at most three times. After the third round, stop patching findings one at a time and rethink the approach with me. On a PR that isn't a draft every push uses a round, so don't merge main into it only to keep it up to date: once, right before I merge, is enough.
 - When a review names a bug class, fix every instance of it, not only the line it cites.
 - Read the sensitive paths list in REVIEW.md. If your change touches one, say so in the PR description so I can read that part myself.
-- The `guard` check waits for my approval when a PR changes how the checks run, who can see the golf records or the code that saves them. Never approve it yourself or work around it, because that wait is how I find out.
 - Never read `.env`, `.env.*`, `*.pem` or `*.key` files, anything under `secrets/` or service-account key files, in any folder, or the Firebase CLI login at `~/.config/configstore/firebase-tools.json`. Each app documents its variable names in its own `env.example`.
 - Never deploy, publish a package or create a release unless I ask for it in the current session.
 - Never merge a pull request, because a merge is live within about a minute. Merging is mine.

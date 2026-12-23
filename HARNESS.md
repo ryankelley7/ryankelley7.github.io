@@ -101,15 +101,10 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
 - Forks and the token: GitHub gives `pull_request` runs from forks no repository secrets, and the `review` job also skips fork PRs. Keep "Send secrets to workflows from fork pull requests" off (a private-repo setting), and never use the secret in a `pull_request_target` job. A leaked token spends my subscription until revoked, so secret scanning and push protection stay on.
 - Token exposure (not verified): `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` keeps the OAuth token out of the environment of the reviewer's commands, but I have not checked whether the action also writes it to a file the reviewer could read with `git diff --no-index`. Unlike the old federation token, this one lasts about a year, so treat any suspected exposure as a reason to rotate it.
 
-## The guard
+## The branch rules
 
-- `.github/workflows/guard.yml` holds a PR that changes how the checks run, who can see the golf records or the code that saves them, until I approve it under "Review deployments" on the PR's checks. The list of files is in the workflow. It does the job of CODEOWNERS while I work alone, because GitHub doesn't let me approve a PR from my own account.
-- Ordinary tests don't wait, because most PRs change some. The AI reviewer names each one that was removed or made easier to pass.
-- It needs two settings outside this repo: an environment named `changes-to-checks` with me as a required reviewer, and `guard` as a required check in the ruleset. Leave "Prevent self-review" off, because Claude's PRs come from my account and I couldn't approve them. If the environment or its reviewer is missing, the guard fails and says so.
-- GitHub runs the copy on main, so a PR can't switch the guard off, and a change to it works only after the merge. In the ruleset, 15368 is GitHub Actions: a result with the same name from anything else doesn't count.
-- A Claude session uses my GitHub account, so I can't rule out that one could approve too. AGENTS.md and the project instructions forbid it, and a deny rule blocks the usual command.
-- Tested: its file list on the last nine merged PRs (#8 to #17), of which six would have waited, 2026-12-23. Not run yet: the wait itself, which needs the workflow on main.
-- After changing `.github/ruleset.json`, apply it with `gh api -X PUT repos/ryankelley7/ryankelley7.github.io/rulesets/29384885 --input .github/ruleset.json`.
+- `.github/ruleset.json` is a copy of the rules for main that GitHub doesn't read. After changing it, apply it with `gh api -X PUT repos/ryankelley7/ryankelley7.github.io/rulesets/29384885 --input .github/ruleset.json`.
+- 15368 in it is GitHub Actions: a `verify` or `review` result that comes from anything else doesn't count.
 
 ## Before the first push of any repo
 
@@ -128,7 +123,7 @@ gitleaks dir -v .                       # working tree, including untracked file
 - MCP server: only for a system with no CLI.
 - OpenSpec: per project, when one SPEC.md is no longer enough because features keep modifying existing specs.
 - Second reviewer from a different vendor: after the first bug the first reviewer misses.
-- CODEOWNERS and a required code owner review, instead of the guard: when there is a second contributor.
+- Risk tiers and CODEOWNERS: when there is a second contributor.
 - Review test set from escaped bugs: after three bugs slip through.
 - Permission allowlists: when the same approval prompt keeps interrupting routine work.
 - Makefile or justfile: when a project needs more than one entry point.

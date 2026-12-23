@@ -8,7 +8,7 @@ What failure means here: someone loses saved golf records, someone outside the g
 
 - Correctness first: behaviour that contradicts the spec, wrong results, unhandled edge cases, broken error paths, data loss. The spec is the SPEC.md of each app the PR changes (`apps/<name>/SPEC.md`). For a change outside `apps/`, it is the goal and edge cases in the PR description.
 - Security second: secrets in code or logs, injection, missing authorization checks, unsafe handling of untrusted input.
-- Weakened checks third: a test that was removed, skipped or made easier to pass, a raised budget, or a lint or type rule that was turned off. Name each one in the summary, because the guard doesn't wait for ordinary tests. It is also a finding unless the PR description says why it was needed.
+- Weakened checks third: a test that was removed, skipped or made easier to pass, a raised budget, or a lint or type rule that was turned off. Name each one in the summary, because the PR still turns green and this is how I find out. It is also a finding unless the PR description says why it was needed.
 - Report style only when it hides a bug. At most three nits per review, each labelled as a nit.
 
 ## How to report
@@ -29,7 +29,7 @@ What failure means here: someone loses saved golf records, someone outside the g
 
 A reviewer lists every changed file under these paths in the summary. I read those changes myself before merging, whatever the review says.
 
-- `.github/` (CI, the review workflow, the guard, the deploy workflow, the branch ruleset)
+- `.github/` (CI, the review workflow, the deploy workflow, the branch ruleset)
 - `scripts/` at the root (which apps get checked and with which tools, and what gets deployed where), and every app's `scripts/verify`
 - Every `AGENTS.md` and `GEMINI.md`, and `REVIEW.md` (agent and reviewer instructions), plus any `CLAUDE.md` a PR adds: it would stop Claude Code reading the AGENTS.md files
 - `shared/` (the style of every app, and a script that runs in all of them)

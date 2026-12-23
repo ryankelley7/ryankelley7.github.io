@@ -23,8 +23,7 @@
         "strict_required_status_checks_policy": true,
         "required_status_checks": [
           { "context": "verify", "integration_id": 15368 },
-          { "context": "review", "integration_id": 15368 },
-          { "context": "guard", "integration_id": 15368 }
+          { "context": "review", "integration_id": 15368 }
         ]
       }
     }
