@@ -1,6 +1,6 @@
 // The frame of the page: who is signed in, which page shows, and the bar that leads to the others.
 
-import { type Api, codeOf, createApi, type Invite, type Me } from "./api";
+import { type Api, codeOf, createApi, type Invite, type Me, PATIENCE } from "./api";
 import type { Setup } from "./config";
 import { type Child, el, put } from "./dom";
 import { loading, problem, wordsFor } from "./notices";
@@ -8,9 +8,10 @@ import { joinPage } from "./pages/join";
 import { moviesPage } from "./pages/movies";
 import { swipePage } from "./pages/swipe";
 import { welcomePage } from "./pages/welcome";
-import { readRoute } from "./route";
+import { isRemembered, remember } from "./remembered";
+import { readRoute, type Route } from "./route";
 import { createSession, type Session, type View } from "./session";
-import type { SignIn } from "./signin";
+import { SignInError, type SignIn } from "./signin";
 import { signInControl } from "./signin-control";
 
 export interface Env {
@@ -19,6 +20,8 @@ export interface Env {
   /** Brings in Firebase, which is too large to wait for. */
   loadSignIn: (setup: Setup) => Promise<SignIn>;
   fetch: typeof fetch;
+  /** Loads the whole page again. */
+  reload: () => void;
 }
 
 const PAGES = [
@@ -28,136 +31,205 @@ const PAGES = [
   ["match", "Match"],
 ] as const;
 
-export function startApp(main: HTMLElement, env: Env): void {
-  const view = el("div", { class: "view" });
-  // Asks to sign in again in the place of the page, which stays as it is behind it.
-  const gate = el("div", { class: "gate", hidden: true });
-  put(main, view, gate);
-  const bar = el("nav", { class: "bar", "aria-label": "CineVenn" }, ...PAGES.map(([page, name]) => el("a", { href: `#/${page}`, "data-page": page }, name)));
+/** A page of one short text, such as an error. */
+const plain = (...content: Child[]) => el("div", { class: "column page" }, ...content);
 
+export function startApp(main: HTMLElement, env: Env): void {
+  // What could not be saved, on top of every page.
+  const troubles = el("div", { class: "column troubles" });
+  const view = el("div", { class: "view" });
+  const app = el("div", { class: "app" }, troubles, view);
+  // Asks to sign in again in the place of the app, which stays as it is behind it.
+  const gate = el("div", { class: "gate", hidden: true });
+  put(main, app, gate);
+  const links = PAGES.map(([page, name]) => el("a", { href: `#/${page}`, "data-page": page }, name));
+  const bar = el("nav", { class: "bar", "aria-label": "CineVenn" }, ...links);
+
+  const loaded = env.setup && env.loadSignIn(env.setup);
   let signIn: SignIn | null = null;
+  /** The account the page is for, which is the one that signed in last. */
+  let uid: string | null = null;
   let api: Api | null = null;
   let session: Session | null = null;
-  /** Whom the page is for: the account that signed in last. */
-  let uid: string | null = null;
+  /** Whether the person is being asked to join. */
+  let joining = false;
   let leave: (() => void) | undefined;
-  /** The requests that wait until the person has signed in again. */
-  let again: { done: Promise<void>; resolve: () => void } | null = null;
+  /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
+  let turn = 0;
 
-  function show(title: string, ...content: Child[]): void {
+  function show(name: string, title: string, ...content: Child[]): void {
     leave?.();
     leave = undefined;
+    app.dataset.page = name;
     document.title = title ? `${title} – CineVenn` : "CineVenn";
     put(view, ...content);
   }
 
-  // --- Signed out ---
-
-  function welcome(): void {
-    bar.remove();
-    show("", welcomePage({ invited: readRoute(location.hash).page === "invite", control: signInControl(signIn, follow) }));
+  function showTroubles(): void {
+    const all = session?.troubles.all ?? [];
+    const words = all.length > 1 ? `${all.length} changes could not be saved. The last one: ${all.at(-1)?.words}` : all[0]?.words;
+    const shown = words && problem(words, () => session?.troubles.retry());
+    if (shown) shown.append(el("button", { type: "button", class: "button", onclick: () => session?.troubles.clear() }, "Dismiss"));
+    put(troubles, shown);
   }
 
-  /** Follows who is signed in: after a sign-in on this page, and when something changed in another tab. */
+  // --- Who is signed in ---
+
+  /** Follows who is signed in: after a sign-in on this page, and after a change in another tab. */
   function follow(): void {
     const now = signIn?.person?.uid ?? null;
     if (now === null) {
-      if (session) askAgain();
-      else {
-        uid = null;
-        welcome();
-      }
-    } else if (now !== uid) {
-      uid = now;
-      session = null;
-      openGate();
-      void enter();
-    } else openGate();
+      // Signed out on purpose, in this tab or another one. Otherwise the sign-in has expired.
+      if (uid === null || !isRemembered()) welcome();
+      else askAgain();
+      return;
+    }
+    remember(true);
+    if (now === uid) return openGate();
+    uid = now;
+    startOver();
+    void enter();
+  }
+
+  /** Forgets everything about whoever was signed in before. */
+  function startOver(): void {
+    turn += 1;
+    api = null;
+    session = null;
+    joining = false;
+    bar.remove();
+    showTroubles();
+    openGate(new SignInError("failed"));
+  }
+
+  const control = () => (loaded ? signInControl({ loaded, signedIn: follow, reload: env.reload }) : el("p", { class: "notice notice-warning" }, "CineVenn isn't open yet."));
+
+  let welcomed: HTMLElement | null = null;
+  function welcome(): void {
+    // It stays when it is showing already, with whatever was typed into it.
+    if (uid === null && welcomed?.isConnected) return;
+    uid = null;
+    startOver();
+    welcomed = welcomePage({ invited: readRoute(location.hash).page === "invite", control: control() });
+    show("welcome", "", welcomed);
   }
 
   // --- The sign-in has expired ---
 
+  /** The requests that wait until the same person has signed in again. */
+  const waiting: { resolve: () => void; reject: (error: unknown) => void }[] = [];
+  /** What had the focus before the page asked. */
+  let focused: Element | null = null;
+
   function askAgain(): void {
     if (!gate.hidden) return;
-    put(
-      gate,
-      el(
-        "div",
-        { class: "column page" },
-        el("h1", { tabindex: -1 }, "Sign in again"),
-        el("p", {}, "You were signed out. Sign in again to go on where you were."),
-        signInControl(signIn, follow),
-      ),
-    );
+    focused = document.activeElement;
+    const title = el("h1", { tabindex: -1 }, "Sign in again");
+    put(gate, plain(title, el("p", {}, "Your sign-in has expired. Sign in again to go on where you were."), control()));
     gate.hidden = false;
-    view.hidden = true;
+    app.hidden = true;
     bar.hidden = true;
+    title.focus();
   }
 
-  function openGate(): void {
+  /** Goes on with the page, and with the requests that waited unless `refused` says why they can't. */
+  function openGate(refused?: SignInError): void {
+    for (const { resolve, reject } of waiting.splice(0)) {
+      if (refused) reject(refused);
+      else resolve();
+    }
+    if (gate.hidden) return;
     gate.hidden = true;
     put(gate);
-    view.hidden = false;
+    app.hidden = false;
     bar.hidden = false;
-    again?.resolve();
-    again = null;
+    if (!refused && focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
 
   function expired(): Promise<void> {
-    if (!again) {
-      let resolve = () => {};
-      const done = new Promise<void>((settle) => (resolve = settle));
-      again = { done, resolve };
-    }
-    askAgain();
-    return again.done;
+    return new Promise((resolve, reject) => {
+      waiting.push({ resolve, reject });
+      askAgain();
+    });
   }
 
   // --- Getting in ---
 
+  /** The API, as the person who is signed in now. No request is ever sent as someone who signs in later. */
+  function connect(): Api {
+    const mine = turn;
+    const still = () => {
+      if (mine !== turn) throw new SignInError("failed");
+    };
+    return createApi({
+      base: env.setup?.api ?? "",
+      token: async () => {
+        still();
+        const token = await (signIn as SignIn).token();
+        still();
+        return token;
+      },
+      expired: async () => {
+        still();
+        await expired();
+      },
+      fetch: env.fetch,
+    });
+  }
+
   async function enter(): Promise<void> {
-    bar.remove();
-    show("", el("div", { class: "column page" }, loading()));
-    const mine = uid;
-    const ask: Api = createApi({ base: env.setup?.api ?? "", token: () => (signIn as SignIn).token(), expired, fetch: env.fetch });
-    api = ask;
+    const mine = turn;
+    api = connect();
+    show("plain", "", plain(loading()));
     try {
-      const me = await ask<Me>("GET", "/me");
-      if (mine === uid) begin(me);
+      const me = await api<Me>("GET", "/me");
+      if (mine === turn) begin(me);
     } catch (error) {
-      if (mine !== uid) return;
-      if (codeOf(error) === "invite-needed") await newcomer(ask);
-      else show("", el("div", { class: "column page" }, problem(wordsFor(error), () => void enter())));
+      if (mine !== turn) return;
+      if (codeOf(error) === "invite-needed") await newcomer();
+      else show("plain", "", plain(problem(wordsFor(error), () => void enter())));
     }
   }
 
-  /** Someone who is signed in and has no account yet. */
-  async function newcomer(ask: Api): Promise<void> {
-    const route = readRoute(location.hash);
-    const suggested = signIn?.person?.name ?? "";
+  /** Whoever is signed in has no account yet. */
+  async function newcomer(): Promise<void> {
+    if (!api) return;
+    joining = true;
+    const mine = turn;
+    const address = location.hash;
+    const stale = () => mine !== turn || address !== location.hash;
+    const route = readRoute(address);
+    const options = { api, suggested: signIn?.person?.name ?? "", joined };
+    show("plain", "", plain(loading()));
     try {
       if (route.page === "invite") {
-        const from = await ask<Invite>("GET", `/invites/${encodeURIComponent(route.code)}`);
-        show("Join", joinPage({ api: ask, suggested, invite: { code: route.code, from }, joined }));
+        const from = await api<Invite>("GET", `/invites/${encodeURIComponent(route.code)}`);
+        if (!stale()) show("plain", "Join", joinPage({ ...options, invite: { code: route.code, from } }), account());
         return;
       }
       // The API answers an empty name with "bad-name" only when this person may join without an invite.
-      await ask("POST", "/me", { name: "" });
+      await api("POST", "/me", { name: "" });
     } catch (error) {
+      if (stale()) return;
       const code = codeOf(error);
-      if (code === "bad-name") show("Join", joinPage({ api: ask, suggested, invite: null, joined }));
+      if (code === "bad-name") show("plain", "Join", joinPage({ ...options, invite: null }), account());
       else if (code === "invite-needed" || code === "invite-invalid") {
-        show(
-          "Invite needed",
-          el(
-            "div",
-            { class: "column page" },
-            el("h1", {}, code === "invite-invalid" ? "This invite link no longer works" : "You need an invite link"),
-            el("p", {}, "CineVenn is by invitation. Ask a friend who uses it for their invite link, then open the link here."),
-          ),
-        );
-      } else show("", el("div", { class: "column page" }, problem(wordsFor(error), () => void newcomer(ask))));
+        const title = code === "invite-invalid" ? "This invite link no longer works" : "You need an invite link";
+        const words = "CineVenn is by invitation. Ask a friend who uses it for their invite link, then open the link on this phone or computer.";
+        show("plain", "Invite needed", plain(el("h1", {}, title), el("p", {}, words)), account());
+      } else show("plain", "", plain(problem(wordsFor(error), () => void newcomer())));
     }
+  }
+
+  /** Says who is signed in, for someone who picked the wrong Google account. */
+  function account(): HTMLElement {
+    return el("div", { class: "column account" }, el("p", { class: "small" }, `Signed in as ${signIn?.person?.email ?? ""}`), el("button", { type: "button", class: "button", onclick: () => void signOut() }, "Sign out"));
+  }
+
+  async function signOut(): Promise<void> {
+    remember(false);
+    await signIn?.signOut();
+    follow();
   }
 
   function joined(me: Me): void {
@@ -166,35 +238,64 @@ export function startApp(main: HTMLElement, env: Env): void {
   }
 
   function begin(me: Me): void {
-    session = createSession(api as Api, me, signIn?.person?.email ?? "", () => void signIn?.signOut());
+    joining = false;
+    session = createSession({ api: api as Api, me, email: signIn?.person?.email ?? "", signOut });
+    session.troubles.onChange = showTroubles;
+    const mine = turn;
     // The bar comes with the first page, once that has something to show.
-    void open().finally(() => document.body.prepend(bar));
+    void open().finally(() => mine === turn && document.body.prepend(bar));
   }
 
   // --- The pages ---
 
+  function pageFor(route: Route, session: Session): View {
+    switch (route.page) {
+      case "movies":
+        return moviesPage(session);
+      default:
+        return swipePage(session);
+    }
+  }
+
   async function open(): Promise<void> {
     if (!session) return;
     const route = readRoute(location.hash);
-    const page: View = route.page === "movies" ? moviesPage(session) : swipePage(session);
-    show(page.title, ...page.content);
+    const page = pageFor(route, session);
+    show(route.page, page.title, ...page.content);
     leave = page.leave;
-    for (const link of bar.querySelectorAll("a")) link.toggleAttribute("aria-current", link.dataset.page === route.page);
+    for (const link of links) {
+      if (link.dataset.page === route.page) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
     await page.ready;
   }
 
   addEventListener("hashchange", () => {
-    if (session) void open();
-    else if (uid && api) void newcomer(api);
-    else welcome();
+    if (session) {
+      void open();
+      scrollTo(0, 0);
+      view.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+    } else if (joining) void newcomer();
+    else if (uid === null && welcomed) {
+      welcomed = null;
+      welcome();
+    }
   });
 
-  async function start(): Promise<void> {
-    welcome();
-    if (!env.setup) return;
-    signIn = await env.loadSignIn(env.setup);
-    signIn.onChange(follow);
-    follow();
-  }
-  void start();
+  // --- The start ---
+
+  if (loaded && isRemembered()) show("plain", "", plain(loading()));
+  else welcome();
+  if (!loaded) return;
+  const slow = setTimeout(() => !welcomed && show("plain", "", plain(problem(wordsFor(null), env.reload, "Reload"))), PATIENCE);
+  loaded
+    .then(
+      (ready) => {
+        signIn = ready;
+        ready.onChange(follow);
+        follow();
+      },
+      () => !welcomed && show("plain", "", plain(problem(wordsFor(null), env.reload, "Reload"))),
+    )
+    .finally(() => clearTimeout(slow));
 }

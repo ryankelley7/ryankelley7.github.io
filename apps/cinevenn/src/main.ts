@@ -11,5 +11,6 @@ if (main) {
     setup: setupFor(__EMULATORS__, import.meta.env),
     loadSignIn: async (setup) => (await import("./firebase")).createSignIn(setup),
     fetch: (...request) => fetch(...request),
+    reload: () => location.reload(),
   });
 }

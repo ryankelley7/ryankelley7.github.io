@@ -9,8 +9,7 @@ const MARKS: [Mark, string][] = [
   ["want", "Want to watch"],
 ];
 
-export function swipePage({ deck, ...session }: Session): View {
-  void session;
+export function swipePage({ deck }: Session): View {
   const stage = el("div", { class: "stage" });
   const buttons = el(
     "div",
@@ -25,6 +24,12 @@ export function swipePage({ deck, ...session }: Session): View {
     else put(stage, deck.over ? el("p", {}, "That's every movie.") : loading());
   }
 
+  deck.onChange = show;
   show();
-  return { title: "Swipe", content: [el("div", { class: "column page" }, el("h1", {}, "Swipe"), stage, buttons)], ready: deck.fill().then(show) };
+  return {
+    title: "Swipe",
+    content: [el("div", { class: "column page" }, el("h1", { tabindex: -1 }, "Swipe"), stage, buttons)],
+    ready: deck.fill(),
+    leave: () => (deck.onChange = () => undefined),
+  };
 }

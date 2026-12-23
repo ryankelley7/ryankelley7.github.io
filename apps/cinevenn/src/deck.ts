@@ -1,5 +1,7 @@
 import type { Api, Mark, Movie } from "./api";
+import { notSaved } from "./notices";
 import type { Saver } from "./saver";
+import type { Troubles } from "./troubles";
 
 /** What the person did last on the Swipe page: a mark, or a skip when `mark` is null. */
 interface Step {
@@ -23,23 +25,24 @@ export class Deck {
   over = false;
   /** Why no more movies could be fetched. */
   error: unknown = null;
-  /** The marks that could not be saved. Their movies are back, at the front. */
-  unsaved: { movie: Movie; mark: Mark; error: unknown }[] = [];
-  /** The mark that Undo could not take back. */
-  notUndone: { movie: Movie; error: unknown } | null = null;
+  /** Called after every change. */
+  onChange: () => void = () => undefined;
 
   private last: Step | null = null;
+  /** The movies at the front whose marks could not be saved, in the order they were marked. */
+  private returned: Movie[] = [];
   private readonly skipped = new Set<number>();
-  private readonly marked = new Set<number>();
+  /** The movies whose marks are on their way to the API. */
   private readonly saving = new Set<number>();
+  /** The movies marked since the last request for more, which its answer can still hold. */
+  private readonly marked = new Set<number>();
   private request = 0;
   private loading = false;
 
   constructor(
     private readonly api: Api,
     private readonly saver: Saver,
-    /** Called after every change. */
-    private readonly changed: () => void,
+    private readonly troubles: Troubles,
   ) {}
 
   get card(): Movie | null {
@@ -56,46 +59,93 @@ export class Deck {
     this.loading = true;
     this.error = null;
     const request = (this.request += 1);
-    // What the API can't know: the movies skipped or waiting here, and marks still on their way.
-    const skip = [...new Set([...this.skipped, ...this.saving, ...this.cards.map(({ id }) => id)])];
-    const query = new URLSearchParams({ ...(this.genre === null ? {} : { genre: String(this.genre) }), ...(skip.length ? { skip: skip.join(",") } : {}) });
     try {
-      const { movies } = await this.api<{ movies: Movie[] }>("GET", `/deck?${query}`);
-      if (request !== this.request) return;
-      const here = new Set(this.cards.map(({ id }) => id));
-      const next = movies.filter(({ id }) => !here.has(id) && !this.skipped.has(id) && !this.marked.has(id));
-      this.cards.push(...next);
-      this.over = movies.length === 0;
-      this.loading = false;
-      if (!next.length && !this.over) {
-        // Everything in the answer was marked while it was on its way.
-        await this.saver.idle();
-        return this.fill();
+      for (let added = 0; !added && !this.over; ) {
+        const movies = await this.next();
+        if (request !== this.request) return;
+        const fresh = movies.filter(({ id }) => !this.has(id) && !this.skipped.has(id) && !this.marked.has(id));
+        this.cards.push(...fresh);
+        added = fresh.length;
+        this.over = movies.length === 0;
       }
     } catch (error) {
       if (request !== this.request) return;
-      this.loading = false;
       this.error = error;
     }
-    this.changed();
+    this.loading = false;
+    this.onChange();
   }
 
   /** Starts over with this genre, or with all of them. */
   choose(genre: number | null): Promise<void> {
     this.genre = genre;
-    this.cards = this.unsaved.map(({ movie }) => movie);
+    this.cards = [];
+    this.returned = [];
     this.over = false;
     this.loading = false;
     this.request += 1;
     const filled = this.fill();
-    this.changed();
+    this.onChange();
     return filled;
   }
 
   mark(mark: Mark): void {
-    const movie = this.take();
+    if (this.card) this.save(this.card, mark);
+  }
+
+  skip(): void {
+    const movie = this.card;
     if (!movie) return;
+    this.take(movie);
+    this.skipped.add(movie.id);
+    this.last = { movie, mark: null, saved: false, before: null };
+    void this.fill();
+    this.onChange();
+  }
+
+  /** Takes back the last mark or skip. */
+  undo(): void {
+    if (this.last) this.takeBack(this.last);
+  }
+
+  /** Leaves out a movie that was marked on another page. */
+  drop(id: number): void {
+    this.marked.add(id);
+    this.cards = this.cards.filter((card) => card.id !== id);
+    if (this.last?.movie.id === id) this.last = null;
+    void this.fill();
+    this.onChange();
+  }
+
+  /** Lets a movie be dealt again after its mark was cleared on another page. */
+  allow(id: number): void {
+    this.marked.delete(id);
+    this.skipped.delete(id);
+    this.over = false;
+  }
+
+  private has(id: number): boolean {
+    return this.cards.some((card) => card.id === id);
+  }
+
+  private async next(): Promise<Movie[]> {
+    this.marked.clear();
+    // What the API can't know: the movies that were skipped or wait here, and marks still on their way.
+    const skip = [...new Set([...this.skipped, ...this.saving, ...this.cards.map(({ id }) => id)])];
+    const query = new URLSearchParams({ ...(this.genre === null ? {} : { genre: String(this.genre) }), ...(skip.length ? { skip: skip.join(",") } : {}) });
+    return (await this.api<{ movies: Movie[] }>("GET", `/deck?${query}`)).movies;
+  }
+
+  /** Takes a movie off the deck. Whatever was wrong with it is settled by what happens next. */
+  private take({ id }: Movie): void {
+    this.cards = this.cards.filter((card) => card.id !== id);
+    this.returned = this.returned.filter((movie) => movie.id !== id);
+    this.troubles.settle(id);
+  }
+
+  private save(movie: Movie, mark: Mark): void {
     const step: Step = { movie, mark, saved: false, before: null };
+    this.take(movie);
     this.last = step;
     this.marked.add(movie.id);
     this.saving.add(movie.id);
@@ -107,91 +157,45 @@ export class Deck {
       })
       .catch((error: unknown) => this.putBack(step, mark, error))
       .finally(() => this.saving.delete(movie.id));
-    this.next();
+    void this.fill();
+    this.onChange();
   }
 
-  skip(): void {
-    const movie = this.take();
-    if (!movie) return;
-    this.skipped.add(movie.id);
-    this.last = { movie, mark: null, saved: false, before: null };
-    this.next();
-  }
-
-  /** Takes back the last mark or skip. */
-  undo(): void {
-    const step = this.last;
-    if (!step) return;
-    this.last = null;
-    this.notUndone = null;
+  /** The mark was not saved, so its movie goes back to the front. */
+  private putBack(step: Step, mark: Mark, error: unknown): void {
     const { movie } = step;
+    if (this.last === step) this.last = null;
+    // Undo has brought it back already, and nothing is left to save.
+    if (this.has(movie.id)) return;
+    this.marked.delete(movie.id);
+    this.returned.push(movie);
+    const back = new Set(this.returned.map(({ id }) => id));
+    this.cards = [...this.returned, ...this.cards.filter(({ id }) => !back.has(id))];
+    this.troubles.add({ movie, words: notSaved(movie, mark, error), retry: () => this.save(movie, mark) });
+    this.onChange();
+  }
+
+  private takeBack(step: Step): void {
+    const { movie } = step;
+    this.last = null;
+    this.take(movie);
     this.skipped.delete(movie.id);
     this.marked.delete(movie.id);
-    this.cards.unshift(movie);
-    if (step.mark !== null) {
-      this.saver
-        .run(async () => {
-          // A mark that could not be saved has nothing to take back.
-          if (step.saved) await this.saver.send(movie.id, step.before);
-        })
-        .catch((error: unknown) => {
-          // The mark is still there, so the movie goes again, unless the person has marked it anew.
-          if (!step.saved || this.marked.has(movie.id)) return;
-          this.drop(movie.id);
-          this.last ??= step;
-          this.notUndone = { movie, error };
-          this.changed();
-        });
-    }
-    this.changed();
-  }
-
-  /** Sends the marks that could not be saved once more. */
-  retry(): void {
-    const { last, unsaved } = this;
-    for (const { movie, mark } of unsaved) {
-      this.cards = [movie, ...this.cards.filter(({ id }) => id !== movie.id)];
-      this.mark(mark);
-    }
-    if (!unsaved.length) this.last = last;
-  }
-
-  /** Leaves out a movie that was marked on another page. */
-  drop(id: number): void {
-    this.marked.add(id);
-    this.cards = this.cards.filter((card) => card.id !== id);
-    if (this.last?.movie.id === id) this.last = null;
-    this.unsaved = this.unsaved.filter(({ movie }) => movie.id !== id);
-    this.changed();
-  }
-
-  /** Lets a movie be dealt again after its mark was cleared on another page. */
-  allow(id: number): void {
-    this.marked.delete(id);
-    this.over = false;
-  }
-
-  /** Takes the movie that is showing. Whatever was wrong with it is settled by what happens next. */
-  private take(): Movie | undefined {
-    const movie = this.cards.shift();
-    this.unsaved = this.unsaved.filter((other) => other.movie !== movie);
-    this.notUndone = null;
-    return movie;
-  }
-
-  private next(): void {
-    void this.fill();
-    this.changed();
-  }
-
-  private putBack(step: Step, mark: Mark, error: unknown): void {
-    if (this.last === step) this.last = null;
-    // Undo may have brought it back already, and then there is nothing left to save.
-    if (this.cards.some(({ id }) => id === step.movie.id)) return;
-    this.marked.delete(step.movie.id);
-    this.unsaved.push({ movie: step.movie, mark, error });
-    const back = new Set(this.unsaved.map(({ movie }) => movie.id));
-    this.cards = [...this.unsaved.map(({ movie }) => movie), ...this.cards.filter(({ id }) => !back.has(id))];
-    this.changed();
+    this.cards = [movie, ...this.cards];
+    this.onChange();
+    if (step.mark === null) return;
+    this.saver
+      .run(async () => {
+        // A mark that could not be saved leaves nothing to take back.
+        if (step.saved) await this.saver.send(movie.id, step.before);
+      })
+      .catch((error: unknown) => {
+        // The mark is still there, so the movie goes again, unless the person has marked it anew.
+        if (!step.saved || !this.has(movie.id)) return;
+        this.drop(movie.id);
+        this.last ??= step;
+        this.troubles.add({ movie, words: notSaved(movie, step.before, error), retry: () => this.takeBack(step) });
+        this.onChange();
+      });
   }
 }
