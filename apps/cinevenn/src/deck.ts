@@ -120,7 +120,7 @@ export class Deck {
     if (this.last?.movie.id === id) this.last = null;
     if (mark) {
       this.marked.add(id);
-      this.cards = this.cards.filter((card) => card.id !== id);
+      this.remove(id);
     } else this.over = false; // This movie can be dealt again.
     this.onChange();
   }
@@ -137,10 +137,14 @@ export class Deck {
     return (await this.api<{ movies: Movie[] }>("GET", `/deck?${query}`)).movies;
   }
 
-  /** Takes a movie off the deck. Whatever was wrong with it is settled by what happens next. */
-  private take({ id }: Movie): void {
+  private remove(id: number): void {
     this.cards = this.cards.filter((card) => card.id !== id);
     this.returned = this.returned.filter((movie) => movie.id !== id);
+  }
+
+  /** Takes a movie off the deck. Whatever was wrong with it is settled by what happens next. */
+  private take({ id }: Movie): void {
+    this.remove(id);
     this.troubles.settle(id);
   }
 

@@ -27,8 +27,8 @@ export function moviesPage(session: Session): View {
   let shown = STEP;
   /** Goes up with every change of a mark, so that lists read before it can be told apart. */
   let changes = 0;
-  /** The movies whose marks are being saved, each with the number of its last change. */
-  const saving = new Map<number, number>();
+  /** The movies whose marks are being saved, each with the button that was pressed last. */
+  const saving = new Map<number, { button: Mark }>();
   const rows = new Map<number, Row>();
 
   const says = el("p", { class: "visually-hidden", role: "status" });
@@ -51,10 +51,19 @@ export function moviesPage(session: Session): View {
     return kind ?? found?.find((movie) => movie.id === id)?.mark ?? null;
   }
 
+  /** A button sets its mark, or takes it away when the movie has it. */
+  function press(movie: Movie, button: Mark): void {
+    const last = saving.get(movie.id);
+    // Until that one is saved, the buttons show the mark from before. The same button again is a double tap.
+    if (last?.button === button) return;
+    void save(movie, !last && markOf(movie.id) === button ? null : button, button);
+  }
+
   /** Saves a mark, or its removal, and shows it only then. */
-  async function save(movie: Movie, mark: Mark | null): Promise<void> {
-    const mine = (changes += 1);
+  async function save(movie: Movie, mark: Mark | null, button: Mark): Promise<void> {
+    const mine = { button };
     saving.set(movie.id, mine);
+    changes += 1;
     troubles.settle(movie.id);
     rows.get(movie.id)?.update();
     try {
@@ -67,16 +76,16 @@ export function moviesPage(session: Session): View {
       deck.changed(movie.id, mark);
       says.textContent = mark ? `${titleOf(movie)} is marked as ${MARK_NAMES[mark]}.` : `The mark on ${titleOf(movie)} is removed.`;
     } catch (error) {
-      troubles.add({ movie, words: notSaved(movie, mark, error), retry: () => void save(movie, mark) });
+      troubles.add({ movie, words: notSaved(movie, mark, error), retry: () => void save(movie, mark, button) });
     }
-    // The person may have pressed another button meanwhile, which is saved next.
+    // Another button may have been pressed meanwhile, which is saved next.
     if (saving.get(movie.id) === mine) saving.delete(movie.id);
     changes += 1;
     draw();
   }
 
   function rowFor(movie: Movie): Row {
-    const buttons = LISTS.map(([kind, name]) => el("button", { type: "button", class: "mark", "data-kind": kind, onclick: () => void save(movie, markOf(movie.id) === kind ? null : kind) }, name));
+    const buttons = LISTS.map(([kind, name]) => el("button", { type: "button", class: "mark", "data-kind": kind, onclick: () => press(movie, kind) }, name));
     const element = movieRow(movie, { across: el("div", { class: "marks", role: "group", "aria-label": `Your mark on ${titleOf(movie)}` }, ...buttons) });
     const update = () => {
       const mark = markOf(movie.id);

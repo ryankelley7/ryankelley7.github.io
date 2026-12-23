@@ -253,6 +253,18 @@ describe("a mark that can't be saved", () => {
     expect([...marks]).toEqual([[1, "seen"]]);
   });
 
+  it("R7: doesn't bring the movie back once it is marked on another page", async () => {
+    const { deck, marks, breakApi, ids } = await deckOf(9);
+    breakApi();
+    deck.mark("want");
+    await settle();
+    marks.set(1, "seen");
+    deck.changed(1, "seen");
+    deck.mark("want");
+    await settle();
+    expect(ids().slice(0, 3)).toEqual([2, 3, 4]);
+  });
+
   it("E1, R6: leaves nothing to take back", async () => {
     const { deck, troubles, requests, pause, breakApi, ids } = await deckOf(9);
     const release = pause();

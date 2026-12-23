@@ -53,16 +53,21 @@ describe("the lists", () => {
     expect(await titles(page, "Seen")).toEqual(["Movie 05", "Movie 08"]);
   });
 
-  it("R4: takes the button that was pressed last, also before the one before it is saved", async () => {
+  // The movie has the mark "want", which its buttons show until the next one is saved.
+  it.each([
+    { presses: ["Seen", "Not interested"], mark: "no", then: ["Want2*", "Seen1", "Not interested1"] },
+    { presses: ["Seen", "Want"], mark: "want", then: ["Want3*", "Seen1", "Not interested0"] },
+    { presses: ["Seen", "Seen"], mark: "seen", then: ["Want2*", "Seen2", "Not interested0"] },
+    { presses: ["Want", "Want"], mark: undefined, then: ["Want2*", "Seen1", "Not interested0"] },
+  ])("R4: takes $presses in a hurry as $mark", async ({ presses, mark, then }) => {
     const { page, olive } = await listing();
-    const release = app.api.hold("PUT /marks");
-    await button(page, "Movie 04", "Seen").click();
-    await button(page, "Movie 04", "Not interested").click();
+    const release = [app.api.hold("PUT /marks"), app.api.hold("DELETE /marks")];
+    for (const name of presses) await button(page, "Movie 04", name).click();
     expect(await chips(page)).toEqual(["Want3*", "Seen1", "Not interested0"]);
-    release();
-    await page.waitForFunction(() => !document.querySelector(".saving") && document.querySelectorAll('ul[aria-label="Want"] li').length === 2);
-    expect(app.api.marksOf(olive)).toEqual({ 3: "want", 4: "no", 5: "want", 8: "seen" });
-    await expect.poll(() => chips(page)).toEqual(["Want2*", "Seen1", "Not interested1"]);
+    for (const go of release) go();
+    await page.waitForFunction(() => !document.querySelector(".saving"));
+    expect(app.api.marksOf(olive)[4]).toBe(mark);
+    expect(await chips(page)).toEqual(then);
   });
 
   it("E1: forgets that a mark couldn't be saved once the next one is", async () => {
@@ -71,13 +76,14 @@ describe("the lists", () => {
     app.api.break("PUT /marks", { status: 409, error: "marks-full" });
     await button(page, "Movie 04", "Seen").click();
     // The second button is pressed while the first one is on its way. Only the first one fails.
-    const second = app.api.hold("DELETE /marks");
-    await button(page, "Movie 04", "Want").click();
+    const second = app.api.hold("PUT /marks/4");
+    await button(page, "Movie 04", "Not interested").click();
     release();
     await reads(page, "could not be marked as Seen", '[role="alert"]');
+    app.api.mend();
     second();
     await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
-    expect(app.api.marksOf(olive)).toEqual({ 3: "want", 5: "want", 8: "seen" });
+    expect(app.api.marksOf(olive)).toEqual({ 3: "want", 4: "no", 5: "want", 8: "seen" });
   });
 
   it("R7: takes a movie out of the deck once it is marked here, and lets it back in once that is cleared", async () => {
