@@ -14,6 +14,8 @@ Rules for the whole repo. Each app under `apps/` has its own AGENTS.md with its 
 
 ## How work gets specified
 
+Use `templates/project-workflow/SKILL.md` for the handoff between planning, building and review. Both tools use the same file, so the next session can pick up the work from the spec and branch.
+
 1. Interview me about the change until the goal, edge cases and out-of-scope items are clear.
 2. Write or update the SPEC.md of the app the change is for, keeping its headings. Fold the change into the existing text, and ask me before removing any of it. A change outside `apps/` has no SPEC.md: put its goal and edge cases in the pull request description.
 3. Build in a fresh session that starts by reading that spec.

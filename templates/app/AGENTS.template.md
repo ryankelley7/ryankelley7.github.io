@@ -4,13 +4,15 @@ _One line: what this app is and where it is served._
 
 ## Commands
 
-Run these from this folder. Filled in at kickoff (see KICKOFF.md). Until then, treat each value as unknown and ask me.
+Run these from this folder. Filled in at kickoff (see templates/app/KICKOFF.md at the repo root). Confirm the commands during the build.
 
 - Install: `_command_`
+- Run locally: `_command_`
+- Build: `_command_`
 - Run one test: `_command_`
 - Typecheck: `_command_`
 - Lint: `_command_`
-- Verify (every test and all of the above): `./scripts/verify`
+- Verify (all tests, typecheck and lint): `./scripts/verify`
 
 ## Known gotchas
 

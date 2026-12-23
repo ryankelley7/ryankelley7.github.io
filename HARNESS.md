@@ -10,7 +10,7 @@ git switch main && git pull
 claude                   # or: codex, gemini
 ```
 
-Then tell the agent "Follow templates/app/KICKOFF.md for a new app called NAME". Kickoff copies `templates/app/` to `apps/NAME/`, wires the app into verify and the site build at `/NAME/`, and ends with the first pull request. The repo's secret, ruleset and Pages settings already cover every app, so a new app needs no GitHub setup.
+Then tell the agent "Follow templates/app/KICKOFF.md for a new app called NAME". Kickoff uses `./scripts/new-app NAME` for the starter files, then hands the agreed spec to a fresh session for the build. The [workflow guide](templates/README.md) has prompts for both tools and instructions for using the skill outside this site. The repo's secret, ruleset and Pages settings already cover every app, so a new app needs no GitHub setup.
 
 A project that must stay private can't live here: Pages and the ruleset need this repo to be public on the free plan. Start it from the standalone template, kept in this repo's history as nyc-golf's first commit, which GitHub made from the template. Its files match the template's final version, except HARNESS.md: an older copy of this file, whose new-project section still points at the template repo, so skip that section.
 
@@ -99,7 +99,7 @@ gitleaks dir -v .                       # working tree, including untracked file
 
 ## Add later, when the trigger happens
 
-- Skill: when I've repeated the same multi-step procedure three times. `templates/app/KICKOFF.md` is the first candidate. Codex and Gemini read `.agents/skills/`; Claude Code reads `.claude/skills/`.
+- Add another skill when I have repeated the same procedure three times and the project workflow does not cover it.
 - Hook: when a rule with zero exceptions keeps being missed.
 - Reviewer subagent: when I want independent review of larger changes before opening a PR.
 - Worktrees: when I run two agents in parallel on one repo.

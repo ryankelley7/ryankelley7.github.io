@@ -1,0 +1,66 @@
+#!/bin/sh
+# Exercise kickoff in an empty repo so a test never scaffolds an app on the real site.
+set -eu
+cd "$(dirname "$0")/.."
+root=$(pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git init -q -b test-kickoff "$tmp"
+mkdir "$tmp/apps" "$tmp/scripts" "$tmp/.claude"
+cp scripts/new-app "$tmp/scripts/"
+cp .gitignore "$tmp/"
+ln -s "$root/templates" "$tmp/templates"
+printf '%s\n' '{"permissions":{}}' > "$tmp/.claude/settings.json"
+printf '%s\n' 'app existing /taken/' > "$tmp/scripts/build-site"
+
+(
+  cd "$tmp"
+  for name in '../outside' 'two words' '-flag' 'two--words' 'existing' 'taken' 'dist' 'coverage' 'firebase-export-test'; do
+    if ./scripts/new-app "$name" >/dev/null 2>&1; then
+      echo "new-app: unexpectedly accepted $name" >&2
+      exit 1
+    fi
+  done
+  if [ -e apps/dist ] || [ -e apps/existing ] || [ -e apps/taken ]; then
+    echo "new-app: left an app behind after a rejected name" >&2
+    exit 1
+  fi
+  ./scripts/new-app sample-app >/dev/null
+  app=apps/sample-app
+  cmp templates/app/AGENTS.template.md "$app/AGENTS.md"
+  cmp .claude/settings.json "$app/.claude/settings.json"
+  for file in README.md SPEC.md env.example scripts/verify; do
+    cmp "templates/app/$file" "$app/$file"
+  done
+  test -x "$app/scripts/verify"
+  test "$(cat "$app/GEMINI.md")" = '@./AGENTS.md'
+  test ! -e "$app/KICKOFF.md"
+  test ! -e "$app/AGENTS.template.md"
+  printf '%s\n' 'existing work' > "$app/SPEC.md"
+  if ./scripts/new-app sample-app >/dev/null 2>&1; then
+    echo "new-app: unexpectedly accepted a duplicate app" >&2
+    exit 1
+  fi
+  test "$(cat "$app/SPEC.md")" = 'existing work'
+)
+
+# The portable install must stay inside the chosen repo and preserve local edits.
+mkdir "$tmp/.agents" "$tmp/elsewhere"
+ln -s ../elsewhere "$tmp/.agents/skills"
+if ./templates/install-workflow "$tmp" >/dev/null 2>&1; then
+  echo "install-workflow: unexpectedly followed a linked parent" >&2
+  exit 1
+fi
+test ! -e "$tmp/elsewhere/project-workflow"
+unlink "$tmp/.agents/skills"
+./templates/install-workflow "$tmp" >/dev/null
+for tool in .agents .claude; do
+  cmp templates/project-workflow/SKILL.md "$tmp/$tool/skills/project-workflow/SKILL.md"
+done
+printf '%s\n' 'local version' > "$tmp/.agents/skills/project-workflow/SKILL.md"
+if ./templates/install-workflow "$tmp" >/dev/null 2>&1; then
+  echo "install-workflow: unexpectedly replaced an installed skill" >&2
+  exit 1
+fi
+test "$(cat "$tmp/.claude/skills/project-workflow/SKILL.md")" = 'local version'
+echo "verify: app starter and portable workflow passed"
