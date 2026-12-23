@@ -33,7 +33,7 @@ A reviewer lists every changed file under these paths in the summary. I read tho
 - `scripts/` at the root (which apps get checked and with which tools, and what gets deployed where), and every app's `scripts/verify`
 - Every `AGENTS.md` and `GEMINI.md`, and `REVIEW.md` (agent and reviewer instructions), plus any `CLAUDE.md` a PR adds: it would stop Claude Code reading the AGENTS.md files
 - `shared/` (the style of every app, and a script that runs in all of them)
-- `templates/app/` (the starting point for every new app: its agent instructions, verify placeholder and KICKOFF.md)
+- `templates/` and `.agents/skills/` (shared workflow and app starter)
 - `.claude/` at the root and in every app, `.codex/`, `.geminiignore`, `.gitignore`, and every app's `env.example` (secrets handling, tool permissions and the Stop hook)
 
 In `apps/toastsite/`:

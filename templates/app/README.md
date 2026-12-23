@@ -1,6 +1,10 @@
 # _App name_
 
-_One line: what this is and who it is for._ Served at `https://ryankelley7.github.io/_name_/`.
+_Describe the app, its user and its stack._ Served at `https://ryankelley7.github.io/_name_/`.
+
+## Run locally
+
+_Include prerequisites, setup, how to start the app and its local URL._
 
 ## Verify
 

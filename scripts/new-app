@@ -1,0 +1,47 @@
+#!/bin/sh
+# Create the files needed for planning. A build stays red until kickoff wires verify.
+set -eu
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+
+fail() {
+  echo "new-app: $*" >&2
+  exit 1
+}
+
+[ "$#" -eq 1 ] || fail "usage: ./scripts/new-app NAME"
+name=$1
+case "$name" in
+  ''|*[!a-z0-9-]*|-*|*-|*--*) fail "use lowercase letters or digits separated by single hyphens" ;;
+esac
+branch=$(git symbolic-ref --quiet --short HEAD) || fail "switch to a working branch first"
+[ "$branch" != main ] || fail "switch to a working branch first"
+[ -d apps ] && [ ! -L apps ] || fail "expected an apps directory in this repo"
+dir=apps/$name
+[ ! -e "$dir" ] && [ ! -L "$dir" ] || fail "$dir already exists"
+if git check-ignore -q -- "$dir/SPEC.md"; then
+  fail "$dir is ignored by Git and would be skipped by verify"
+else
+  [ "$?" -eq 1 ] || fail "could not check Git ignore rules"
+fi
+# A registered app can be absent from a sparse checkout or served at a different URL.
+conflict=$(awk -v name="$name" '$1 == "app" && ($2 == name || $3 == "/" name "/") { print $0 }' scripts/build-site)
+[ -z "$conflict" ] || fail "name or route already registered in scripts/build-site: $conflict"
+
+# Copy only starter files. Local settings and ignored files must stay behind.
+for file in templates/app/AGENTS.template.md templates/app/README.md templates/app/SPEC.md \
+            templates/app/env.example templates/app/scripts/verify .claude/settings.json; do
+  [ -f "$file" ] && [ ! -L "$file" ] || fail "expected a regular file at $file"
+done
+[ -x templates/app/scripts/verify ] || fail "the starter verify must be executable"
+
+mkdir "$dir"
+mkdir "$dir/scripts" "$dir/.claude"
+cp templates/app/AGENTS.template.md "$dir/AGENTS.md"
+cp templates/app/README.md templates/app/SPEC.md templates/app/env.example "$dir/"
+cp templates/app/scripts/verify "$dir/scripts/verify"
+# Only the permissions: the Stop hook's script is at the root, so an app's session couldn't find it.
+node -p 'JSON.stringify({ permissions: JSON.parse(fs.readFileSync(".claude/settings.json", "utf8")).permissions }, null, 2)' \
+  > "$dir/.claude/settings.json"
+printf '%s\n' '@./AGENTS.md' > "$dir/GEMINI.md"
+echo "Created $dir. Follow templates/app/KICKOFF.md to finish planning and configure verification."

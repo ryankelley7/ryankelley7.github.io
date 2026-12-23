@@ -23,4 +23,4 @@ Pages has to be enabled once, with "GitHub Actions" as the source: repository Se
 
 ## Working on this repo
 
-Instructions for coding agents are in AGENTS.md, plus the AGENTS.md in each app's folder. Each app's feature spec is its SPEC.md, and the reviewer brief is REVIEW.md. A new app starts from `templates/app/`: tell an agent to follow `templates/app/KICKOFF.md`.
+Instructions for coding agents are in AGENTS.md, plus the AGENTS.md in each app's folder. Each app's feature spec is its SPEC.md, and the reviewer brief is REVIEW.md. See [the project workflow](templates/README.md) for planning a new app, changing an existing one and handing work between Codex and Claude Code. Start a new site app with [the kickoff guide](templates/app/KICKOFF.md).

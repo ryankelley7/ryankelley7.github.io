@@ -1,0 +1,29 @@
+#!/bin/sh
+# Run from the source repo with the destination checkout as the only argument.
+set -eu
+fail() {
+  echo "install-workflow: $*" >&2
+  exit 1
+}
+
+[ "$#" -eq 1 ] && [ -n "$1" ] || fail "usage: ./templates/install-workflow TARGET_REPO"
+source_dir=$(CDPATH='' cd "$(dirname "$0")/project-workflow" && pwd -P)
+[ -s "$source_dir/SKILL.md" ] || fail "missing project-workflow/SKILL.md"
+CDPATH='' cd "$1"
+root=$(git rev-parse --show-toplevel)
+[ "$(pwd -P)" = "$root" ] || fail "use the root of the destination repository"
+
+# A linked parent could install the workflow globally or overwrite another repo.
+for dir in .agents .agents/skills .claude .claude/skills; do
+  [ ! -L "$dir" ] || fail "$dir is a symbolic link"
+  [ ! -e "$dir" ] || [ -d "$dir" ] || fail "$dir is not a directory"
+done
+for dir in .agents/skills/project-workflow .claude/skills/project-workflow; do
+  [ ! -e "$dir" ] && [ ! -L "$dir" ] || fail "$dir already exists"
+done
+
+mkdir -p .agents/skills .claude/skills
+mkdir .agents/skills/project-workflow
+cp "$source_dir/SKILL.md" .agents/skills/project-workflow/
+ln -s ../../.agents/skills/project-workflow .claude/skills/project-workflow
+echo "Installed project-workflow in $root. Review both skill paths in git status."
