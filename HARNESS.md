@@ -44,6 +44,7 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
 
   The `|| true` lets a session start even when a download fails. check.sh then tries again.
 - The Stop hook (`.claude/hooks/on-stop.sh`) runs check.sh whenever Claude finishes a turn in a cloud session, and sends Claude back with the output when it fails, at most three times in a row. It works in a normal cloud session with only this repo. Threads of a Claude Code Project and sessions with several repos don't load a repo's hooks or deny rules. On my Mac it does nothing.
+- The `verify` skill says how to open both apps and what to look at. Threads of a Claude Code Project load it too. While a repo has a skill with this name, Claude Code tells Claude to run it before each commit that isn't only docs or tests, and it takes the place of the built-in `/verify`.
 
 **Codex CLI** (instructions and deny profile tested on 0.179)
 - Reads `AGENTS.md` natively, from `~/Development` down to the folder you start in, because `project_root_markers` in `~/.codex/config.toml` names the marker file `~/Development/.workspace-root`. Without that line it starts at the repo root. It does not load an app's AGENTS.md when started above that app.
@@ -119,7 +120,7 @@ gitleaks dir -v .                       # working tree, including untracked file
 
 ## Add later, when the trigger happens
 
-- Skill: when I've repeated the same multi-step procedure three times. `templates/app/KICKOFF.md` is the first candidate. Codex and Gemini read `.agents/skills/`; Claude Code reads `.claude/skills/`.
+- Another skill: when I've repeated the same multi-step procedure three times. `templates/app/KICKOFF.md` is the first candidate. Codex and Gemini read `.agents/skills/`; Claude Code reads `.claude/skills/`.
 - Another hook: when a rule with zero exceptions keeps being missed.
 - Reviewer subagent: when I want independent review of larger changes before opening a PR.
 - Worktrees: when I run two agents in parallel on one repo.
