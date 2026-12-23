@@ -81,6 +81,7 @@ func (f *fakeTMDB) requests() []string {
 type memoryShelf struct {
 	mu     sync.Mutex
 	movies map[int]movie
+	full   bool // it takes nothing more
 }
 
 func (s *memoryShelf) load(_ context.Context, ids []int) (map[int]movie, error) {
@@ -98,6 +99,9 @@ func (s *memoryShelf) load(_ context.Context, ids []int) (map[int]movie, error) 
 func (s *memoryShelf) save(_ context.Context, movies []movie) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.full {
+		return errors.New("the shelf is full")
+	}
 	for _, m := range movies {
 		s.movies[m.ID] = m
 	}
@@ -215,6 +219,38 @@ func TestMarkingAMovieFetchesOldDetailsAgain(t *testing.T) {
 	keep(1, errTMDB)
 }
 
+// The server can stop at any time. What a list shows has to be on the shelf from the first mark on.
+func TestMarkingAMovieSavesItsDetails(t *testing.T) {
+	w := newWorld(t, 100)
+	if _, err := w.popular(t.Context(), 0, 1, map[int]bool{}); err != nil {
+		t.Fatal(err)
+	}
+	w.shelf.full = true
+	same(t, "a movie in a list, whose details can't be saved", w.titles(2), []string{"Movie 2"})
+	w.shelf.full = false
+	w.tmdb.requests()
+	for _, id := range []int{1, 2} {
+		if err := w.keep(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	same(t, "asked for movies it knows already", w.tmdb.requests(), nil)
+	w.restart()
+	w.tmdb.set(func() { w.tmdb.down = true })
+	same(t, "after a restart, with TMDB down", w.titles(1, 2), []string{"Movie 1", "Movie 2"})
+}
+
+func TestAMovieThatIsGoneIsAskedForOnceADay(t *testing.T) {
+	w := newWorld(t, 100)
+	for range 3 {
+		same(t, "a movie that TMDB no longer has", w.titles(101), []string{""})
+	}
+	same(t, "asked", w.tmdb.requests(), []string{"/movie/101"})
+	w.now = w.now.Add(day)
+	w.titles(101)
+	same(t, "asked a day later", w.tmdb.requests(), []string{"/movie/101"})
+}
+
 func TestOldDetailsAreThrownAway(t *testing.T) {
 	w := newWorld(t, 100)
 	for id, age := range map[int]time.Duration{1: 31 * day, 2: 29 * day, 3: 0} {
@@ -236,9 +272,54 @@ func TestDetailsGiveUpSoonWhileTMDBIsDown(t *testing.T) {
 		ids[index] = index + 1
 	}
 	w.titles(ids...)
-	if asked := len(w.tmdb.requests()); asked > refreshFailures+refreshWorkers {
+	if asked := len(w.tmdb.requests()); asked > 20 {
 		t.Errorf("asked TMDB %d times", asked)
 	}
+}
+
+// The page gives up after ten seconds. By then it has to know that it is TMDB, and lists have to show
+// what there is.
+func TestASlowTMDBHoldsNobodyUp(t *testing.T) {
+	soon := func(t *testing.T, begin time.Time) {
+		t.Helper()
+		if took := time.Since(begin); took > 7*time.Second {
+			t.Errorf("took %v", took)
+		}
+	}
+	t.Run("silent", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, 100)
+		server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+		defer server.Close()
+		w.url = server.URL
+		w.restart()
+		begin := time.Now()
+		if _, err := w.popular(t.Context(), 0, 20, map[int]bool{}); !errors.Is(err, errTMDB) {
+			t.Errorf("got %v", err)
+		}
+		soon(t, begin)
+	})
+	t.Run("slow", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, 1000)
+		server := httptest.NewServer(http.HandlerFunc(func(answer http.ResponseWriter, r *http.Request) {
+			time.Sleep(300 * time.Millisecond)
+			w.tmdb.ServeHTTP(answer, r)
+		}))
+		defer server.Close()
+		w.url = server.URL
+		w.restart()
+		ids := make([]int, 500)
+		for index := range ids {
+			ids[index] = index + 1
+		}
+		begin := time.Now()
+		found, err := w.details(t.Context(), ids)
+		if err != nil || len(found) < 20 {
+			t.Errorf("found %d movies, and %v", len(found), err)
+		}
+		soon(t, begin)
+	})
 }
 
 func TestPlacesAreFetchedAgainAfterADay(t *testing.T) {
@@ -300,6 +381,19 @@ func TestPopularPassesOverMarkedMovies(t *testing.T) {
 	if pages := len(w.tmdb.requests()) - 1; pages != 50 {
 		t.Errorf("asked for %d pages of the 50 there are", pages)
 	}
+}
+
+// TMDB says how many pages there are, and then refuses every one beyond the 500th.
+func TestPopularEndsAtTMDBsLastPage(t *testing.T) {
+	w := newWorld(t, 0)
+	for number := 1; number <= 500; number++ {
+		w.pages[pageKey{0, number}] = page{movies: []movie{{ID: 1}}, last: 900, fetched: w.now}
+	}
+	found, err := w.popular(t.Context(), 0, 20, map[int]bool{1: true})
+	if err != nil || len(found) != 0 {
+		t.Errorf("got %v and %v", found, err)
+	}
+	same(t, "asked", w.tmdb.requests(), nil)
 }
 
 func TestErrorsDoNotTellTheToken(t *testing.T) {
