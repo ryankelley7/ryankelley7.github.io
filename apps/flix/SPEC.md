@@ -1,6 +1,6 @@
 # Spec: Flix, first version
 
-Status: draft. Ryan has not agreed to it yet. Hosting on Cloud Run and the size of this version are recommendations waiting for an answer.
+Status: draft. Ryan chose Cloud Run for the API on 2026-12-23. The size of this version is still a recommendation waiting for an answer, and Ryan has not agreed to the spec as a whole.
 
 ## Goal
 
