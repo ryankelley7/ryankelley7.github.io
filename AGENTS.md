@@ -16,6 +16,8 @@ Rules for the whole repo. Each app under `apps/` has its own AGENTS.md with its 
 
 Use `templates/project-workflow/SKILL.md` for the handoff between planning, building and review. Both tools use the same file, so the next session can pick up the work from the spec and branch.
 
+Steps 1 to 3 are for a change in what people see or can do, or in how this repo works. A small fix with one clear outcome, such as a typo or a bug that breaks the spec, skips them: build it, say in the pull request description what the result should be, and do step 4 against that. Ask me first only if you aren't sure what the result should be.
+
 1. Interview me about the change until the goal, edge cases and out-of-scope items are clear.
 2. Write or update the SPEC.md of the app the change is for, keeping its headings. Fold the change into the existing text, and ask me before removing any of it. A change outside `apps/` has no SPEC.md: put its goal and edge cases in the pull request description.
 3. Build in a fresh session that starts by reading that spec.
@@ -43,5 +45,5 @@ An app's test, typecheck and lint commands are named only inside that app: in it
 - When you ask, name the sensitive paths the PR touches, every check it loosens, and what I have to do before the merge, such as a manual check in the spec or deploying changed `firestore.rules`.
 - Never throw away uncommitted changes or delete live data, because neither can be undone. To get changes out of the way use `git stash`, and to unstage a file use `git reset FILE`.
 - Ask me before you delete anything on GitHub or change its settings, unless I asked for exactly that in the current session.
-- In Claude Code, `.claude/settings.json` blocks the usual commands for what is forbidden here. If a rule blocks you, tell me what you wanted to do instead of finding another way. A command that merges, deletes on GitHub or changes its branch rules asks me by itself, so run it and I answer there. Threads of a Claude Code Project don't load these rules, so ask me in a message first.
+- In Claude Code, `.claude/settings.json` blocks the usual commands for what is forbidden here. If a rule blocks you, tell me what you wanted to do instead of finding another way. `gh pr merge` and `gh api -X DELETE` ask me by themselves: write what I need to know first, then run the command, and I answer there. These rules load only in a session that was started at the root of this repo or in an app's folder. In any other session (a project thread, one started in the folder above, one with several repos), for any other command that merges, deletes on GitHub or changes its branch rules, or if you aren't sure, nothing stops you: ask me in a message and wait for my answer.
 - In a cloud session, commit and push before you ask me something. I may answer hours later, and by then the machine can be gone with everything you hadn't pushed.
