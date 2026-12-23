@@ -26,11 +26,14 @@ if [ -z "$all" ]; then
   exit 1
 fi
 
-# Claude Code reads .claude/settings.json only from the folder it was started in, so each app keeps
-# an exact copy of the root's deny rules. A missing or different copy fails here, for every app.
+# Claude Code reads .claude/settings.json only from the folder it was started in, so each app repeats
+# the root's permissions. Missing or different permissions fail here, for every app. The Stop hook is
+# only in the root's file: it acts only in cloud sessions, and those start at the root.
+permissions() { node -p 'JSON.stringify(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).permissions)' "$1"; }
+root_permissions=$(permissions .claude/settings.json)
 for app in $all; do
-  if ! cmp -s .claude/settings.json "apps/$app/.claude/settings.json"; then
-    echo "verify: apps/$app/.claude/settings.json must be an exact copy of .claude/settings.json." >&2
+  if [ "$(permissions "apps/$app/.claude/settings.json" 2>/dev/null)" != "$root_permissions" ]; then
+    echo "verify: apps/$app/.claude/settings.json must have the same permissions as .claude/settings.json." >&2
     exit 1
   fi
 done

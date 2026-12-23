@@ -32,7 +32,7 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
 - Cloud threads of a Claude Code Project load `.claude/rules/` from this repo but, going by the docs, not AGENTS.md, so `.claude/rules/read-agents-md.md` tells them to read it. Confirmed in a real thread on 2026-12-23.
 - Run verify by asking for it, or type `! ./scripts/verify`.
 - Gotcha: the deny rules in `.claude/settings.json` block the Read tool and commands it recognises, such as `cat`. A different program that opens `.env` is not covered.
-- Gotcha: it reads `.claude/settings.json` only from the folder it was started in, so each app keeps an exact copy of the root's file. The root `scripts/verify` fails if a copy is missing or differs. Started at the repo root, it loads an app's AGENTS.md once it reads files in that app.
+- Gotcha: it reads `.claude/settings.json` only from the folder it was started in, so each app's file repeats the root's `permissions`. The root `scripts/verify` fails if they are missing or differ. Started at the repo root, it loads an app's AGENTS.md once it reads files in that app.
 
 **Claude Code in the cloud** (tested on 2.1.357, 2026-12-23)
 - A cloud machine comes with Node 22 and Java 21, and verify stops there because the golf app needs Java 25. `scripts/check.sh` installs Node 26 and Java 25 when they are missing, in about 15 seconds, and then runs verify. CI runs the same script.
@@ -43,6 +43,7 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
   ```
 
   The `|| true` lets a session start even when a download fails. check.sh then tries again.
+- The Stop hook (`.claude/hooks/on-stop.sh`) runs check.sh whenever Claude finishes a turn in a cloud session, and sends Claude back with the output when it fails, at most three times in a row. It works in a normal cloud session with only this repo. Threads of a Claude Code Project and sessions with several repos don't load a repo's hooks or deny rules. On my Mac it does nothing.
 
 **Codex CLI** (instructions and deny profile tested on 0.179)
 - Reads `AGENTS.md` natively, from `~/Development` down to the folder you start in, because `project_root_markers` in `~/.codex/config.toml` names the marker file `~/Development/.workspace-root`. Without that line it starts at the repo root. It does not load an app's AGENTS.md when started above that app.
@@ -110,7 +111,7 @@ gitleaks dir -v .                       # working tree, including untracked file
 ## Add later, when the trigger happens
 
 - Skill: when I've repeated the same multi-step procedure three times. `templates/app/KICKOFF.md` is the first candidate. Codex and Gemini read `.agents/skills/`; Claude Code reads `.claude/skills/`.
-- Hook: when a rule with zero exceptions keeps being missed.
+- Another hook: when a rule with zero exceptions keeps being missed.
 - Reviewer subagent: when I want independent review of larger changes before opening a PR.
 - Worktrees: when I run two agents in parallel on one repo.
 - MCP server: only for a system with no CLI.
