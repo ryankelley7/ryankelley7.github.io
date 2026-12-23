@@ -17,6 +17,7 @@
       "Edit(/.claude/settings*.json)",
       "Edit(/.claude/hooks/**)",
       "Edit(/scripts/check.sh)",
+      "Edit(/scripts/cloud-setup.sh)",
       "Edit(/scripts/verify)",
       "Edit(**/tests/acceptance/**)",
       "Bash(git reset --hard *)",
