@@ -5,7 +5,7 @@ Rules for the whole repo. Each app under `apps/` has its own AGENTS.md with its 
 ## Shared by every app
 
 - `shared/` is the style every app starts from: colours for a light and a dark theme, type, the header with the light and dark switch, and buttons, chips, fields, cards and notices. Use it by default, and add a colour or control to an app only when `shared/` has none that fits. `shared/README.md` says how an app takes it in. A change there changes every app.
-- Every app uses the Node version in the root `.nvmrc`. If `node -v` shows something older, run `nvm use` before any npm command.
+- Every app uses the Node version in the root `.nvmrc`. If `node -v` shows something older, run `nvm use` before any npm command, or `bash scripts/cloud-setup.sh` in a cloud session, which has no nvm.
 - Each app keeps an exact copy of the root `.claude/settings.json`, because Claude Code reads it only from the folder it was started in. Change the root file and the copies together: verify fails if they differ.
 - A tool that scans from the repo root must skip `.claude/worktrees/`, where Claude Code keeps full copies of the repo.
 - `scripts/build-site` is the only place that says which path serves each app. The app's own base path must match it.
@@ -21,9 +21,9 @@ Rules for the whole repo. Each app under `apps/` has its own AGENTS.md with its 
 
 ## Definition of done
 
-Run `./scripts/verify` from the repo root and show its output before saying work is done. If it fails, or you could not run it, say so and do not describe the work as finished.
+Run `./scripts/verify` from the repo root and show its output before saying work is done. In a cloud session run `bash scripts/check.sh` instead: it installs the Node and Java that verify needs and a cloud machine lacks, then runs verify. If it fails, or you could not run it, say so and do not describe the work as finished.
 
-An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` and nothing stack-specific.
+An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` or `scripts/check.sh`, and nothing stack-specific.
 
 ## Working rules
 

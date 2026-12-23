@@ -30,7 +30,7 @@ jobs:
           distribution: temurin
           java-version: 25
       # A pull request checks the apps it changes. A push to main has nothing to compare, so it checks every app.
-      - run: ./scripts/verify
+      - run: bash scripts/check.sh
         env:
           VERIFY_BASE: origin/${{ github.base_ref || 'main' }}
 

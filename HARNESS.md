@@ -29,10 +29,20 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
 
 **Claude Code** (instructions tested on 2.1.356, deny rules on 2.1.352)
 - Reads `AGENTS.md` natively since 2.1.277, from the folder you start in and every folder above it, including `~/Development`. A `CLAUDE.md` or `CLAUDE.local.md` in any of those folders switches that off, so don't add one. Git ignores `CLAUDE.local.md`, so `git status` won't show it. `/memory` shows what is loaded.
-- Cloud threads of a Claude Code Project load `.claude/rules/` from this repo but, going by the docs, not AGENTS.md, so `.claude/rules/read-agents-md.md` tells them to read it. Tested by attaching the repo to a local session, not yet in a thread.
+- Cloud threads of a Claude Code Project load `.claude/rules/` from this repo but, going by the docs, not AGENTS.md, so `.claude/rules/read-agents-md.md` tells them to read it. Confirmed in a real thread on 2026-12-23.
 - Run verify by asking for it, or type `! ./scripts/verify`.
 - Gotcha: the deny rules in `.claude/settings.json` block the Read tool and commands it recognises, such as `cat`. A different program that opens `.env` is not covered.
 - Gotcha: it reads `.claude/settings.json` only from the folder it was started in, so each app keeps an exact copy of the root's file. The root `scripts/verify` fails if a copy is missing or differs. Started at the repo root, it loads an app's AGENTS.md once it reads files in that app.
+
+**Claude Code in the cloud** (tested on 2.1.357, 2026-12-23)
+- A cloud machine comes with Node 22 and Java 21, and verify stops there because the golf app needs Java 25. `scripts/check.sh` installs Node 26 and Java 25 when they are missing, in about 15 seconds, and then runs verify. CI runs the same script.
+- Give the cloud environment for this repo this one-line setup script, so the tools are there before a session starts:
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/ryankelley7/ryankelley7.github.io/main/scripts/cloud-setup.sh | bash || true
+  ```
+
+  The `|| true` lets a session start even when a download fails. check.sh then tries again.
 
 **Codex CLI** (instructions and deny profile tested on 0.179)
 - Reads `AGENTS.md` natively, from `~/Development` down to the folder you start in, because `project_root_markers` in `~/.codex/config.toml` names the marker file `~/Development/.workspace-root`. Without that line it starts at the repo root. It does not load an app's AGENTS.md when started above that app.
