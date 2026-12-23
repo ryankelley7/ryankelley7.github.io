@@ -206,6 +206,7 @@ describe("the deck", () => {
 describe("an answer that comes late", () => {
   it.each([
     { request: "GET /me", hash: "#/friends", presses: [] },
+    { request: "GET /friends", hash: "#/friends/ben", presses: [] },
     { request: "DELETE /friends", hash: "#/friends/ben", presses: ["Remove Ben", "Remove Ben"] },
     { request: "POST /invites", hash: "#/invite/LINK-3", presses: ["Connect"] },
     { request: "GET /invites", hash: "#/invite/LINK-2", presses: [] },
@@ -225,7 +226,7 @@ describe("an answer that comes late", () => {
     await shows(page, "Movie 01");
     release();
     await page.waitForNetworkIdle({ idleTime: 100 });
-    expect(await page.evaluate(() => location.hash)).toBe("#/swipe");
+    expect(await page.evaluate(() => [location.hash, document.title])).toEqual(["#/swipe", "Swipe – CineVenn"]);
     expect(await textOf(page, "article h2")).toBe("Movie 01");
     await press(page, "Seen");
     await shows(page, olive.friends.has("cleo") ? "Movie 09" : "Movie 02");

@@ -60,6 +60,8 @@ export async function fill<T>(part: HTMLElement, { load, show, movies }: Filling
   let left: number;
   try {
     const data = await load();
+    // The person may have gone to another page by now.
+    if (!part.isConnected) return;
     left = missing(data);
     show(data);
   } catch (error) {
