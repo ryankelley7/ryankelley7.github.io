@@ -225,11 +225,12 @@ func TestMarkingAMovieSavesItsDetails(t *testing.T) {
 	if _, err := w.popular(t.Context(), 0, 1, map[int]bool{}); err != nil {
 		t.Fatal(err)
 	}
+	// This one isn't in that list, and its details can't be saved when they are fetched.
 	w.shelf.full = true
-	same(t, "a movie in a list, whose details can't be saved", w.titles(2), []string{"Movie 2"})
+	same(t, "with a shelf that is full", w.titles(50), []string{"Movie 50"})
 	w.shelf.full = false
 	w.tmdb.requests()
-	for _, id := range []int{1, 2} {
+	for _, id := range []int{1, 50} {
 		if err := w.keep(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +238,7 @@ func TestMarkingAMovieSavesItsDetails(t *testing.T) {
 	same(t, "asked for movies it knows already", w.tmdb.requests(), nil)
 	w.restart()
 	w.tmdb.set(func() { w.tmdb.down = true })
-	same(t, "after a restart, with TMDB down", w.titles(1, 2), []string{"Movie 1", "Movie 2"})
+	same(t, "after a restart, with TMDB down", w.titles(1, 50), []string{"Movie 1", "Movie 50"})
 }
 
 func TestAMovieThatIsGoneIsAskedForOnceADay(t *testing.T) {
