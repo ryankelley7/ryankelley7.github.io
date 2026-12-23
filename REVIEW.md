@@ -2,10 +2,13 @@
 
 For any reviewer of a pull request in this repo, human or AI.
 
+What failure means here: someone loses saved golf records, someone outside the group can read them, or the live site breaks. Every merge publishes within about a minute, and the records have no backup.
+
 ## What to look for
 
 - Correctness first: behaviour that contradicts the spec, wrong results, unhandled edge cases, broken error paths, data loss. The spec is the SPEC.md of each app the PR changes (`apps/<name>/SPEC.md`). For a change outside `apps/`, it is the goal and edge cases in the PR description.
 - Security second: secrets in code or logs, injection, missing authorization checks, unsafe handling of untrusted input.
+- Weakened checks third: a test that was removed, skipped or made easier to pass, a raised budget, or a lint or type rule that was turned off. Each is a finding unless the PR description says why it was needed.
 - Report style only when it hides a bug. At most three nits per review, each labelled as a nit.
 
 ## How to report
@@ -18,6 +21,7 @@ For any reviewer of a pull request in this repo, human or AI.
 
 ## Skip
 
+- What `verify` already checks: types, lint, the build, and the Lighthouse and size budgets. That job passed before this review started.
 - Generated files, lockfiles, vendored code, snapshots, and files the diff only moves or renames.
 - Problems that existed before this PR, unless the PR makes them worse.
 
