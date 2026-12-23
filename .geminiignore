@@ -2,6 +2,8 @@
 # This does not stop shell commands such as `cat .env`: see HARNESS.md for the user-level policy that does.
 .env
 .env.*
+*.pem
+*.key
 secrets/
 *service-account*.json
 *serviceAccount*.json

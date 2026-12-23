@@ -2,10 +2,13 @@
 
 For any reviewer of a pull request in this repo, human or AI.
 
+What failure means here: someone loses saved golf records, someone outside the group can read them, or the live site breaks. Every merge publishes within about a minute, and the records have no backup.
+
 ## What to look for
 
 - Correctness first: behaviour that contradicts the spec, wrong results, unhandled edge cases, broken error paths, data loss. The spec is the SPEC.md of each app the PR changes (`apps/<name>/SPEC.md`). For a change outside `apps/`, it is the goal and edge cases in the PR description.
 - Security second: secrets in code or logs, injection, missing authorization checks, unsafe handling of untrusted input.
+- Weakened checks third: a test that was removed, skipped or made easier to pass, a raised budget, or a lint or type rule that was turned off. Name each one in the summary, because the PR still turns green and this is how I find out. It is also a finding unless the PR description says why it was needed.
 - Report style only when it hides a bug. At most three nits per review, each labelled as a nit.
 
 ## How to report
@@ -18,6 +21,7 @@ For any reviewer of a pull request in this repo, human or AI.
 
 ## Skip
 
+- What `verify` already checks: types, lint, the build, and the Lighthouse and size budgets. That job passed before this review started.
 - Generated files, lockfiles, vendored code, snapshots, and files the diff only moves or renames.
 - Problems that existed before this PR, unless the PR makes them worse.
 
@@ -26,11 +30,11 @@ For any reviewer of a pull request in this repo, human or AI.
 A reviewer lists every changed file under these paths in the summary. I read those changes myself before merging, whatever the review says.
 
 - `.github/` (CI, the review workflow, the deploy workflow, the branch ruleset)
-- `scripts/verify` and `scripts/build-site` at the root (which apps get checked, and what gets deployed where), and every app's `scripts/verify`
+- `scripts/` at the root (which apps get checked and with which tools, and what gets deployed where), and every app's `scripts/verify`
 - Every `AGENTS.md` and `GEMINI.md`, and `REVIEW.md` (agent and reviewer instructions), plus any `CLAUDE.md` a PR adds: it would stop Claude Code reading the AGENTS.md files
 - `shared/` (the style of every app, and a script that runs in all of them)
-- `templates/`, `.agents/skills/`, `scripts/new-app` and `scripts/test-templates` (shared workflow, app starter and its checks)
-- `.claude/` at the root and in every app, `.codex/`, `.geminiignore`, `.gitignore`, and every app's `env.example` (secrets handling and tool permissions)
+- `templates/` and `.agents/skills/` (shared workflow and app starter)
+- `.claude/` at the root and in every app, `.codex/`, `.geminiignore`, `.gitignore`, and every app's `env.example` (secrets handling, tool permissions and the Stop hook)
 
 In `apps/toastsite/`:
 

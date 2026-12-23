@@ -10,7 +10,53 @@
       "Read(~/.config/configstore/firebase-tools.json)",
       "Read(~/**/*service-account*.json)",
       "Read(~/**/*serviceAccount*.json)",
-      "Read(~/**/*firebase-adminsdk*.json)"
+      "Read(~/**/*firebase-adminsdk*.json)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Edit(/.github/workflows/ci.yml)",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/scripts/check.sh)",
+      "Edit(/scripts/cloud-setup.sh)",
+      "Edit(/scripts/verify)",
+      "Edit(**/tests/acceptance/**)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(git checkout *-- *)",
+      "Bash(git checkout .)",
+      "Bash(git restore *)",
+      "Bash(git stash drop *)",
+      "Bash(git stash clear)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push *--force*)",
+      "Bash(firebase deploy *)",
+      "Bash(npx *firebase* deploy*)",
+      "Bash(firebase firestore:*delete*)",
+      "Bash(npx *firebase* firestore:*delete*)"
+    ],
+    "ask": [
+      "Bash(gh pr merge *)",
+      "Bash(gh api *pulls/*/merge*)",
+      "mcp__github__merge_pull_request",
+      "Bash(gh api *DELETE*)",
+      "Bash(gh api *PUT*rulesets*)",
+      "Bash(gh api *rulesets*PUT*)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"
+            ]
+          }
+        ]
+      }
     ]
   }
 }

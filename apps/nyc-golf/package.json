@@ -28,5 +28,10 @@
   },
   "dependencies": {
     "firebase": "^13.5.1"
+  },
+  "overrides": {
+    "firebase-tools": {
+      "undici": "^8.14.1"
+    }
   }
 }

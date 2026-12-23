@@ -24,7 +24,9 @@ For a read-only request, propose the spec in chat and skip file creation.
    first feature and write SPEC.md **before** implementation. Include an
    acceptance case for the main interaction and a failure or empty state.
    Finish with a handoff naming the branch, spec, decisions and checks still
-   needed. The starter verify deliberately fails until the build phase.
+   needed. The starter verify deliberately fails until the build phase. In a
+   cloud session the Stop hook sends you back for that, at most three times:
+   say that the build comes next, and don't start it or touch verify to pass.
 
 ## Build from the agreed spec in a fresh session
 
@@ -42,12 +44,15 @@ For a read-only request, propose the spec in chat and skip file creation.
    the root `scripts/build-site` and list the app in the root README.
    For npm, commit the lockfile. If using another toolchain, show the
    install and build changes needed in both root scripts and the CI and
-   deploy workflows. Check the stack's entries in the root .gitignore.
+   deploy workflows. Deny rules protect the root's `scripts/verify` and
+   `ci.yml`, so I make those parts myself. Check the stack's entries in the
+   root .gitignore.
 4. Add an app section to the sensitive paths in REVIEW.md for access
    controls, deployment settings and migrations. Document variable names
    with fake values in env.example. If the stack introduces new secret file
    patterns, update .gitignore, root and app copies of .claude/settings.json,
    .codex/config.toml, .geminiignore and the root AGENTS.md together.
+   Deny rules stop you from editing the root's settings, so show me that part.
    Never create a CLAUDE.md or CLAUDE.local.md here.
 5. Run root `./scripts/verify` and show the output. It also builds the
    whole site. Check `_site/NAME/index.html` and the built page's assets
@@ -59,7 +64,8 @@ For a read-only request, propose the spec in chat and skip file creation.
 Have a fresh reviewer compare the full diff with the spec and REVIEW.md.
 Report evidence per acceptance case, unresolved gaps and sensitive paths.
 Follow the repo's PR process within the permissions for this task. Merging to
-main deploys the site. Leave merging and deployment to me.
+main deploys the site, so ask me before you merge. Leave any other deployment
+to me.
 
 Once I've checked the deployed app, link it from the hub in a separate PR.
 Add the project file under `apps/toastsite/src/content/projects/` and update

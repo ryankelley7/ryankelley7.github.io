@@ -10,7 +10,7 @@ mkdir "$tmp/apps" "$tmp/scripts" "$tmp/.claude"
 cp scripts/new-app "$tmp/scripts/"
 cp .gitignore "$tmp/"
 ln -s "$root/templates" "$tmp/templates"
-printf '%s\n' '{"permissions":{}}' > "$tmp/.claude/settings.json"
+printf '%s\n' '{"permissions":{"deny":["Read(x)"]},"hooks":{"Stop":[]}}' > "$tmp/.claude/settings.json"
 printf '%s\n' 'app existing /taken/' > "$tmp/scripts/build-site"
 
 (
@@ -28,7 +28,8 @@ printf '%s\n' 'app existing /taken/' > "$tmp/scripts/build-site"
   ./scripts/new-app sample-app >/dev/null
   app=apps/sample-app
   cmp templates/app/AGENTS.template.md "$app/AGENTS.md"
-  cmp .claude/settings.json "$app/.claude/settings.json"
+  test "$(node -p 'JSON.stringify(JSON.parse(fs.readFileSync(process.argv[1], "utf8")))' "$app/.claude/settings.json")" = \
+    '{"permissions":{"deny":["Read(x)"]}}'
   for file in README.md SPEC.md env.example scripts/verify; do
     cmp "templates/app/$file" "$app/$file"
   done

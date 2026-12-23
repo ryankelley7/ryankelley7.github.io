@@ -17,6 +17,8 @@ glob_scan_max_depth = 5
 [permissions.project.filesystem.":workspace_roots"]
 "**/.env" = "deny"
 "**/.env.*" = "deny"
+"**/*.pem" = "deny"
+"**/*.key" = "deny"
 "secrets" = "deny"
 # Each app's own secrets/ folder, such as apps/<name>/secrets/.
 "**/secrets/**" = "deny"

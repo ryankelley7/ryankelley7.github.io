@@ -27,12 +27,26 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
 
 ## Opening the repo in each tool
 
-**Claude Code** (instructions tested on 2.1.356, deny rules on 2.1.352)
+**Claude Code** (instructions tested on 2.1.356, permission rules on 2.1.357)
 - Reads `AGENTS.md` natively since 2.1.277, from the folder you start in and every folder above it, including `~/Development`. A `CLAUDE.md` or `CLAUDE.local.md` in any of those folders switches that off, so don't add one. Git ignores `CLAUDE.local.md`, so `git status` won't show it. `/memory` shows what is loaded.
-- Cloud threads of a Claude Code Project load `.claude/rules/` from this repo but, going by the docs, not AGENTS.md, so `.claude/rules/read-agents-md.md` tells them to read it. Tested by attaching the repo to a local session, not yet in a thread.
+- Cloud threads of a Claude Code Project load `.claude/rules/` from this repo but, going by the docs, not AGENTS.md, so `.claude/rules/read-agents-md.md` tells them to read it. Confirmed in a real thread on 2026-12-23.
 - Run verify by asking for it, or type `! ./scripts/verify`.
-- Gotcha: the deny rules in `.claude/settings.json` block the Read tool and commands it recognises, such as `cat`. A different program that opens `.env` is not covered.
-- Gotcha: it reads `.claude/settings.json` only from the folder it was started in, so each app keeps an exact copy of the root's file. The root `scripts/verify` fails if a copy is missing or differs. Started at the repo root, it loads an app's AGENTS.md once it reads files in that app.
+- Gotcha: the deny rules in `.claude/settings.json` block the Read tool and commands it recognises, such as `cat`. A different program that opens `.env` is not covered. The Bash rules match only the text of a command, so `git -C . push --force` gets past them. The Edit rules protect what decides if work passes: ci.yml, the Stop hook, the settings, check.sh, cloud-setup.sh, the root's verify and the acceptance tests. I change those in my own editor, or ask for it in a thread of a Claude Code Project, which doesn't load the rules.
+- The `ask` rules are for steps that can be harmful but are often what I want: merging, deleting something on GitHub and changing its branch rules. Claude waits for my OK there, in auto mode too. Keep the Edit rules under `deny`: under `ask` they stopped the Edit tool, but not a shell command that wrote the same file.
+- Gotcha: it reads `.claude/settings.json` only from the folder it was started in, so each app's file repeats the root's `permissions`. The root `scripts/verify` fails if they are missing or differ. Started at the repo root, it loads an app's AGENTS.md once it reads files in that app.
+
+**Claude Code in the cloud** (tested on 2.1.357, 2026-12-23)
+- A cloud machine comes with Node 22 and Java 21, and verify stops there because the golf app needs Java 25. `scripts/check.sh` installs Node 26 and Java 25 when they are missing, in about 15 seconds, and then runs verify. CI runs the same script.
+- Give the cloud environment for this repo this one-line setup script, so the tools are there before a session starts:
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/ryankelley7/ryankelley7.github.io/main/scripts/cloud-setup.sh | bash || true
+  ```
+
+  The `|| true` lets a session start even when a download fails. check.sh then tries again.
+- The Stop hook (`.claude/hooks/on-stop.sh`) runs check.sh whenever Claude finishes a turn in a cloud session, and sends Claude back with the output when it fails, at most three times in a row. It works in a normal cloud session with only this repo. Threads of a Claude Code Project and sessions with several repos don't load a repo's hooks or deny rules. On my Mac it does nothing.
+- The `verify` skill says how to open both apps and what to look at. Threads of a Claude Code Project load it too. While a repo has a skill with this name, Claude Code tells Claude to run it before each commit that isn't only docs or tests, and it takes the place of the built-in `/verify`.
+- When Claude asks for my OK, the session waits until I answer, even if that takes hours. Its machine pauses meanwhile and can be taken away, and then everything that wasn't pushed is lost.
 
 **Codex CLI** (instructions and deny profile tested on 0.179)
 - Reads `AGENTS.md` natively, from `~/Development` down to the folder you start in, because `project_root_markers` in `~/.codex/config.toml` names the marker file `~/Development/.workspace-root`. Without that line it starts at the repo root. It does not load an app's AGENTS.md when started above that app.
@@ -100,7 +114,7 @@ gitleaks dir -v .                       # working tree, including untracked file
 ## Add later, when the trigger happens
 
 - Add another skill when I have repeated the same procedure three times and the project workflow does not cover it.
-- Hook: when a rule with zero exceptions keeps being missed.
+- Another hook: when a rule with zero exceptions keeps being missed.
 - Reviewer subagent: when I want independent review of larger changes before opening a PR.
 - Worktrees: when I run two agents in parallel on one repo.
 - MCP server: only for a system with no CLI.

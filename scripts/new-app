@@ -40,6 +40,8 @@ mkdir "$dir/scripts" "$dir/.claude"
 cp templates/app/AGENTS.template.md "$dir/AGENTS.md"
 cp templates/app/README.md templates/app/SPEC.md templates/app/env.example "$dir/"
 cp templates/app/scripts/verify "$dir/scripts/verify"
-cp .claude/settings.json "$dir/.claude/settings.json"
+# Only the permissions: the Stop hook's script is at the root, so an app's session couldn't find it.
+node -p 'JSON.stringify({ permissions: JSON.parse(fs.readFileSync(".claude/settings.json", "utf8")).permissions }, null, 2)' \
+  > "$dir/.claude/settings.json"
 printf '%s\n' '@./AGENTS.md' > "$dir/GEMINI.md"
 echo "Created $dir. Follow templates/app/KICKOFF.md to finish planning and configure verification."
