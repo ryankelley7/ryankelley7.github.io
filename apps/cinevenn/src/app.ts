@@ -145,6 +145,8 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   function askAgain(): void {
     if (!gate.hidden) return;
+    // An open window keeps everything beside it from being used. Closing it gives the focus back.
+    for (const dialog of app.querySelectorAll("dialog")) dialog.close();
     focused = document.activeElement;
     const title = el("h1", { tabindex: -1 }, "Sign in again");
     put(gate, plain(title, el("p", {}, "Your sign-in has expired. Sign in again to go on where you were."), control()));
@@ -221,7 +223,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     const address = location.hash;
     const stale = () => mine !== turn || address !== location.hash;
     const route = readRoute(address);
-    const options = { api, suggested: signIn?.person?.name ?? "", joined };
+    const options = { api, suggested: signIn?.person?.name ?? "", joined: (me: Me) => mine === turn && joined(me) };
     show("plain", "", plain(loading()));
     try {
       if (route.page === "invite") {

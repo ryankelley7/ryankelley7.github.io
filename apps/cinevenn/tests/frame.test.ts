@@ -91,6 +91,21 @@ describe("signing in", () => {
     expect(app.api.people).toHaveLength(2);
   });
 
+  it("R3: stays signed out when the answer to joining comes after that", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ hash: `#/invite/${olive.invite}` });
+    await signIn(page, "new@example.com");
+    const release = app.api.hold("POST /me");
+    await press(page, "Join CineVenn");
+    await press(page, "Sign out");
+    await find(page, "region", "How it works").wait();
+    release();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    await find(page, "region", "How it works").wait();
+    expect(await page.$(".bar")).toBeNull();
+    expect(await page.evaluate(() => location.hash)).toBe(`#/invite/${olive.invite}`);
+  });
+
   it("R2: lets someone without an invite sign out again, to pick another account", async () => {
     const olive = app.api.join("Olive");
     const page = await app.open();
@@ -181,6 +196,23 @@ describe("a sign-in that expires", () => {
     // The next letter goes where the person was typing.
     await page.keyboard.type("0");
     await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Movies found"] li').length === 1);
+  });
+
+  it("E9: is asked for also while a window is open, which closes and agrees to nothing", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await press(page, "Replace link");
+    await reads(page, "The old link stops working", "dialog");
+    await page.evaluate(() => window.signInTest.expire());
+    await reads(page, "Sign in again");
+    await signIn(page, olive.email);
+    await reads(page, "Your friends see you as Olive.");
+    expect(await page.$("dialog")).toBeNull();
+    expect(app.api.requests).not.toContain("POST /me/invite");
+    // The key goes to the button that opened it.
+    await page.keyboard.press("Enter");
+    await page.locator('dialog button[value="yes"]').click();
+    await reads(page, "This is your new link.");
   });
 
   it("E9: doesn't lose the mark that was being made", async () => {
