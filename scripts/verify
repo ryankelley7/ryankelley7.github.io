@@ -49,6 +49,16 @@ case $out in
     ;;
 esac
 
+# Both coding tools must see the same workflow, including in a fresh checkout.
+echo "==> project workflow and app starter"
+for tool in .agents .claude; do
+  if ! cmp -s templates/project-workflow/SKILL.md "$tool/skills/project-workflow/SKILL.md"; then
+    echo "verify: $tool/skills/project-workflow must point to templates/project-workflow." >&2
+    exit 1
+  fi
+done
+./scripts/test-templates
+
 base=${VERIFY_BASE:-origin/main}
 changed=
 if git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
