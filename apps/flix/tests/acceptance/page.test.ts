@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "no
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { type Api, APP, AUTH, clearEmulators, freePort, ids, joinAs, OWNER, type Person, startApi } from "./helpers";
 import { type FakeTmdb, HTML_TITLE, OBSCURE, startTmdb } from "./tmdb";
@@ -97,19 +97,36 @@ const marked = async (person: Person) => {
   return { want: ids(want), seen: ids(seen), no: ids(no) };
 };
 
-it("R1: shows only what Flix does and the way in to someone signed out", async () => {
+it("R1: shows someone signed out what Flix does, without asking for any data", async () => {
   const page = await (await browser.createBrowserContext()).newPage();
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
+  await page.setViewport({ width: 390, height: 844 });
   await page.goto(`${origin}/flix/`);
-  await find(page, "button", "Sign in").setTimeout(10_000).wait();
+  const button = await find(page, "button", "Sign in").setTimeout(10_000).waitHandle();
+  const box = await button.boundingBox();
+  expect(box && box.y + box.height).toBeLessThanOrEqual(844);
+  await find(page, "region", "Example").setTimeout(10_000).wait();
+  await find(page, "region", "How it works").setTimeout(10_000).wait();
+  for (const step of ["Mark movies", "Connect with friends", "Find a match"]) await find(page, "heading", step).setTimeout(10_000).wait();
+  await reads(page, "invit");
   expect(await page.$$("article")).toEqual([]);
-  expect(asked.filter((url) => url.startsWith(api.url))).toEqual([]);
+  expect(asked.filter((url) => !url.startsWith(`${origin}/`) && !url.startsWith("data:"))).toEqual([]);
+  await page.setViewport({ width: 320, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+it("R1: tells someone who opened an invite link that a friend invited them", async () => {
+  const page = await open("#/invite/some-code-some-code");
+  await find(page, "button", "Sign in").wait();
+  await reads(page, "friend invited you");
 });
 
 it("R2: tells someone without an invite that they need one", async () => {
   const page = await open();
   await signIn(page, "stranger@example.com");
+  // The welcome page speaks of invitations too, so wait until it has gone.
+  await page.waitForFunction(() => !document.querySelector('[aria-label="How it works"]') && !document.body.innerText.includes("How it works"));
   await reads(page, "invite link");
   expect(await page.$$("article")).toEqual([]);
 });
@@ -166,6 +183,49 @@ it("R5: marks with the arrow keys and by dragging the card", async () => {
     await shows(page, next);
   }
   await expect.poll(() => marked(owner)).toEqual({ want: [4, 1], no: [5, 2], seen: [6, 3] });
+});
+
+it("R18: fits a small phone, and takes swipes by touch without scrolling", async () => {
+  const owner = await joinOwner();
+  const page = await (await browser.createBrowserContext()).newPage();
+  page.setDefaultTimeout(10_000);
+  await page.setViewport({ width: 375, height: 667, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await page.goto(`${origin}/flix/#/swipe`);
+  const size = (role: string, name: string) => find(page, role, name).map((element) => parseFloat(getComputedStyle(element).fontSize)).wait();
+  expect(await size("textbox", "Test account email")).toBeGreaterThanOrEqual(16);
+  await signIn(page, OWNER);
+  await shows(page, "Movie 01");
+
+  // The card and every button are on the screen, above the bar at its bottom.
+  const bar = await (await page.waitForSelector("nav"))?.boundingBox();
+  if (!bar) throw new Error("There is no navigation bar.");
+  expect(bar.y).toBeGreaterThan(667 / 2);
+  expect(bar.y + bar.height).toBeGreaterThan(667 - 2);
+  expect(bar.y + bar.height).toBeLessThanOrEqual(667 + 1);
+  const card = await page.waitForSelector("article");
+  const parts: [string, ElementHandle | null][] = [["card", card]];
+  for (const name of ["Want to watch", "Not interested", "Seen", "Skip", "Undo"]) {
+    parts.push([name, await page.waitForSelector(`::-p-aria([name="${name}"][role="button"])`)]);
+  }
+  for (const [name, part] of parts) {
+    const box = await part?.boundingBox();
+    if (!box) throw new Error(`${name} is not showing.`);
+    expect(box.y, name).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, name).toBeLessThanOrEqual(bar.y + 1);
+    if (name !== "card") expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
+  }
+
+  for (const [x, y, next] of [[180, 0, "Movie 02"], [-180, 0, "Movie 03"], [0, -240, "Movie 04"]] as const) {
+    const box = await (await page.waitForSelector("article"))?.boundingBox();
+    if (!box) throw new Error("There is no card to swipe.");
+    const from = { x: box.x + box.width / 2, y: box.y + box.height * 0.7 };
+    const finger = await page.touchscreen.touchStart(from.x, from.y);
+    for (let step = 1; step <= 10; step += 1) await finger.move(from.x + (x * step) / 10, from.y + (y * step) / 10);
+    await finger.end();
+    await shows(page, next);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
+  await expect.poll(() => marked(owner)).toEqual({ want: [1], no: [2], seen: [3] });
 });
 
 it("R5, R6: skips without marking, and takes back one step", async () => {

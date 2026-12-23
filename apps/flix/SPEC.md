@@ -11,7 +11,13 @@ It is a movie list for a small invited group, not a public service.
 ## Requirements
 
 Signing in and getting in
-- **R1**: Signed out, the page says what Flix does and offers one action, signing in with Google. Nothing else is shown and no list is loaded.
+- **R1**: Signed out, a welcome page gives a good idea of what Flix does before anyone signs in:
+  - At the top, one sentence says what it is for, finding a movie that you and your friends all want to watch and none of you has seen, with the sign-in button in view on a phone without scrolling.
+  - An example shows it at work: a movie card with its three choices, two friends' picks, and the match that comes out. The movies, posters and people are made up and drawn for this page, and it is labelled as an example.
+  - "How it works" explains three steps: mark movies, connect with friends, find a match.
+  - It says that Flix is by invitation, and that friends see what you want to watch and have seen but never what you turned down.
+  - Someone who opened an invite link also reads that a friend invited them and that signing in is the next step. It doesn't say who, because the API answers only people who are signed in.
+  - The page asks the API and TMDB for nothing, so it shows at once even while the API is starting.
 - **R2**: Only invited people get in. A new person needs a friend's invite link. The one exception is the owner, whose verified email address is set on the server. Someone who signs in without either sees that they need an invite link, and no account is created.
 - **R3**: On first entry a person confirms the name friends will see, 1 to 30 characters, filled in from their Google name.
 
@@ -36,6 +42,13 @@ Finding a movie
 Look
 - **R16**: The app uses `shared/` for its header, theme switch, colours and controls, and works in both themes at 320 pixels wide and up. Controls are at least 44×44 pixels, and everything works with a keyboard and without gestures. With reduced motion set, cards change without flying off.
 - **R17**: The page credits TMDB with its logo and the sentence "This product uses the TMDB API but is not endorsed or certified by TMDB."
+- **R18**: Flix is made for a phone first, in Safari on an iPhone and Chrome on Android, and also works on a computer:
+  - The four pages are in a bar at the bottom of the screen, within reach of a thumb and clear of the phone's own home bar.
+  - On a 375×667 screen the whole movie card and all its buttons fit without scrolling. A long description is cut short and opens with a tap.
+  - The card follows the finger and shows which mark it is about to get. Letting go too early puts it back. Swiping it never scrolls the page, reloads it or goes back in the browser. Lists scroll as usual.
+  - Fields have text of at least 16 pixels, because an iPhone zooms in on smaller ones.
+  - The invite link can be sent through the phone's own share menu, where it has one. Copying always works.
+  - Google's window opens straight from the tap on the sign-in button, because phones block one that opens later.
 
 ## Decisions for the build
 
@@ -86,7 +99,8 @@ A `Movie` is `{ id, title, year, poster, genres, overview, rating }`: `year` is 
 
 The page has these addresses under `/flix/`: `#/swipe`, `#/movies`, `#/friends`, `#/match` and `#/invite/CODE`. The tests find controls by role and name:
 
-- Navigation links: "Swipe", "My movies", "Friends", "Match".
+- Welcome page: regions named "Example" and "How it works". The second has the headings "Mark movies", "Connect with friends" and "Find a match". For an invite link it contains the words "friend invited you". It has no `article`, which is for real movies.
+- Navigation links: "Swipe", "My movies", "Friends", "Match", in a `nav` element.
 - Joining: the field "Your name" and the button "Join Flix".
 - An invite, for someone who has joined: the button "Connect".
 - Swipe: the movie is an `article` with its title as a heading. Buttons: "Want to watch", "Not interested", "Seen", "Skip", "Undo". Right arrow, left arrow and up arrow do the first three.
@@ -114,7 +128,7 @@ The page has these addresses under `/flix/`: `#/swipe`, `#/movies`, `#/friends`,
 - Live watch parties, chat, and voting.
 - "You may like" suggestions beyond the order in R7.
 - TV shows, ratings, reviews, and where a movie is streaming.
-- Notifications, and a native app.
+- Notifications, a native app, and installing Flix on the home screen.
 - Deleting an account from the page. Ryan does it in the Firebase console on request.
 - Linking Flix from the home page, which is a separate change once the live app is checked.
 
@@ -124,13 +138,15 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 
 | Case | Evidence required |
 | --- | --- |
-| R1 to R3, R5, R9, R10, R13, R16, R17 | Acceptance tests in `api.test.ts` and `page.test.ts` |
+| R1 | Acceptance tests, and look at the page in both themes on a phone and a computer: someone new can say what Flix does |
+| R2, R3, R5, R9, R10, R13, R16, R17 | Acceptance tests in `api.test.ts` and `page.test.ts` |
 | R4, R7, R8, R11, R12, R14, R15 | Acceptance tests in `api.test.ts`. The build tests that the page shows and changes these |
 | R5, reduced motion | Build test: no card animation when reduced motion is set |
 | R8 | Build test: search, then mark, change and clear a result |
 | R9, R12 | Build test: copy and replace the link, and remove a friend after the confirmation |
 | R16 | Build tests: control sizes, the keyboard alone, and no colour outside the app's colour file. Look at every page in both themes |
 | R17 | Look: the TMDB logo is there |
+| R18 | Acceptance tests for the bar, the fit, touch swipes and field size. Build tests for a swipe let go too early, the long description and the share menu. By hand on a real iPhone or Android phone, on the live site: signing in, swiping and sharing |
 | E1, E2, E5, E8, E10, E11 | Acceptance tests |
 | E2, a movie without saved details | Build test |
 | E3, E6, E7, E9 | Build tests of what the page shows |
