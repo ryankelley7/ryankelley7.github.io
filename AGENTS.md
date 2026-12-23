@@ -32,5 +32,6 @@ An app's `scripts/verify` is the only place that knows its test, typecheck and l
 - CI reviews each PR at most three times. After the third round, stop patching findings one at a time and rethink the approach with me.
 - When a review names a bug class, fix every instance of it, not only the line it cites.
 - Read the sensitive paths list in REVIEW.md. If your change touches one, say so in the PR description so I can read that part myself.
+- The `guard` check waits for my approval when a PR changes what the checks look for, or the code that converts saved golf records. Never approve it yourself or work around it, because that wait is how I find out.
 - Never read `.env`, `.env.*`, anything under `secrets/` or service-account key files, in any folder, or the Firebase CLI login at `~/.config/configstore/firebase-tools.json`. Each app documents its variable names in its own `env.example`.
 - Never deploy, publish a package or create a release unless I ask for it in the current session.

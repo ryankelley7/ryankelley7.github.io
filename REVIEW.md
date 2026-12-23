@@ -25,7 +25,7 @@ For any reviewer of a pull request in this repo, human or AI.
 
 A reviewer lists every changed file under these paths in the summary. I read those changes myself before merging, whatever the review says.
 
-- `.github/` (CI, the review workflow, the deploy workflow, the branch ruleset)
+- `.github/` (CI, the review workflow, the guard, the deploy workflow, the branch ruleset)
 - `scripts/` at the root (which apps get checked and with which tools, and what gets deployed where), and every app's `scripts/verify`
 - Every `AGENTS.md` and `GEMINI.md`, and `REVIEW.md` (agent and reviewer instructions), plus any `CLAUDE.md` a PR adds: it would stop Claude Code reading the AGENTS.md files
 - `shared/` (the style of every app, and a script that runs in all of them)
