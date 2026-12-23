@@ -10,7 +10,7 @@ Rules for the whole repo. Each app under `apps/` has its own AGENTS.md with its 
 - A tool that scans from the repo root must skip `.claude/worktrees/`, where Claude Code keeps full copies of the repo.
 - `scripts/build-site` is the only place that says which path serves each app. The app's own base path must match it.
 - Every app is served from the same origin, `https://ryankelley7.github.io`, so they all share its localStorage, sessionStorage, IndexedDB and cookies. Start every key an app stores with the app's folder name, and build every asset URL from the app's base path. The one exception is `shared-theme`, the light or dark choice, which only `shared/theme.js` reads and writes.
-- `templates/app/` is the starting point for a new app: follow its KICKOFF.md. It is not an app, so verify and the site build skip it.
+- `templates/app/` is the starting point for a new app: follow its KICKOFF.md. It is not an app, so the site build skips it. Verify checks that its placeholder `scripts/verify` still fails, and tests the starter with `scripts/test-templates`.
 
 ## How work gets specified
 
@@ -27,11 +27,12 @@ Run `./scripts/verify` from the repo root and show its output before saying work
 
 Acceptance tests for a task I hand over go in `apps/NAME/tests/acceptance/`, where verify runs them. A project thread writes them in their own pull request, because a deny rule blocks that folder everywhere else. Once they're merged they say what done means, so never change them: if one is wrong, say which and why.
 
-An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` or `scripts/check.sh`, and nothing stack-specific.
+An app's test, typecheck and lint commands are named only inside that app: in its `scripts/verify`, its npm scripts and its AGENTS.md. CI, hooks, the root scripts and the root docs call `./scripts/verify` or `scripts/check.sh` instead, so they stay right when an app changes its commands.
 
 ## Working rules
 
 - Work on a branch and open a pull request. Never push to main, and never force push.
+- Start new work from the latest main: run `git fetch origin main`, then branch from `origin/main`. To go on with a branch that isn't merged yet, such as one with an agreed spec, merge `origin/main` into it instead. The copy on my computer can be days old, and so can this file, so read it again if it changed.
 - Before opening a PR, run verify, then review the diff against the spec in a fresh context: a new session or a subagent that has not seen the implementation discussion.
 - CI reviews each PR at most three times. After the third round, stop patching findings one at a time and rethink the approach with me. On a PR that isn't a draft every push uses a round, so keep it a draft until the work is finished.
 - When a review names a bug class, fix every instance of it, not only the line it cites.

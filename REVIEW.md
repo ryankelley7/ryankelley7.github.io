@@ -30,7 +30,7 @@ What failure means here: someone loses saved golf records, someone outside the g
 A reviewer lists every changed file under these paths in the summary. I read those changes myself before merging, whatever the review says.
 
 - `.github/` (CI, the review workflow, the deploy workflow, the branch ruleset)
-- `scripts/` at the root (which apps get checked and with which tools, and what gets deployed where), and every app's `scripts/verify`
+- `scripts/` at the root (which apps get checked and with which tools, and what gets deployed where), and in every app the files that decide what gets checked: its `scripts/verify`, the npm scripts and other scripts it runs, and the configs of its test, typecheck and lint tools
 - Every `AGENTS.md` and `GEMINI.md`, and `REVIEW.md` (agent and reviewer instructions), plus any `CLAUDE.md` a PR adds: it would stop Claude Code reading the AGENTS.md files
 - `shared/` (the style of every app, and a script that runs in all of them)
 - `templates/` and `.agents/skills/` (shared workflow and app starter)
@@ -45,7 +45,6 @@ In `apps/toastsite/`:
 
 In `apps/nyc-golf/`:
 
-- The configs its `scripts/verify` points each tool at: `tsconfig.json`, `tsconfig.node.json`, `eslint.config.js`, `vite.config.ts`
 - Authentication and authorization code: `firestore.rules`, and `src/auth/` and `src/group.ts`, where signing in and joining with the invite code are
 - Deploy configuration: `vite.config.ts` (its `base` must match the app's path in the root `scripts/build-site`), `firebase.json`, `.firebaserc`, `firestore.indexes.json`
 - Data migrations: `src/record.ts`, `src/merge.ts` and `src/sync.ts`, where saved records are converted or combined, and any other code that reads, converts or replaces them (import, format upgrades)
