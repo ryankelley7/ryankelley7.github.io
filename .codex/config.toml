@@ -1,5 +1,5 @@
 # Deny reads and writes of secrets files in Codex CLI.
-# Written from the Codex docs (permission profiles, beta) and not yet run: see HARNESS.md.
+# Tested on Codex 0.179 (permission profiles, beta): see HARNESS.md.
 # Loads only after you trust this project, and is ignored if `sandbox_mode` is set
 # anywhere in your Codex config or on the command line.
 default_permissions = "project"

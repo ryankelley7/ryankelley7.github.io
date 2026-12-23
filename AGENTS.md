@@ -1,22 +1,21 @@
 # AGENTS.md
 
-Instructions for any coding agent working in this repository. This file holds the rules for the whole repo, and each app's own AGENTS.md adds that app's project facts and known gotchas. Together they are the single source of truth: every CLAUDE.md and GEMINI.md only imports the AGENTS.md beside it.
+Rules for the whole repo. Each app under `apps/` has its own AGENTS.md with its commands and gotchas: read it before working on that app, and run the app's commands from its folder.
 
-## Layout
+## Shared by every app
 
-- `apps/<name>/` is one app, with its own code, tests, `package.json` and lockfile, `SPEC.md` and `AGENTS.md`. Read the app's AGENTS.md before working on it, and run its commands from its folder.
-  - `apps/toastsite/`: my personal site and project hub, served at `/`.
-  - `apps/nyc-golf/`: NYC Public Golf, served at `/nyc-golf/`.
 - `shared/` is the style every app starts from: colours for a light and a dark theme, type, the header with the light and dark switch, and buttons, chips, fields, cards and notices. Use it by default, and add a colour or control to an app only when `shared/` has none that fits. `shared/README.md` says how an app takes it in. A change there changes every app.
-- The root holds what every app shares: these instructions, `REVIEW.md`, `HARNESS.md`, the CI and deploy workflows, the agent permission files, and `.nvmrc`, the Node version for every app. Each app also keeps an exact copy of `.claude/settings.json`, because Claude Code reads it only from the folder it was started in. Change the root file and the copies together: verify fails if they differ.
-- `scripts/build-site` builds every app and assembles the whole site in `_site/`, laid out as it is served. It is the only place that says which path serves each app.
+- Every app uses the Node version in the root `.nvmrc`. If `node -v` shows something older, run `nvm use` before any npm command.
+- Each app keeps an exact copy of the root `.claude/settings.json`, because Claude Code reads it only from the folder it was started in. Change the root file and the copies together: verify fails if they differ.
+- A tool that scans from the repo root must skip `.claude/worktrees/`, where Claude Code keeps full copies of the repo.
+- `scripts/build-site` is the only place that says which path serves each app. The app's own base path must match it.
 - Every app is served from the same origin, `https://ryankelley7.github.io`, so they all share its localStorage, sessionStorage, IndexedDB and cookies. Start every key an app stores with the app's folder name, and build every asset URL from the app's base path. The one exception is `shared-theme`, the light or dark choice, which only `shared/theme.js` reads and writes.
 - `templates/app/` is the starting point for a new app: follow its KICKOFF.md. It is not an app, so verify and the site build skip it.
 
 ## How work gets specified
 
 1. Interview me about the change until the goal, edge cases and out-of-scope items are clear.
-2. Write or update the SPEC.md of the app the change is for, keeping its headings. A change outside `apps/` has no SPEC.md: put its goal and edge cases in the pull request description.
+2. Write or update the SPEC.md of the app the change is for, keeping its headings. Fold the change into the existing text, and ask me before removing any of it. A change outside `apps/` has no SPEC.md: put its goal and edge cases in the pull request description.
 3. Build in a fresh session that starts by reading that spec.
 4. Review the diff against the spec for correctness gaps. Skip style.
 
@@ -24,7 +23,7 @@ Instructions for any coding agent working in this repository. This file holds th
 
 Run `./scripts/verify` from the repo root and show its output before saying work is done. If it fails, or you could not run it, say so and do not describe the work as finished.
 
-The root `scripts/verify` runs the `scripts/verify` of each app the branch changes, and of every app when a change touches anything outside `apps/`. Then it builds the whole site with `scripts/build-site`, as a deploy would. An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` and nothing stack-specific.
+An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` and nothing stack-specific.
 
 ## Working rules
 
