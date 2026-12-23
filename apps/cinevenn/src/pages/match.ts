@@ -10,7 +10,7 @@ const AT_ONCE = 4;
 const together = new Intl.ListFormat("en");
 
 export function matchPage(session: Session): View {
-  const { api, picked } = session;
+  const { api, picked, saver } = session;
   const who = el("div", { class: "stack" });
   const result = el("div");
 
@@ -56,7 +56,7 @@ export function matchPage(session: Session): View {
   async function matches(ids: string[]): Promise<Matches | null> {
     if (!ids.length) return null;
     try {
-      return await api<Matches>("GET", `/matches?${new URLSearchParams({ with: ids.join(",") })}`);
+      return await saver.read(() => api<Matches>("GET", `/matches?${new URLSearchParams({ with: ids.join(",") })}`));
     } catch (error) {
       if (codeOf(error) !== "not-found") throw error;
       // Somebody who was picked is no friend any more.
@@ -145,5 +145,5 @@ export function matchPage(session: Session): View {
     },
     () => undefined,
   );
-  return { title: "Match", content: [el("div", { class: "column page" }, el("h1", { tabindex: -1 }, "Match"), who, result)], ready };
+  return { title: "Match", content: [el("div", { class: "column page" }, el("h1", { tabindex: -1 }, "Match"), who, result)], ready, update: () => void find() };
 }

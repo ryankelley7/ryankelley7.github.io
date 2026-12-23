@@ -31,8 +31,11 @@ export function invitePage(session: Session, code: string): View {
   }
 
   function show({ id, name, relation }: Invite): void {
-    if (relation === "friend") goTo(id);
-    else if (relation === "self") say("This is your own invite link", el("p", {}, "Send it to a friend. When they open it, you two are connected."), inviteBox(session).element);
+    if (relation === "friend") {
+      // They can have been connected in another tab, or by the other person.
+      if (!session.me.friends.some((friend) => friend.id === id)) session.befriend({ id, name });
+      goTo(id);
+    } else if (relation === "self") say("This is your own invite link", el("p", {}, "Send it to a friend. When they open it, you two are connected."), inviteBox(session).element);
     else {
       const connect = el("button", { type: "button", class: "button button-main", onclick: () => void accept(connect) }, "Connect");
       say(

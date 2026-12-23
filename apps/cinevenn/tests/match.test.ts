@@ -42,6 +42,44 @@ describe("the matches", () => {
     expect(await count(page, "region", "Matches")).toBe(0);
   });
 
+  it("R13: have a mark that was still on its way when the page opened", async () => {
+    const olive = app.api.join("Olive");
+    app.api.mark(app.api.join("Ben", olive), "want", 1);
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    const release = app.api.hold("PUT /marks");
+    await press(page, "Want to watch");
+    await go(page, "Match");
+    await pick(page, "Ben");
+    await reads(page, "Loading");
+    release();
+    await find(page, "region", "Matches").wait();
+    expect(await titles(page, "Matches")).toEqual(["Movie 01"]);
+  });
+
+  it("E1: have a mark that could not be saved as soon as it is", async () => {
+    const olive = app.api.join("Olive");
+    app.api.mark(app.api.join("Ben", olive), "want", 1);
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    app.api.break("PUT /marks", DOWN);
+    await press(page, "Want to watch");
+    await reads(page, "could not be marked", '[role="alert"]');
+    await go(page, "Match");
+    await pick(page, "Ben");
+    await reads(page, "There is no movie yet that all of you want to watch.");
+    // What is there stays while it fails again.
+    app.api.break("GET /matches", DOWN);
+    await press(page, "Try again");
+    await reads(page, "could not be marked", '[role="alert"]');
+    expect(await titles(page, "Almost")).toEqual(["Movie 01"]);
+    app.api.mend();
+    await press(page, "Try again");
+    await lacks(page, "There is no movie yet");
+    await find(page, "region", "Matches").wait();
+    expect(await titles(page, "Matches")).toEqual(["Movie 01"]);
+  });
+
   it("keep the friends that were picked while the person looks at another page", async () => {
     const page = await app.open({ as: three().olive, hash: "#/match" });
     await pick(page, "Ben");

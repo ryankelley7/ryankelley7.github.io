@@ -75,13 +75,14 @@ export function startApp(main: HTMLElement, env: Env): void {
   let session: Session | null = null;
   /** Whether the person is being asked to join. */
   let joining = false;
-  let leave: (() => void) | undefined;
+  /** The page of the app that shows. */
+  let page: View | null = null;
   /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
   let turn = 0;
 
   function show(name: string, title: string, ...content: Child[]): void {
-    leave?.();
-    leave = undefined;
+    page?.leave?.();
+    page = null;
     app.dataset.page = name;
     document.title = title ? `${title} – CineVenn` : "CineVenn";
     put(view, ...content);
@@ -90,9 +91,19 @@ export function startApp(main: HTMLElement, env: Env): void {
   function showTroubles(): void {
     const all = session?.troubles.all ?? [];
     const words = all.length > 1 ? `${all.length} changes could not be saved. The last one: ${all.at(-1)?.words}` : all[0]?.words;
-    const shown = words && problem(words, () => session?.troubles.retry());
+    const shown = words && problem(words, () => void saveAgain());
     if (shown) shown.append(el("button", { type: "button", class: "button", onclick: () => session?.troubles.clear() }, "Dismiss"));
     put(troubles, shown);
+  }
+
+  /** Tries again to save what could not be saved, and lets the page show what has come of that. */
+  async function saveAgain(): Promise<void> {
+    if (!session) return;
+    const { saver, troubles } = session;
+    const before = saver.saved;
+    troubles.retry();
+    await saver.idle();
+    if (saver.saved > before) page?.update?.();
   }
 
   // --- Who is signed in ---
@@ -223,11 +234,12 @@ export function startApp(main: HTMLElement, env: Env): void {
     const address = location.hash;
     const stale = () => mine !== turn || address !== location.hash;
     const route = readRoute(address);
-    const options = { api, suggested: signIn?.person?.name ?? "", joined: (me: Me) => mine === turn && joined(me) };
+    let from: Invite | null = null;
+    const options = { api, suggested: signIn?.person?.name ?? "", joined: (me: Me) => mine === turn && joined(me, from) };
     show("plain", "", plain(loading()));
     try {
       if (route.page === "invite") {
-        const from = await api<Invite>("GET", `/invites/${encodeURIComponent(route.code)}`);
+        from = await api<Invite>("GET", `/invites/${encodeURIComponent(route.code)}`);
         if (!stale()) show("plain", "Join", joinPage({ ...options, invite: { code: route.code, from } }), account());
         return;
       }
@@ -256,8 +268,9 @@ export function startApp(main: HTMLElement, env: Env): void {
     follow();
   }
 
-  function joined(me: Me): void {
-    history.replaceState(null, "", "#/swipe");
+  function joined(me: Me, from: Invite | null): void {
+    // Someone who has joined with another invite, in another tab, still has to be asked about this one.
+    if (!from || me.friends.some(({ id }) => id === from.id)) history.replaceState(null, "", "#/swipe");
     begin(me);
   }
 
@@ -275,16 +288,16 @@ export function startApp(main: HTMLElement, env: Env): void {
   async function open(): Promise<void> {
     if (!session) return;
     const route = readRoute(location.hash);
-    const page = pageFor(route, session);
-    show(route.page, page.title, ...page.content);
-    leave = page.leave;
+    const next = pageFor(route, session);
+    show(route.page, next.title, ...next.content);
+    page = next;
     for (const link of links) {
       if (link.dataset.page === route.page) link.setAttribute("aria-current", "page");
       // A friend's page belongs to Friends.
       else if (link.dataset.page === "friends" && route.page === "friend") link.setAttribute("aria-current", "true");
       else link.removeAttribute("aria-current");
     }
-    await page.ready;
+    await next.ready;
   }
 
   addEventListener("hashchange", () => {

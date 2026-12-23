@@ -8,6 +8,8 @@ interface Job {
 
 /** Sends marks to the API one at a time, so that they are saved in the order they were made. */
 export class Saver {
+  /** How many changes the API has made. */
+  saved = 0;
   private readonly waiting: Job[] = [];
   private busy = false;
 
@@ -28,14 +30,22 @@ export class Saver {
 
   /** The same, from inside a job. */
   async send(id: number, mark: Mark | null): Promise<Mark | null> {
-    if (mark === null) {
-      await this.api("DELETE", `/marks/${id}`);
-      return null;
-    }
-    return (await this.api<{ before?: Mark | null }>("PUT", `/marks/${id}`, { mark })).before ?? null;
+    const answer = mark ? await this.api<{ before?: Mark | null }>("PUT", `/marks/${id}`, { mark }) : await this.api("DELETE", `/marks/${id}`);
+    this.saved += 1;
+    return (answer as { before?: Mark | null } | undefined)?.before ?? null;
   }
 
-  /** Resolves once every mark made so far is saved or has failed, so that what is read next is complete. */
+  /** Reads something that depends on the marks: after those made so far, and once more when another came in between. */
+  async read<T>(read: () => Promise<T>): Promise<T> {
+    for (;;) {
+      await this.idle();
+      const before = this.saved;
+      const answer = await read();
+      if (before === this.saved && !this.busy) return answer;
+    }
+  }
+
+  /** Resolves once every mark made so far is saved or has failed. */
   async idle(): Promise<void> {
     await this.run(async () => undefined).catch(() => undefined);
   }

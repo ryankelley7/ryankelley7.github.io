@@ -1,7 +1,7 @@
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
 import { count, find, go, lacks, press, reads, shows, textOf, titles, useBrowser } from "./browser";
-import { DOWN } from "./fake-api";
+import { DOWN, LOST, type Person } from "./fake-api";
 
 const app = useBrowser();
 const LINK = "Your invite link";
@@ -71,6 +71,31 @@ describe("the invite link", () => {
     expect(await link(page)).toBe(old);
   });
 
+  it("R9: is the new one also when only the answer about that got lost", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    app.api.break("POST /me/invite", LOST);
+    await press(page, "Replace link");
+    await page.locator('dialog button[value="yes"]').click();
+    await reads(page, "This is your new link.");
+    expect(await link(page)).toBe(`${app.origin}/cinevenn/#/invite/${olive.invite}`);
+    await lacks(page, "could not be replaced");
+  });
+
+  it("R9: stays the new one when an older answer comes after it", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive });
+    const release = app.api.hold("GET /me");
+    await go(page, "Friends");
+    await expect.poll(() => app.api.requests.filter((request) => request === "GET /me").length).toBe(2);
+    await press(page, "Replace link");
+    await page.locator('dialog button[value="yes"]').click();
+    await reads(page, "This is your new link.");
+    release();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    expect(await link(page)).toBe(`${app.origin}/cinevenn/#/invite/${olive.invite}`);
+  });
+
   it("R18: is sent through the phone's own share menu, where it has one", async () => {
     const olive = app.api.join("Olive");
     const page = await app.open({ as: olive, hash: "#/friends", first: () => Object.assign(navigator, { share: async (data: ShareData) => Object.assign(window, { shared: { ...data, fromTap: navigator.userActivation.isActive } }) }) });
@@ -127,6 +152,30 @@ describe("a friend", () => {
     expect(await textOf(page)).not.toMatch(/Movie 09|Not interested/);
   });
 
+  it("R11, E1: has a mark that was still on its way, and one that could not be saved as soon as it is", async () => {
+    const { olive } = two();
+    const page = await app.open({ as: olive });
+    // Ben wants 3 and 4, so those come first.
+    app.api.mark(app.api.people[1] as Person, "seen", 3, 4);
+    await shows(page, "Movie 03");
+    const release = app.api.hold("PUT /marks");
+    await press(page, "Seen");
+    await page.evaluate(() => (location.hash = "#/friends/ben"));
+    await reads(page, "Loading");
+    release();
+    await find(page, "button", "Both seen 2").wait();
+    await go(page, "Swipe");
+    app.api.break("PUT /marks", DOWN);
+    await press(page, "Seen");
+    await reads(page, "“Movie 04” could not be marked", '[role="alert"]');
+    await page.evaluate(() => (location.hash = "#/friends/ben"));
+    await press(page, "Both seen 2");
+    app.api.mend();
+    await press(page, "Try again");
+    await find(page, "button", "Both seen 3").wait();
+    expect(await titles(page, "Both seen")).toEqual(["Movie 04", "Movie 03", "Movie 08"]);
+  });
+
   it("R12: is removed after a confirmation, and not without", async () => {
     const { olive, ben } = two();
     const page = await app.open({ as: olive, hash: "#/friends" });
@@ -168,6 +217,24 @@ describe("a friend", () => {
     await reads(page, "Ben is no longer one of your friends.");
     await go(page, "All friends");
     await reads(page, "No friends yet.");
+  });
+
+  it("R10: stays when an answer from before they were one comes after that", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben");
+    const page = await app.open({ as: olive });
+    const release = app.api.hold("GET /me");
+    await go(page, "Friends");
+    await expect.poll(() => app.api.requests.filter((request) => request === "GET /me").length).toBe(2);
+    await page.evaluate((code) => (location.hash = `#/invite/${code}`), ben.invite);
+    await press(page, "Connect");
+    await at(page, "#/friends/ben");
+    release();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    const again = app.api.hold("GET /me");
+    await go(page, "Match");
+    await find(page, "checkbox", "Ben").wait();
+    again();
   });
 
   it("shows up without a reload once they have opened the link", async () => {
@@ -273,6 +340,34 @@ describe("an opened invite link", () => {
     const page = await app.open({ as: ben, hash: `#/invite/${olive.invite}` });
     await at(page, "#/friends/olive");
     await find(page, "heading", "Olive").wait();
+    // Someone whom the page doesn't know as a friend yet is one everywhere after that.
+    const cleo = app.api.join("Cleo", ben);
+    await page.evaluate((code) => (location.hash = `#/invite/${code}`), cleo.invite);
+    await at(page, "#/friends/cleo");
+    const release = app.api.hold("GET /me");
+    await go(page, "Match");
+    await find(page, "checkbox", "Cleo").wait();
+    release();
+  });
+
+  it("R10: is asked about after joining with another one in another tab", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben");
+    const page = await app.open({ hash: `#/invite/${olive.invite}` });
+    await find(page, "textbox", "Test account email").fill("new@example.com");
+    await press(page, "Sign in");
+    await reads(page, "Olive invited you");
+    const tab = await app.openTab(page, `#/invite/${ben.invite}`);
+    await reads(tab, "Ben invited you");
+    await page.bringToFront();
+    await press(page, "Join CineVenn");
+    await shows(page, "Movie 01");
+    await tab.bringToFront();
+    await press(tab, "Join CineVenn");
+    await reads(tab, "Connect with Ben?");
+    await press(tab, "Connect");
+    await at(tab, "#/friends/ben");
+    expect([...(app.api.people.find(({ email }) => email === "new@example.com")?.friends ?? [])]).toEqual(["olive", "ben"]);
   });
 
   it("E4: says that it no longer works to someone who hasn't joined, and works again with another link", async () => {
@@ -284,5 +379,46 @@ describe("an opened invite link", () => {
     await page.evaluate((code) => (location.hash = `#/invite/${code}`), olive.invite);
     await reads(page, "Olive invited you");
     await lacks(page, "no longer works");
+  });
+});
+
+describe("signing out", () => {
+  it("E1: waits for a mark, and doesn't lose one that can't be saved without a word", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    let release = app.api.hold("PUT /marks");
+    app.api.break("PUT /marks", DOWN);
+    await press(page, "Want to watch");
+    await go(page, "Friends");
+    await press(page, "Sign out");
+    release();
+    await reads(page, "“Movie 01” could not be marked as Want to watch.", '[role="alert"]');
+    await reads(page, "You are still signed in, because a mark could not be saved.");
+    app.api.mend();
+    await press(page, "Try again");
+    await lacks(page, "You are still signed in");
+    expect(app.api.marksOf(olive)).toEqual({ 1: "want" });
+    // With nothing left to save it goes ahead.
+    await go(page, "Swipe");
+    release = app.api.hold("PUT /marks");
+    await press(page, "Seen");
+    await go(page, "Friends");
+    await press(page, "Sign out");
+    expect(await count(page, "button", "Sign out")).toBe(1);
+    release();
+    await find(page, "textbox", "Test account email").wait();
+    expect(app.api.marksOf(olive)).toEqual({ 1: "want", 2: "seen" });
+  });
+
+  it("E1: goes ahead when the person wants to in spite of that", async () => {
+    const page = await app.open({ as: app.api.join("Olive") });
+    await shows(page, "Movie 01");
+    app.api.break("PUT /marks", DOWN);
+    await press(page, "Want to watch");
+    await reads(page, "could not be marked", '[role="alert"]');
+    await go(page, "Friends");
+    await press(page, "Sign out");
+    await find(page, "textbox", "Test account email").wait();
   });
 });

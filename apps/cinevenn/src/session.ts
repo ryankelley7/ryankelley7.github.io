@@ -7,14 +7,16 @@ import { Troubles } from "./troubles";
 /** Everything the pages share while one person uses CineVenn. */
 export interface Session {
   readonly api: Api;
-  /** The person, with their friends as they were when the API last told. */
-  me: Me;
-  /** Asks the API who their friends are now. */
+  /** The person, with their friends and their invite link as far as the page knows. */
+  readonly me: Me;
+  /** Asks the API for that once more. */
   refresh(): Promise<Me>;
   /** Notes that this person is a friend now. */
   befriend(friend: Named): void;
   /** Notes that this person is no friend any more. */
   unfriend(id: string): void;
+  /** Notes the new invite link's code. */
+  relink(invite: string): void;
   readonly email: string;
   readonly saver: Saver;
   readonly troubles: Troubles;
@@ -25,43 +27,48 @@ export interface Session {
   list: Mark;
   /** The friends picked on the Match page. */
   readonly picked: Set<string>;
-  /** Signs out, once every mark made so far has been answered. */
-  signOut(): Promise<void>;
+  /** Signs out once every mark made so far is saved. When one can't be, the page says so and this resolves with false. */
+  signOut(): Promise<boolean>;
 }
 
 export function createSession(options: { api: Api; me: Me; email: string; signOut: () => Promise<void> }): Session {
-  const { api, me, email, signOut } = options;
+  const { api, email, signOut } = options;
+  let { me } = options;
+  /** Goes up with everything new about `me`, so that an answer from before that can be told apart. */
+  let news = 0;
   const saver = new Saver(api);
   const troubles = new Troubles();
   const deck = new Deck(api, saver, troubles);
   let genres: Promise<Genre[]> | null = null;
 
-  /** What friends want comes first in the deck, so other friends make another deck. */
-  function changed(before: Named[]): void {
-    const now = new Set(session.me.friends.map(({ id }) => id));
+  function learn(about: Partial<Me>): void {
+    const before = me.friends;
+    me = { ...me, ...about };
+    news += 1;
+    const now = new Set(me.friends.map(({ id }) => id));
     for (const id of session.picked) if (!now.has(id)) session.picked.delete(id);
+    // What friends want comes first in the deck, so other friends make another deck.
     if (before.length !== now.size || !before.every(({ id }) => now.has(id))) deck.renew();
   }
 
   const session: Session = {
     api,
-    me,
+    get me() {
+      return me;
+    },
     async refresh() {
-      const before = session.me.friends;
-      session.me = await api<Me>("GET", "/me");
-      changed(before);
-      return session.me;
+      for (;;) {
+        const before = news;
+        const answer = await api<Me>("GET", "/me");
+        // Something else was learned meanwhile, which this answer may not know yet.
+        if (before !== news) continue;
+        learn(answer);
+        return me;
+      }
     },
-    befriend(friend) {
-      const before = session.me.friends;
-      session.me = { ...session.me, friends: [...before.filter(({ id }) => id !== friend.id), friend] };
-      changed(before);
-    },
-    unfriend(id) {
-      const before = session.me.friends;
-      session.me = { ...session.me, friends: before.filter((friend) => friend.id !== id) };
-      changed(before);
-    },
+    befriend: (friend) => learn({ friends: [...me.friends.filter(({ id }) => id !== friend.id), friend] }),
+    unfriend: (id) => learn({ friends: me.friends.filter((friend) => friend.id !== id) }),
+    relink: (invite) => learn({ invite }),
     email,
     saver,
     troubles,
@@ -79,8 +86,13 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
     list: "want",
     picked: new Set(),
     async signOut() {
+      const known = new Set(troubles.all);
       await saver.idle();
+      // What has just failed is added right after that.
+      await new Promise((resolve) => setTimeout(resolve));
+      if (troubles.all.some((trouble) => !known.has(trouble))) return false;
       await signOut();
+      return true;
     },
   };
   return session;
@@ -92,6 +104,8 @@ export interface View {
   content: Child[];
   /** Settles once the page shows its first data, or says why it can't. */
   ready?: Promise<unknown>;
+  /** Called when marks that could not be saved before now are, and the page didn't do that itself. */
+  update?: () => void;
   /** Called when another page takes its place. */
   leave?: () => void;
 }

@@ -153,6 +153,36 @@ describe("the lists", () => {
     expect(app.api.marksOf(olive)[4]).toBe("seen");
   });
 
+  it("E1: shows a mark once it is saved, also when that was tried from somewhere else", async () => {
+    const { page, olive } = await listing();
+    // This one fails here, and is tried again after the person has come back.
+    app.api.break("PUT /marks", DOWN);
+    await button(page, "Movie 04", "Seen").click();
+    await reads(page, "could not be marked as Seen", '[role="alert"]');
+    await go(page, "Swipe");
+    await shows(page, "Movie 01");
+    await go(page, "My movies");
+    await reads(page, "Movie 04");
+    app.api.mend();
+    await press(page, "Try again");
+    await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Want"] li').length === 2);
+    expect(await chips(page)).toEqual(["Want2*", "Seen2", "Not interested0"]);
+    // This one fails on Swipe, and is tried again while a search shows it.
+    await go(page, "Swipe");
+    app.api.break("PUT /marks", DOWN);
+    await press(page, "Not interested");
+    await reads(page, "could not be marked as Not interested", '[role="alert"]');
+    await go(page, "My movies");
+    await type(page, SEARCH, "movie 01", "searchbox");
+    await reads(page, "Movie 01", 'ul[aria-label="Movies found"]');
+    app.api.mend();
+    await press(page, "Try again");
+    await isPressed(page, "Movie 01", "Not interested");
+    await emptySearch(page);
+    await expect.poll(() => chips(page)).toEqual(["Want2*", "Seen2", "Not interested1"]);
+    expect(app.api.marksOf(olive)).toEqual({ 1: "no", 3: "want", 4: "seen", 5: "want", 8: "seen" });
+  });
+
   it("E2: shows a movie without saved details as unavailable, and can still clear it", async () => {
     const olive = app.api.join("Olive");
     app.api.mark(olive, "want", 3, 5);
@@ -233,10 +263,14 @@ describe("the search", () => {
     expect(await chips(page)).toEqual(["Want3*", "Seen2", "Not interested0"]);
   });
 
-  it("R8: shows the mark that a result has already", async () => {
-    const { page } = await listing();
+  it("R8: shows the mark that a result has already, also one from another device", async () => {
+    const { page, olive } = await listing();
     await type(page, SEARCH, "movie 08", "searchbox");
     await isPressed(page, "Movie 08", "Seen");
+    app.api.mark(olive, "no", 4);
+    await type(page, SEARCH, "movie 04", "searchbox");
+    await isPressed(page, "Movie 04", "Not interested");
+    expect(await pressed(page, "Movie 04", "Want")).toBe("false");
   });
 
   it("says when it finds nothing", async () => {

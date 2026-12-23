@@ -25,8 +25,6 @@ export function moviesPage(session: Session): View {
   /** What the search found, or null while the lists are showing. */
   let found: Found[] | null = null;
   let shown = STEP;
-  /** Goes up with every change of a mark, so that lists read before it can be told apart. */
-  let changes = 0;
   /** The movies whose marks are being saved, each with the button that was pressed last. */
   const saving = new Map<number, { button: Mark }>();
   const rows = new Map<number, Row>();
@@ -47,8 +45,10 @@ export function moviesPage(session: Session): View {
   // --- The marks ---
 
   function markOf(id: number): Mark | null {
-    const kind = LISTS.find(([kind]) => lists[kind].some((movie) => movie.id === id))?.[0];
-    return kind ?? found?.find((movie) => movie.id === id)?.mark ?? null;
+    // The search can know of a newer mark than the lists do, such as one from another device.
+    const result = found?.find((movie) => movie.id === id);
+    if (result) return result.mark;
+    return LISTS.find(([kind]) => lists[kind].some((movie) => movie.id === id))?.[0] ?? null;
   }
 
   /** A button sets its mark, or takes it away when the movie has it. */
@@ -63,7 +63,6 @@ export function moviesPage(session: Session): View {
   async function save(movie: Movie, mark: Mark | null, button: Mark): Promise<void> {
     const mine = { button };
     saving.set(movie.id, mine);
-    changes += 1;
     troubles.settle(movie.id);
     rows.get(movie.id)?.update();
     const saved = saver.set(movie.id, mark);
@@ -81,7 +80,6 @@ export function moviesPage(session: Session): View {
     }
     // Another button may have been pressed meanwhile, which is saved next.
     if (saving.get(movie.id) === mine) saving.delete(movie.id);
-    changes += 1;
     draw();
   }
 
@@ -146,14 +144,20 @@ export function moviesPage(session: Session): View {
     list.children[first]?.querySelector<HTMLElement>("button")?.focus();
   });
 
-  /** The lists with every mark made so far. */
-  async function load(): Promise<Lists> {
-    for (;;) {
-      await saver.idle();
-      const before = changes;
-      const answer = await api<Lists>("GET", "/marks");
-      if (before === changes) return answer;
-    }
+  const load = () => saver.read(() => api<Lists>("GET", "/marks"));
+
+  function show(data: Lists): void {
+    lists = data;
+    loaded = true;
+    // Rows made before their details were there are made again.
+    rows.clear();
+    draw();
+  }
+
+  /** Reads again what is showing, which stays until then. */
+  function update(): void {
+    load().then(show, () => undefined);
+    if (found) void look(search.value.trim(), typed);
   }
 
   // --- The search ---
@@ -177,8 +181,7 @@ export function moviesPage(session: Session): View {
 
   async function look(text: string, mine: number): Promise<void> {
     try {
-      await saver.idle();
-      const { movies } = await api<{ movies: Found[] }>("GET", `/search?${new URLSearchParams({ q: text })}`);
+      const { movies } = await saver.read(() => api<{ movies: Found[] }>("GET", `/search?${new URLSearchParams({ q: text })}`));
       if (mine !== typed) return;
       found = movies;
       drawResults(movies);
@@ -199,23 +202,14 @@ export function moviesPage(session: Session): View {
   search.addEventListener("input", onType);
   // The results are there already, so the search key only has to put a phone's keyboard away.
   search.addEventListener("keydown", (event) => event.key === "Enter" && search.blur());
-  const ready = fill(listed, {
-    load,
-    show: (data) => {
-      lists = data;
-      loaded = true;
-      // Rows made before their details were there are made again.
-      rows.clear();
-      draw();
-    },
-    movies: ({ want, seen, no }) => [...want, ...seen, ...no],
-  });
+  const ready = fill(listed, { load, show, movies: ({ want, seen, no }) => [...want, ...seen, ...no] });
   return {
     title: "My movies",
     content: [
       el("div", { class: "column page" }, el("h1", { tabindex: -1 }, "My movies"), el("div", { class: "search", role: "search" }, el("label", { for: search.id, class: "visually-hidden" }, "Find a movie by its title"), search), results, listed, says),
     ],
     ready,
+    update,
     leave: () => clearTimeout(timer),
   };
 }

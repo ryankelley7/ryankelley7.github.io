@@ -58,18 +58,22 @@ export function friendPage(session: Session, id: string): View {
     }
   }
 
-  const ready = fill<Friend | null>(part, {
-    load: () =>
-      session.api<Friend>("GET", `/friends/${encodeURIComponent(id)}`).catch((error: unknown) => {
-        if (codeOf(error) === "not-found") return null;
-        throw error;
-      }),
-    show: (friend) => {
-      if (friend) return show(friend);
-      if (known) session.unfriend(id);
-      put(part, el("p", {}, known ? `${known.name} is no longer one of your friends.` : "This is not one of your friends."));
-    },
-    movies: (friend) => (friend ? [...friend.want, ...friend.seen] : []),
-  });
-  return { title: known?.name ?? "Friend", content: [page], ready };
+  const load = () =>
+    fill<Friend | null>(part, {
+      // What both have seen depends on the person's own marks too.
+      load: () =>
+        session.saver
+          .read(() => session.api<Friend>("GET", `/friends/${encodeURIComponent(id)}`))
+          .catch((error: unknown) => {
+            if (codeOf(error) === "not-found") return null;
+            throw error;
+          }),
+      show: (friend) => {
+        if (friend) return show(friend);
+        if (known) session.unfriend(id);
+        put(part, el("p", {}, known ? `${known.name} is no longer one of your friends.` : "This is not one of your friends."));
+      },
+      movies: (friend) => (friend ? [...friend.want, ...friend.seen] : []),
+    });
+  return { title: known?.name ?? "Friend", content: [page], ready: load(), update: () => void load() };
 }

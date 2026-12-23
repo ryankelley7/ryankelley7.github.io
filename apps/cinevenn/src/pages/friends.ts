@@ -21,15 +21,23 @@ export function friendsPage(session: Session): View {
       action: "Replace link",
     });
     if (!sure) return;
+    const old = session.me.invite;
+    const tell = () => {
+      if (session.me.invite === old) return;
+      put(errors);
+      box.update();
+      box.say("This is your new link. The old one no longer works.");
+    };
     put(errors);
     replace.disabled = true;
     try {
       const { invite } = await session.api<{ invite: string }>("POST", "/me/invite");
-      session.me = { ...session.me, invite };
-      box.update();
-      box.say("This is your new link. The old one no longer works.");
+      session.relink(invite);
+      tell();
     } catch (error) {
       put(errors, problem(`Your link could not be replaced. ${wordsFor(error)}`));
+      // It was replaced all the same when only the answer got lost.
+      session.refresh().then(tell, () => undefined);
     }
     replace.disabled = false;
   }
@@ -45,18 +53,23 @@ export function friendsPage(session: Session): View {
     );
   }
 
-  const signOut = el("button", { type: "button", class: "button" }, "Sign out");
-  signOut.addEventListener("click", () => {
+  const signOut = el("button", { type: "button", class: "button", onclick: () => void leave() }, "Sign out");
+  const stays = el("div");
+  async function leave(): Promise<void> {
     signOut.disabled = true;
-    void session.signOut();
-  });
+    put(stays);
+    if (await session.signOut()) return;
+    signOut.disabled = false;
+    signOut.focus({ preventScroll: true });
+    put(stays, el("p", { class: "notice notice-warning", role: "status" }, "You are still signed in, because a mark could not be saved. Sign out again to go without it."));
+  }
 
   put(
     page,
     el("h1", { tabindex: -1 }, "Friends"),
     list,
     el("section", { "aria-label": "Invite a friend" }, el("h2", {}, "Invite a friend"), el("p", {}, "Whoever opens your link can join CineVenn, and you two are connected. You then see each other's Want and Seen lists."), box.element, errors),
-    el("section", { "aria-label": "Your account" }, el("h2", {}, "Your account"), el("p", {}, `Your friends see you as ${session.me.name}.`), el("p", { class: "small" }, `Signed in as ${session.email}`), el("div", { class: "buttons" }, signOut)),
+    el("section", { "aria-label": "Your account" }, el("h2", {}, "Your account"), el("p", {}, `Your friends see you as ${session.me.name}.`), el("p", { class: "small" }, `Signed in as ${session.email}`), el("div", { class: "buttons" }, signOut), stays),
   );
 
   /** Somebody may have opened the link since the page knew. */
@@ -70,5 +83,5 @@ export function friendsPage(session: Session): View {
   }
   show();
   void refresh();
-  return { title: "Friends", content: [page] };
+  return { title: "Friends", content: [page], update: () => put(stays) };
 }

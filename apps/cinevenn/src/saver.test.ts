@@ -50,6 +50,35 @@ it("goes on after a mark that the API refused", async () => {
   await expect(next).resolves.toBeNull();
 });
 
+it("reads what depends on the marks after those on their way, and again when another comes in between", async () => {
+  const { api, asked } = slowApi();
+  const saver = new Saver(api);
+  const requests = () => asked.map(({ request }) => request);
+  void saver.set(1, "want");
+  const lists = saver.read(() => api("GET", "/marks"));
+  await tick();
+  expect(requests()).toEqual(["PUT /marks/1 want"]);
+  asked[0]?.answer({ before: null });
+  await tick();
+  expect(requests()).toEqual(["PUT /marks/1 want", "GET /marks"]);
+  // This one is saved before the answer comes, and the next one is still on its way by then.
+  void saver.set(2, "want");
+  asked[2]?.answer({ before: null });
+  await tick();
+  asked[1]?.answer("without 2");
+  await tick();
+  expect(requests().slice(2)).toEqual(["PUT /marks/2 want", "GET /marks"]);
+  void saver.set(3, "want");
+  asked[3]?.answer("without 3");
+  await tick();
+  expect(requests().slice(4)).toEqual(["PUT /marks/3 want"]);
+  asked[4]?.answer({ before: null });
+  await tick();
+  asked[5]?.answer("with all");
+  await expect(lists).resolves.toBe("with all");
+  expect(asked).toHaveLength(6);
+});
+
 it("says when everything before it has been answered, also when that failed", async () => {
   const { api, asked } = slowApi();
   const saver = new Saver(api);

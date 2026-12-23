@@ -20,9 +20,11 @@ export interface Person extends Named {
   marks: Map<number, Mark>;
 }
 
-/** Instead of the right answer: an error, or none at all. */
-type Failure = { status: number; error?: string } | "silence";
+/** Instead of the right answer: an error, or none at all. With `done` the API does what it is asked all the same. */
+type Failure = { status: number; error?: string; done?: true } | "silence";
 export const DOWN: Failure = { status: 500 };
+/** Only the answer gets lost. */
+export const LOST: Failure = { status: 500, done: true };
 export const NO_MOVIE_DATA: Failure = { status: 503, error: "movie-data" };
 
 class Refusal extends Error {
@@ -136,6 +138,7 @@ export class FakeApi {
     await matching(this.waits);
     const failure = matching(this.failures);
     if (failure === "silence") return;
+    if (failure?.done) work();
     const [status, answer] = failure ? [failure.status, failure.error && { error: failure.error }] : early || work();
     response.writeHead(status, { "content-type": "application/json" }).end(answer && JSON.stringify(answer));
   }
