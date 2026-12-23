@@ -44,7 +44,10 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
   ```
 
   The `|| true` lets a session start even when a download fails. check.sh then tries again.
-- The Stop hook (`.claude/hooks/on-stop.sh`) runs check.sh whenever Claude finishes a turn in a cloud session, and sends Claude back with the output when it fails, at most three times in a row. It works in a normal cloud session with only this repo. Threads of a Claude Code Project and sessions with several repos don't load a repo's hooks or deny rules. On my Mac it does nothing.
+- Tried in a real session on 2026-12-23: the tools were in place, a deny rule refused a command, a merge asked me first, and the Stop hook caught a broken test. Not tried there: giving up after three failed runs, skipping a run, an OK that takes hours, and a machine that is taken away.
+- The Stop hook (`.claude/hooks/on-stop.sh`) runs check.sh whenever Claude finishes a turn in a cloud session, and sends Claude back with the output when it fails, at most three times in a row. It skips the run while the files are the same as at the last pass or on main, so a question doesn't cost minutes. It works in a normal cloud session with only this repo. Threads of a Claude Code Project and sessions with several repos don't load a repo's hooks or deny rules. On my Mac it does nothing.
+- The cloud environment has its own Stop hook, which tells Claude to commit and push unfinished work. It runs alongside ours, even when the checks fail, so a pushed commit doesn't mean that they passed.
+- GitHub doesn't refuse to merge a PR that is already merged. It answers "successfully merged" and changes nothing, so that answer doesn't prove that something was merged just now.
 - The `verify` skill says how to open both apps and what to look at. Threads of a Claude Code Project load it too. While a repo has a skill with this name, Claude Code tells Claude to run it before each commit that isn't only docs or tests, and it takes the place of the built-in `/verify`.
 - When Claude asks for my OK, the session waits until I answer, even if that takes hours. Its machine pauses meanwhile and can be taken away, and then everything that wasn't pushed is lost.
 
