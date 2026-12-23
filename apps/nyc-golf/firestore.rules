@@ -1,0 +1,79 @@
+rules_version = '2';
+
+// Who can read and write what in Firestore. These rules are the access control: checks in the page
+// are only there to give clear messages. Anything not allowed here is denied.
+// Ryan deploys this file by hand (see README.md). Merging a pull request does not.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Signed in, with an email address that Google or a sign-in link has verified.
+    function signedInAs(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+
+    // Joined the group and not removed from it since.
+    function isMember() {
+      return request.auth != null
+        && signedInAs(request.auth.uid)
+        && exists(/databases/$(database)/documents/members/$(request.auth.uid));
+    }
+
+    // Capital letters and surrounding spaces do not matter, in what is typed or in the stored code.
+    function plain(code) {
+      return code.trim().lower();
+    }
+
+    // With no config/invite document, get() fails, and that denies the request. A blank stored code
+    // matches nothing, so clearing it in the console closes the group instead of opening it.
+    function isInviteCode(code) {
+      let stored = plain(get(/databases/$(database)/documents/config/invite).data.code);
+      return stored.size() > 0 && plain(code) == stored;
+    }
+
+    // config/invite holds { code }. Only Ryan can read or change it, in the Firebase console.
+    match /config/{document} {
+      allow read, write: if false;
+    }
+
+    // members/{uid} holds { code, joinedAt }. Creating it with the right code is joining. Nobody can
+    // change or delete it from the app, and only its owner can read it, because it holds the code.
+    match /members/{uid} {
+      allow get: if signedInAs(uid);
+      allow create: if signedInAs(uid)
+        && request.resource.data.keys().hasAll(['code', 'joinedAt'])
+        && request.resource.data.keys().hasOnly(['code', 'joinedAt'])
+        && request.resource.data.joinedAt == request.time
+        && request.resource.data.code is string
+        && isInviteCode(request.resource.data.code);
+    }
+
+    // What a person may save as their own record.
+    function isOwnRecord(uid) {
+      return isMember()
+        && signedInAs(uid)
+        && request.resource.data.keys().hasAll(['name', 'record', 'deleted', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'record', 'deleted', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name == request.resource.data.name.trim()
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 30
+        && request.resource.data.record is string
+        && request.resource.data.record.size() <= 250000
+        && request.resource.data.deleted is list
+        && request.resource.data.deleted.size() <= 1000
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // records/{uid} holds { name, record, deleted, createdAt, updatedAt }. The whole group reads every
+    // record, and each person writes only their own. src/auth/firebase.ts documents the fields.
+    // createdAt never changes. A browser that finds a different one knows that the document it synced
+    // with was deleted and made again, so it does not take the new one's missing rounds as deleted.
+    match /records/{uid} {
+      allow read: if isMember();
+      allow create: if isOwnRecord(uid) && request.resource.data.createdAt == request.time;
+      allow update: if isOwnRecord(uid) && request.resource.data.createdAt == resource.data.createdAt;
+    }
+  }
+}

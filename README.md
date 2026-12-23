@@ -13,7 +13,7 @@ Their common look, with its light and dark themes, is in `shared/`. `shared/READ
 ./scripts/verify
 ```
 
-Runs the checks of each app the current branch changes, or of every app when a change is outside `apps/`, then builds the whole site as a deploy would. CI runs the same script on every pull request, and on every push to main, where it checks every app.
+Runs the checks of each app the current branch changes, or of every app when a change is outside `apps/`, then builds the whole site as a deploy would. CI runs the same script on every pull request, and on every push to main, where it checks every app. The checks of `apps/nyc-golf/` need Java 25 as well as Node.
 
 ## Deploy
 

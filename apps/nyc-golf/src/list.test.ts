@@ -15,7 +15,7 @@ import { emptyRecord, type CourseEntry, type GolfRecord } from "./record";
 
 const played = (rounds = 0): CourseEntry => ({
   played: true,
-  rounds: Array.from({ length: rounds }, () => ({ date: "2026-10-01", score: 90, notes: "" })),
+  rounds: Array.from({ length: rounds }, (_, i) => ({ id: `r${i}`, date: "2026-10-01", score: 90, notes: "" })),
 });
 
 function recordOf(entries: Record<string, CourseEntry>): GolfRecord {
@@ -161,12 +161,12 @@ describe("formatting", () => {
       recordSummary({
         played: true,
         rounds: [
-          { date: "2026-10-01", score: 92, notes: "" },
-          { date: "2026-10-02", score: 85, notes: "" },
+          { id: "a", date: "2026-10-01", score: 92, notes: "" },
+          { id: "b", date: "2026-10-02", score: 85, notes: "" },
         ],
       }),
     ).toBe("2 rds · best 85");
-    expect(recordSummary({ played: true, rounds: [{ date: "2026-10-01", score: null, notes: "" }] })).toBe("1 rd");
+    expect(recordSummary({ played: true, rounds: [{ id: "a", date: "2026-10-01", score: null, notes: "" }] })).toBe("1 rd");
   });
 
   it("formats drive times", () => {

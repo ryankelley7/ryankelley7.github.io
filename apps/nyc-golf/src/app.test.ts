@@ -48,7 +48,7 @@ function setup(options: { wide?: boolean; saved?: unknown; storage?: MemoryStora
   } satisfies AppEnv;
   document.body.innerHTML = '<main id="app"></main>';
   const root = document.getElementById("app") as HTMLElement;
-  mountApp(root, env);
+  const app = mountApp(root, env);
 
   const all = <T extends Element = HTMLElement>(selector: string) => [...root.querySelectorAll<T>(selector)];
   const one = <T extends Element = HTMLElement>(selector: string) => {
@@ -91,10 +91,12 @@ function setup(options: { wide?: boolean; saved?: unknown; storage?: MemoryStora
     wide = next;
     layoutListeners.forEach((listener) => listener());
   };
-  return { root, env, storage, all, one, byText, toggleFor, listed, count, saved, search, logRound, importText, setWide };
+  return { root, app, env, storage, all, one, byText, toggleFor, listed, count, saved, search, logRound, importText, setWide };
 }
 
 const round = (date: string, score: number | null = 90, notes = "") => ({ date, score, notes });
+// Every round is saved with an id.
+const anId = expect.stringMatching(/^[0-9a-f]{32}$/);
 
 describe("page text", () => {
   it("keeps the prototype's intro, storage notice and data sources, and says how to mark and open a course", () => {
@@ -362,7 +364,7 @@ describe("logging a round", () => {
     byText("button.name", "Ballyowen").click();
     expect(one<HTMLInputElement>('[name="date"]').value).toBe("2026-12-17");
     logRound({ date: "2026-10-12", score: " 84 ", notes: "  Blue tees " });
-    expect(saved().courses.ballyowen).toEqual({ played: true, rounds: [{ date: "2026-10-12", score: 84, notes: "Blue tees" }] });
+    expect(saved().courses.ballyowen).toEqual({ played: true, rounds: [{ id: anId, date: "2026-10-12", score: 84, notes: "Blue tees" }] });
     expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
     expect(byText("button.name", "Ballyowen").getAttribute("aria-expanded")).toBe("true");
     expect(one<HTMLInputElement>('[name="date"]').value).toBe("2026-12-17");
@@ -375,7 +377,7 @@ describe("logging a round", () => {
     const { byText, logRound, saved } = setup();
     byText("button.name", "Ballyowen").click();
     logRound({ score: "" });
-    expect(saved().courses.ballyowen.rounds).toEqual([{ date: "2026-12-17", score: null, notes: "" }]);
+    expect(saved().courses.ballyowen.rounds).toEqual([{ id: anId, date: "2026-12-17", score: null, notes: "" }]);
   });
 
   it.each([
@@ -506,13 +508,63 @@ describe("deleting a round", () => {
     byText("button.name", "Ballyowen").click();
     env.confirm.mockReturnValueOnce(false);
     one(".rounds .del").click();
-    expect(env.confirm).toHaveBeenCalledWith("Delete the round on 2026-09-01?");
+    expect(env.confirm).toHaveBeenCalledWith("Delete the round on 2026-09-01 with a score of 90?");
     expect(all(".rounds li")).toHaveLength(1);
     const del = one(".rounds .del");
     del.focus();
     del.click();
     expect(all(".rounds li")).toHaveLength(0);
     expect(saved().courses.ballyowen).toEqual({ played: true, rounds: [] });
+  });
+});
+
+describe("a tap on a control drawn before the record changed", () => {
+  const twoRounds = [
+    { id: "r1", ...round("2026-09-01", 95) },
+    { id: "r2", ...round("2026-09-01", null) },
+  ];
+  /** Saves a record as another tab would, and has this tab's store read it without drawing the page again. */
+  const changeUnderneath = ({ storage, app }: ReturnType<typeof setup>, courses: unknown) => {
+    storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses }));
+    expect(app.store.refresh()).toBe(true);
+  };
+
+  it("deletes the round it was drawn beside, and names its score when it has one", () => {
+    const page = setup({ saved: { version: 1, courses: { ballyowen: { played: true, rounds: twoRounds } } } });
+    page.byText("button.name", "Ballyowen").click();
+    const [second, first] = page.all(".rounds .del");
+    changeUnderneath(page, { ballyowen: { played: true, rounds: [{ id: "new", ...round("2026-09-01", 77) }, ...twoRounds] } });
+    page.env.confirm.mockReturnValueOnce(false);
+    first?.click();
+    expect(page.env.confirm).toHaveBeenLastCalledWith("Delete the round on 2026-09-01 with a score of 95?");
+    second?.click();
+    expect(page.env.confirm).toHaveBeenLastCalledWith("Delete the round on 2026-09-01?");
+    expect(page.saved().courses.ballyowen.rounds.map((r: { id: string }) => r.id)).toEqual(["new", "r1"]);
+  });
+
+  it("deletes nothing, asks nothing and shows the record as it is when that round is gone", () => {
+    const page = setup({ saved: { version: 1, courses: { ballyowen: { played: true, rounds: twoRounds } } } });
+    page.byText("button.name", "Ballyowen").click();
+    changeUnderneath(page, { ballyowen: { played: true, rounds: twoRounds.slice(0, 1) } });
+    page.one(".rounds .del").click();
+    expect(page.env.confirm).not.toHaveBeenCalled();
+    expect(page.saved().courses.ballyowen.rounds).toHaveLength(1);
+    expect(page.all(".rounds li")).toHaveLength(1);
+  });
+
+  it.each([
+    ["Mark played", {}, { "knoll-west": { played: true, rounds: [] } }, "Played"],
+    ["Mark played", {}, { "knoll-west": { played: true, rounds: twoRounds } }, "Played"],
+    ["Played", { "knoll-west": { played: true, rounds: [] } }, {}, "Mark played"],
+  ])('only shows a mark that has already changed when "%s" is tapped', (said, before, now, says) => {
+    const page = setup({ saved: { version: 1, courses: before } });
+    const button = page.toggleFor("Knoll West");
+    expect(button.getAttribute("aria-label")).toBe(`${said}: Knoll West`);
+    changeUnderneath(page, now);
+    button.click();
+    expect(page.toggleFor("Knoll West").getAttribute("aria-label")).toBe(`${says}: Knoll West`);
+    expect(page.saved().courses).toEqual(now);
+    expect(page.env.alert).not.toHaveBeenCalled();
   });
 });
 
@@ -554,6 +606,18 @@ describe("keyboard focus when the focused control goes away", () => {
     expect(document.activeElement).toBe(deleteFor("2026-09-01"));
     press(deleteFor("2026-09-01"));
     expect(focusKey()).toBe("form:date");
+  });
+
+  it("stays on the same round when another tab logs one above it", () => {
+    const rounds = [round("2026-09-01", 91), round("2026-10-01", 92)].map((r, i) => ({ id: `r${i}`, ...r }));
+    const { byText, all, storage } = setup({ saved: { version: 1, courses: { ballyowen: { played: true, rounds } } } });
+    byText("button.name", "Ballyowen").click();
+    all(".rounds .del")[0]?.focus();
+    const more = [...rounds, { id: "new", ...round("2026-12-01", 93) }];
+    storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses: { ballyowen: { played: true, rounds: more } } }));
+    window.dispatchEvent(new StorageEvent("storage", { key: RECORD_KEY }));
+    expect(all(".rounds li")).toHaveLength(3);
+    expect(document.activeElement).toBe(all(".rounds .del")[1]);
   });
 
   it("moves to the next copy when a backup is deleted, then past the warning", () => {

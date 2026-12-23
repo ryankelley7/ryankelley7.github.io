@@ -42,6 +42,6 @@ In `apps/toastsite/`:
 In `apps/nyc-golf/`:
 
 - The configs its `scripts/verify` points each tool at: `tsconfig.json`, `tsconfig.node.json`, `eslint.config.js`, `vite.config.ts`
-- Authentication and authorization code: `firestore.rules`, and `src/auth/`, where sign-in and invite-code code goes
+- Authentication and authorization code: `firestore.rules`, and `src/auth/` and `src/group.ts`, where signing in and joining with the invite code are
 - Deploy configuration: `vite.config.ts` (its `base` must match the app's path in the root `scripts/build-site`), `firebase.json`, `.firebaserc`, `firestore.indexes.json`
-- Data migrations: `src/record.ts`, and any other code that reads, converts or replaces saved records (import, format upgrades, the later move to Firestore)
+- Data migrations: `src/record.ts`, `src/merge.ts` and `src/sync.ts`, where saved records are converted or combined, and any other code that reads, converts or replaces them (import, format upgrades)

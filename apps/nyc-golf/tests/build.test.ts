@@ -27,6 +27,9 @@ beforeAll(async () => {
   for (const file of output.output) files.set(file.fileName, Buffer.from(file.type === "chunk" ? file.code : file.source));
 }, 60_000);
 
+/** The script the page starts with. Firebase is in one of its own, loaded once the page is on screen. */
+const script = () => text(/<script type="module"[^>]* src="\/nyc-golf\/([^"]+)"/.exec(text("index.html"))?.[1] ?? "");
+
 describe("the built page", () => {
   it("has the shared header, with the app's name, and the switch", () => {
     const html = text("index.html");
@@ -46,7 +49,7 @@ describe("the built page", () => {
     expect(linked).toHaveLength(4);
     const styled = [...text(only(".css")).matchAll(/url\(["']?([^"')]+)/g)].map(([, url]) => url);
     expect(styled).toHaveLength(1);
-    const logos = [...text(only(".js")).matchAll(/["'`]([^"'`]+\.webp)["'`]/g)].map(([, url]) => url);
+    const logos = [...script().matchAll(/["'`]([^"'`]+\.webp)["'`]/g)].map(([, url]) => url);
     expect(new Set(logos.filter((url) => !url?.startsWith("./logos/"))).size).toBe(readdirSync(`${root}src/logos`).length);
     for (const url of [...linked, ...styled, ...logos.filter((url) => !url?.startsWith("./logos/"))]) {
       expect(url).toMatch(/^\/nyc-golf\//);

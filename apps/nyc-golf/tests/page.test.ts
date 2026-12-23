@@ -5,9 +5,10 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import puppeteer, { type Browser, type Dialog, type Page, type SerializedAXNode } from "puppeteer-core";
+import type { Browser, Dialog, Page, SerializedAXNode } from "puppeteer-core";
 import { build, preview, type PreviewServer } from "vite";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { launchChrome, noteOutsideRequests, takeOutsideRequests } from "./chrome";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 let folder: string | undefined;
@@ -15,23 +16,6 @@ let downloads: string;
 let server: PreviewServer | undefined;
 let browser: Browser | undefined;
 let url: string;
-
-// Uses the Google Chrome installed on this machine, or the binary CHROME_PATH names.
-async function launchChrome(): Promise<Browser> {
-  const executablePath = process.env.CHROME_PATH;
-  try {
-    return await puppeteer.launch({
-      ...(executablePath ? { executablePath } : { channel: "chrome" }),
-      // GitHub's Linux runners do not allow Chrome's sandbox. The only page loaded is this app's.
-      args: process.env.CI ? ["--no-sandbox"] : [],
-    });
-  } catch (error) {
-    throw new Error(
-      "Could not start Google Chrome, which these tests need. Install Chrome, or set CHROME_PATH to a Chrome or Chromium binary.",
-      { cause: error },
-    );
-  }
-}
 
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "nyc-golf-"));
@@ -52,20 +36,31 @@ afterAll(async () => {
   if (folder) await rm(folder, { recursive: true, force: true });
 });
 
+// Nothing here signs in, so no test may ask another computer for anything.
+afterEach(() => {
+  expect(takeOutsideRequests()).toEqual([]);
+});
+
 /** Opens the app in a browser profile of its own, so tests do not share saved records. */
-async function open(width: number, options: { saved?: Record<string, string>; timezone?: string } = {}): Promise<Page> {
+async function open(
+  width: number,
+  options: { saved?: Record<string, string>; timezone?: string; userAgent?: string } = {},
+): Promise<Page> {
   if (!browser) throw new Error("Chrome is not running.");
   const context = await browser.createBrowserContext({ downloadBehavior: { policy: "allow", downloadPath: downloads } });
   const page = await context.newPage();
   await page.setViewport({ width, height: 800 });
+  noteOutsideRequests(page);
   if (options.timezone) await page.emulateTimezone(options.timezone);
+  if (options.userAgent) await page.setUserAgent({ userAgent: options.userAgent });
   await page.goto(url);
   await page.evaluate(
     (items) => Object.entries(items).forEach(([key, value]) => localStorage.setItem(key, value)),
     options.saved ?? {},
   );
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector("button.name");
+  // Firebase loads after the page is drawn, and the sign-in controls work once it is ready.
+  await page.waitForSelector("[data-action=google]:enabled");
   return page;
 }
 
@@ -85,8 +80,11 @@ const UNREADABLE = { "nyc-golf-record-v1": "{broken" };
 const EVERYWHERE = {
   "site-name": 1, "theme-switch": 1,
   toggle: 50, open: 50, status: 3, region: 7, search: 1, export: 1, import: 1,
-  "delete-round": 1, "round-date": 1, "round-score": 1, "round-notes": 1, submit: 1, website: 1,
+  "delete-round": 1, "round-date": 1, "round-score": 1, "round-notes": 1, website: 1,
   "download-copy": 1, "delete-copy": 1,
+  google: 1, "group-email": 1, "look-around": 1,
+  // "Add round" and "Email me a link".
+  submit: 2,
 };
 const controlsAt = (width: number) => ({ ...EVERYWHERE, ...(width < 640 ? { sort: 1, reverse: 1 } : { sort: 6 }) });
 
@@ -99,6 +97,22 @@ describe("assets", () => {
     // The script, the styles, the font and the first logos.
     expect(assets.length).toBeGreaterThanOrEqual(4);
     expect(assets.filter((name) => !name.startsWith(`${url}assets/`))).toEqual([]);
+    await page.browserContext().close();
+  });
+});
+
+describe("the live Firebase project", () => {
+  // Every other test here loads the page signed out on a computer, and checks that it asks for nothing.
+  it("is not reached by a phone either, which only asks for the script that opens Google's window from a tap", async () => {
+    const userAgent =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+    const page = await open(393, { userAgent });
+    const asked = takeOutsideRequests();
+    expect(asked.length).toBeGreaterThan(0);
+    for (const { url: address } of asked) expect(address).toMatch(/^https:\/\/apis\.google\.com\/js\/api\.js\?/);
+    // Chrome could not find it, so nothing left this computer. open() loads the page twice, and the
+    // first time may be cut short before it gets that far.
+    await vi.waitFor(() => expect(asked.at(-1)?.error).toBe("net::ERR_NAME_NOT_RESOLVED"), 5000);
     await page.browserContext().close();
   });
 });
@@ -164,7 +178,8 @@ describe("controls", () => {
     const named = (role: string) => controls.filter((node) => node.role === role).map((node) => node.name);
     expect(named("searchbox")).toEqual(["Search"]);
     expect(named("Date")).toEqual(["Date"]);
-    expect(named("textbox")).toEqual(["Score", "Notes"]);
+    expect(named("textbox")).toEqual(["Or get a sign-in link by email", "Score", "Notes"]);
+    expect(named("button")).toEqual(expect.arrayContaining(["Continue with Google", "Email me a link", "Skip signing in, just poke around"]));
     expect(named("combobox")).toEqual(width < 640 ? ["Sort by"] : []);
     // Chrome falls back to a field's placeholder, which disappears on typing, so each needs a label.
     const unlabelled = await page.$$eval("input:not([type=file]), select", (fields) =>
@@ -278,6 +293,44 @@ describe("the browser's own parts", () => {
     expect(keys[0]).toBe("nyc-golf-record-v1");
     expect(keys[1]).toMatch(/^nyc-golf-record-v1-corrupt-\d{4}-\d{2}-\d{2}T/);
     expect(keys[2]).toBe("shared-theme");
+    // Firebase keeps nothing under names of its own here. Its two IndexedDB databases are in AGENTS.md.
+    expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
+    await page.browserContext().close();
+  });
+
+  it("leaves the record as it is to the byte while looking around, and never shows a control for changing it", async () => {
+    // As the first version of the app saved it, and spaced in a way no version does, so any rewriting shows.
+    const record = '{ "version": 1, "courses": { "bethpage-black": { "played": true, "rounds": [{ "date": "2026-10-01", "score": 88, "notes": "" }] } } }';
+    const page = await open(393);
+    await page.evaluate((text) => {
+      localStorage.setItem("nyc-golf-record-v1", text);
+      localStorage.setItem("nyc-golf-browse-v1", "1");
+    }, record);
+    // Looks at the page each time it is drawn, from the first time on.
+    await page.evaluateOnNewDocument(() => {
+      const seen = { frames: 0, controls: 0 };
+      Object.assign(window, { seen });
+      const look = () => {
+        seen.frames += 1;
+        seen.controls += document.querySelectorAll("[data-action=toggle], [data-action=google], .round-form, .del").length;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    const stored = () => page.evaluate(() => localStorage.getItem("nyc-golf-record-v1"));
+    for (let visit = 0; visit < 2; visit++) {
+      await page.reload({ waitUntil: "networkidle0" });
+      await page.click("button.name");
+      expect(await page.$eval(".rounds li", (row) => row.textContent)).toContain("88");
+      const { frames, controls } = await page.evaluate(() => (window as unknown as { seen: { frames: number; controls: number } }).seen);
+      expect(frames).toBeGreaterThan(5);
+      expect(controls).toBe(0);
+      expect(await stored()).toBe(record);
+    }
+    await page.click("[data-action=sign-in]");
+    await page.waitForSelector("button.toggle");
+    expect(await stored()).toBe(record);
+    expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(["nyc-golf-record-v1"]);
     await page.browserContext().close();
   });
 
@@ -314,7 +367,7 @@ describe("the browser's own parts", () => {
     await vi.waitFor(async () => expect(await readdir(downloads)).toContain(file), { timeout: 4000, interval: 50 });
     expect(JSON.parse(await readFile(join(downloads, file), "utf8"))).toEqual({
       version: 1,
-      courses: { "bethpage-black": { played: true, rounds: [{ date: today, score: 88, notes: "" }] } },
+      courses: { "bethpage-black": { played: true, rounds: [{ id: expect.stringMatching(/^[0-9a-f]{32}$/), date: today, score: 88, notes: "" }] } },
     });
     await page.browserContext().close();
   });

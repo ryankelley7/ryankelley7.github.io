@@ -1,0 +1,126 @@
+/* The Friends section, and the line that says whose record is on show. Everything else in them comes
+   from shared/ and styles.css: buttons, fields, cards, notices, names and numbers. */
+
+/* Names and email addresses can be long, with nowhere to wrap. */
+.friends,
+[data-part='viewing'],
+[data-part='wall-note'],
+.friends .card-title {
+  overflow-wrap: anywhere;
+}
+
+.friends,
+.friends [data-group] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* With large text and a wide device font, a label such as "Continue with Google" is wider than a small phone. */
+.friends .button,
+[data-part='viewing'] .button {
+  white-space: normal;
+}
+
+/* Focus moves to a heading only to show and read out what a tap brought up. Nothing in it can be pressed. */
+.friends h2:focus-visible,
+#courses-heading:focus-visible {
+  outline: none;
+}
+
+/* "Skip signing in, just poke around" goes here. The heading is not pressed against the top of the window. */
+#courses-heading {
+  scroll-margin-top: 1rem;
+}
+
+.friends p {
+  max-width: 44rem;
+}
+
+.group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.notice .group-actions {
+  margin-top: 0.625rem;
+}
+
+.group-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-width: 24rem;
+}
+
+.group-board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.friends h3 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.friends ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A position is as wide as two digits, so names line up below each other. */
+.friends .rank {
+  min-width: 1.25rem;
+}
+
+.friends .name,
+.group-self {
+  font-size: 1.375rem;
+  line-height: 1.15;
+}
+
+/* A name that opens nothing keeps the height of one that does. */
+.group-self {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.375rem;
+  min-height: 44px;
+}
+
+/* A friend's played mark, where the person's own list has a button. */
+.mark {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.mark-played {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Whose record is on show stays in sight while the list below it scrolls. */
+[data-part='viewing'] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--rule);
+  background: var(--bg);
+}
+
+.group-viewing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  padding-block: 0.5rem;
+  font-size: 0.9375rem;
+}
