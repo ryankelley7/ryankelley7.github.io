@@ -1,8 +1,27 @@
 # CineVenn
 
-Friends mark movies they want to watch or have seen, and CineVenn shows what a group of them all want to watch and nobody has seen. Planned address: `https://ryankelley7.github.io/cinevenn/`.
+Friends mark movies they want to watch or have seen, and CineVenn shows what a group of them all want to watch and nobody has seen. Getting in takes an invite link from a friend.
 
-Not built yet. SPEC.md describes the first version: a page in Vite and TypeScript on GitHub Pages, and an API in Go on Cloud Run. The build adds how to run it locally.
+It has two parts:
+
+- **The page**, in TypeScript and Vite, served at https://ryankelley7.github.io/cinevenn/ by the repo's deploy workflow, which publishes on every merge to main.
+- **The API**, in Go in `api/`, on Google Cloud Run. It checks who is asking with Firebase Authentication, keeps people and their marks in Firestore, and gets movies from [TMDB](https://www.themoviedb.org). Ryan deploys it by hand.
+
+Until the live addresses are in `src/live.ts`, the site says that CineVenn isn't open yet.
+
+## Getting started
+
+Besides Node, this needs Go (from https://go.dev/dl) and Java 25 (for example from https://adoptium.net). Run these from this folder:
+
+```sh
+npm ci
+npm run emulators   # the API with made-up movies, inside the Firebase emulators
+npm run dev         # in a second terminal: the page at http://localhost:5173/cinevenn/
+```
+
+Sign in as `owner@example.com`, who needs no invite. Any other address gets in with the invite link on that person's Friends page. Everything in the emulators is made up and is gone when they stop. They answer only on the same computer, so a phone on the same Wi-Fi can't sign in.
+
+For real movies, copy `env.example` to `.env` and put your TMDB token there.
 
 ## Verify
 
@@ -10,7 +29,60 @@ Not built yet. SPEC.md describes the first version: a page in Vite and TypeScrip
 ./scripts/verify
 ```
 
-It fails on purpose until the build phase of `templates/app/KICKOFF.md` replaces its placeholder with this app's checks.
+Runs the tests, typecheck, lint and format checks of the page and the API, then the production build. Many tests drive the Google Chrome installed on your machine. If it lives somewhere unusual, set `CHROME_PATH` to its binary. Verify starts its own emulators, so stop `npm run emulators` first. CI runs it through the root `scripts/verify` on every pull request that changes this folder or anything outside `apps/`, and on every push to main.
+
+## Setting it up
+
+Ryan does this once. CineVenn has a Firebase project of its own, because Cloud Run needs the paid Blaze plan and the golf app must stay on the free one.
+
+1. In the [Firebase console](https://console.firebase.google.com), create a project and upgrade it to the Blaze plan. Set the budget alert it offers. An alert warns but does not stop charges.
+2. Under Authentication, turn on Google, and add `ryankelley7.github.io` to the authorized domains.
+3. Under Firestore, create the default database in production mode, in the location `us-east1`. Then publish the access rules, as below.
+4. In the project settings, register a web app. Its config goes in `src/live.ts` and is public by design.
+5. At [TMDB](https://www.themoviedb.org/settings/api), ask for API access and copy the "API Read Access Token". It is a secret: it goes nowhere but the next step.
+6. In the [Google Cloud console](https://console.cloud.google.com), choose the same project and create a secret named `tmdb-token` in Secret Manager, with the token as its value.
+7. Deploy the API for the first time, as below. The address it prints goes in `src/live.ts` too.
+
+## Deploying the API
+
+Merging to main deploys only the page. After a change in `api/`, open Cloud Shell in the [Google Cloud console](https://console.cloud.google.com) (the `>_` button at the top), with the project of CineVenn chosen, and run:
+
+```sh
+cd "$(mktemp -d)" && git clone --depth 1 https://github.com/ryankelley7/ryankelley7.github.io .
+gcloud run deploy cinevenn-api --source apps/cinevenn/api --region us-east1
+```
+
+This keeps the settings of the version before. The first time, run the first line as above, then the lines below in place of the second. They give the API an account of its own, which may use the database and the token and nothing else. Put your own email address in the first line: it is the one person who gets in without an invite.
+
+```sh
+OWNER=you@example.com
+PROJECT=$(gcloud config get project)
+API=cinevenn-api@$PROJECT.iam.gserviceaccount.com
+BUILD=$(gcloud projects describe "$PROJECT" --format "value(projectNumber)")-compute@developer.gserviceaccount.com
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com
+gcloud iam service-accounts create cinevenn-api
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$BUILD" --role roles/run.builder --condition None
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$API" --role roles/datastore.user --condition None
+gcloud secrets add-iam-policy-binding tmdb-token --member "serviceAccount:$API" --role roles/secretmanager.secretAccessor
+gcloud run deploy cinevenn-api --source apps/cinevenn/api --region us-east1 --max-instances 1 \
+  --allow-unauthenticated --service-account "$API" \
+  --set-env-vars "FIREBASE_PROJECT_ID=$PROJECT,OWNER_EMAIL=$OWNER" --set-secrets TMDB_TOKEN=tmdb-token:latest
+```
+
+"Unauthenticated" is about Google Cloud's own accounts, which friends don't have. The API itself asks for a sign-in on every request.
+
+The page and the API go live separately, and people keep a page open for days. So when both change, a new API has to work with the page before it too, and it is deployed first.
+
+## Publishing the access rules
+
+`firestore.rules` keeps every browser out of the database. Only the API reads and writes it. Whenever that file changes, open Firestore and its Rules tab in the Firebase console, replace everything there with the file's contents, and press Publish.
+
+## Looking after the group
+
+All of this happens in the Firebase console:
+
+- To delete someone's account, copy their User UID under Authentication and delete them there. Then delete the documents with that id in both `people` and `marks` under Firestore. Their friends no longer see them from then on.
+- Whoever still has a friend's invite link can join again. That friend can press Replace link on the Friends page, or you can change the text field `invite` in the friend's `people` document.
 
 ## Working on this app
 
