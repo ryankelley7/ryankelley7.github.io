@@ -5,8 +5,17 @@
 [ "$CLAUDE_CODE_REMOTE" = "true" ] || exit 0
 cd "$CLAUDE_PROJECT_DIR" || exit 2
 
+# One hash for all the files as they are now. A commit doesn't change it, and ignored files don't count
+files=$(export GIT_INDEX_FILE=/tmp/check.index; { git read-tree HEAD && git add -A && git write-tree; } 2> /dev/null)
+
+# These files passed before, here or in CI on main, so there's nothing new to check
+if [ -n "$files" ] && { cat /tmp/check.passed; git rev-parse "origin/main^{tree}"; } 2> /dev/null | grep -qx "$files"; then
+  rm -f /tmp/check.tries; exit 0
+fi
+
 # Your checks pass, so Claude can stop
 if bash scripts/check.sh > /tmp/check.log 2>&1 < /dev/null; then
+  echo "$files" > /tmp/check.passed
   rm -f /tmp/check.tries; exit 0
 fi
 
