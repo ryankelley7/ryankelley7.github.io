@@ -1,6 +1,6 @@
 # Spec: Flix, first version
 
-Status: draft. Ryan chose Cloud Run for the API on 2026-12-23. The size of this version is still a recommendation waiting for an answer, and Ryan has not agreed to the spec as a whole.
+Status: ready for Ryan to review. On 2026-12-23 Ryan chose Cloud Run for the API, and swiping, friends and matches for this version. The acceptance tests in `tests/acceptance/` belong to this spec.
 
 ## Goal
 
@@ -50,6 +50,50 @@ Look
 - Until the live addresses are in the page's config, a production build shows "Flix isn't open yet" and offers no sign-in.
 - Browser storage keys start with `flix-`.
 
+## Contract
+
+The acceptance tests use the real API and page from the outside, so these names are fixed. Everything else is up to the build.
+
+Running the tests
+- `npm run test:acceptance` runs `vitest run --config tests/acceptance/vitest.config.ts` inside `firebase emulators:exec --project demo-flix --only auth,firestore`, with Auth on 127.0.0.1:9099 and Firestore on 127.0.0.1:8080. The app's `scripts/verify` runs it. It needs `vitest`, `puppeteer-core`, `firebase-tools` and Google Chrome.
+- `go build .` in `api/` makes the server. These variables set it up: `PORT`, `TMDB_TOKEN`, `TMDB_BASE_URL` (default `https://api.themoviedb.org/3`), `OWNER_EMAIL`, `FIREBASE_PROJECT_ID`, `ALLOWED_ORIGINS` (separated by commas), and the emulators' own `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST`.
+- `npm run build` runs `vite build`. In the mode `emulators` the page takes the API's address from `VITE_API_URL` and the Auth emulator's from `VITE_AUTH_EMULATOR_URL`. There, and in `npm run dev`, a form with the field "Test account email" and the button "Sign in" stands in for Google's window, which needs Google. It signs in to the emulator as a Google account with that address, named after the part before the @. A production build does not contain this form.
+- The API uses only these parts of TMDB: `/movie/popular`, `/discover/movie`, `/search/movie`, `/movie/{id}` and `/genre/movie/list`, with the token as a Bearer header.
+
+The API answers in JSON. Every request carries the ID token as `Authorization: Bearer TOKEN`. An error is `{ "error": CODE }`.
+
+A `Movie` is `{ id, title, year, poster, genres, overview, rating }`: `year` is a number or null, `poster` a full address or null, and `genres` a list of names.
+
+| Request | Answer |
+| --- | --- |
+| Any, without a valid token | 401 `sign-in` |
+| Any but the joining ones, without an account | 403 `invite-needed` |
+| `GET /api/me` | `{ id, name, invite, friends: [{ id, name }] }`, where `invite` is the code in the invite link |
+| `POST /api/me` with `{ name, invite? }` | Joins, and connects with the person whose code it is. 201 with the same as `GET /api/me`. 400 `bad-name`, 403 `invite-needed`, 404 `invite-invalid`, 409 `already-joined` |
+| `GET /api/invites/CODE` | `{ id, name, relation }`, where `relation` is `none`, `self` or `friend`. Works before joining. 404 `invite-invalid` |
+| `POST /api/invites/CODE/accept` | 200 `{ id, name }` of the new friend. 404 `invite-invalid`, 409 `own-invite` |
+| `POST /api/me/invite` | Replaces the code: 200 `{ invite }` |
+| `GET /api/friends/ID` | `{ id, name, want, seen, bothSeen }`, each a list of movies. 404 `not-found` |
+| `DELETE /api/friends/ID` | 204 |
+| `GET /api/genres` | `{ genres: [{ id, name }] }` |
+| `GET /api/deck?genre=ID&skip=ID,ID` | `{ movies }`, up to 20 unmarked movies. Both parameters are optional |
+| `GET /api/search?q=TEXT` | `{ movies }`, each with `mark` as well, which is `want`, `seen`, `no` or null |
+| `GET /api/marks` | `{ want, seen, no }`, newest mark first |
+| `PUT /api/marks/ID` with `{ mark }` | 200. 400 `bad-mark`, 404 `not-found` for a movie TMDB does not have |
+| `DELETE /api/marks/ID` | 204, also when there was no mark |
+| `GET /api/matches?with=ID,ID` | `{ matches: [Movie], almost: [{ movie, wantedBy: [{ id, name }] }] }`. 400 `no-friends`, 404 `not-found` |
+| A deck, search or genre list that needs TMDB while it is down | 503 `movie-data` |
+
+The page has these addresses under `/flix/`: `#/swipe`, `#/movies`, `#/friends`, `#/match` and `#/invite/CODE`. The tests find controls by role and name:
+
+- Navigation links: "Swipe", "My movies", "Friends", "Match".
+- Joining: the field "Your name" and the button "Join Flix".
+- An invite, for someone who has joined: the button "Connect".
+- Swipe: the movie is an `article` with its title as a heading. Buttons: "Want to watch", "Not interested", "Seen", "Skip", "Undo". Right arrow, left arrow and up arrow do the first three.
+- Friends: the read-only field "Your invite link".
+- Match: a checkbox per friend, with the friend's name, and regions named "Matches" and "Almost".
+- An error is shown in an element with the role `alert`.
+
 ## Edge cases
 
 - **E1**: A mark that can't be saved: the page says so, puts the movie back as it was and offers to try again. It never shows a mark that was not saved.
@@ -76,7 +120,23 @@ Look
 
 ## Definition of done
 
-The acceptance tests are written once the open choices are settled. This table then names them case by case.
+The acceptance tests in `tests/acceptance/` start their names with the cases they check. Nobody changes them during the build. The build adds its own tests for what they leave open:
+
+| Case | Evidence required |
+| --- | --- |
+| R1 to R3, R5, R9, R10, R13, R16, R17 | Acceptance tests in `api.test.ts` and `page.test.ts` |
+| R4, R7, R8, R11, R12, R14, R15 | Acceptance tests in `api.test.ts`. The build tests that the page shows and changes these |
+| R5, reduced motion | Build test: no card animation when reduced motion is set |
+| R8 | Build test: search, then mark, change and clear a result |
+| R9, R12 | Build test: copy and replace the link, and remove a friend after the confirmation |
+| R16 | Build tests: control sizes, the keyboard alone, and no colour outside the app's colour file. Look at every page in both themes |
+| R17 | Look: the TMDB logo is there |
+| E1, E2, E5, E8, E10, E11 | Acceptance tests |
+| E2, a movie without saved details | Build test |
+| E3, E6, E7, E9 | Build tests of what the page shows |
+| E4 | Acceptance test for the API's answers, build test for what the page shows |
+| Movie details older than 30 days are fetched again | Build test with a clock it can set |
+| Production build without the live config | Build test: "Flix isn't open yet" and no sign-in |
 
 Ryan does these by hand before the merge, because they need accounts, a card or a secret:
 
