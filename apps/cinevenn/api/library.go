@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -16,17 +17,20 @@ const (
 	// From this age they are fetched again as soon as a list needs them. Between the two ages, the
 	// saved ones still do while TMDB is down.
 	refreshDetails = 25 * day
-	// One request spends at most this long on fetching details again. The next one goes on with the rest.
-	refreshTime    = 5 * time.Second
+	// One request spends about this long at most on fetching details again. The next one goes on with the rest.
+	refreshTime    = 4 * time.Second
 	refreshWorkers = 10
 	// After this many failures in one request, TMDB counts as down and the rest isn't tried.
 	refreshFailures = 3
-	// How long the popular lists and the names of the genres are used before they are fetched again.
+	// How long the popular lists, the names of the genres and where to watch a movie are used before
+	// they are fetched again. They are kept in memory only.
 	keepPages  = time.Hour
 	keepGenres = day
-	// The most movies and pages kept in memory, at about a kilobyte for each movie.
-	maxKnown = 20_000
-	maxPages = 500
+	keepPlaces = day
+	// The most that is kept in memory, at about a kilobyte for each movie.
+	maxKnown  = 20_000
+	maxPages  = 500
+	maxPlaces = 5_000
 	// The most pages of the popular list fetched at the same time.
 	maxAtOnce = 8
 )
@@ -56,6 +60,8 @@ func (m movie) hasGenre(id int) bool {
 type shelf interface {
 	load(ctx context.Context, ids []int) (map[int]movie, error)
 	save(ctx context.Context, movies []movie) error
+	// drop throws away the details that were fetched before this time.
+	drop(ctx context.Context, before time.Time) error
 }
 
 // library knows about movies. It asks its memory first, then the shelf, then TMDB.
@@ -69,6 +75,7 @@ type library struct {
 	gone   map[int]time.Time // when TMDB said that it has no such movie
 	pages  map[pageKey]page
 	genres genreList
+	places map[int]places
 }
 
 type knownMovie struct {
@@ -90,7 +97,10 @@ type genreList struct {
 }
 
 func newLibrary(tmdb *tmdb, shelf shelf, now func() time.Time) *library {
-	return &library{tmdb: tmdb, shelf: shelf, now: now, known: map[int]knownMovie{}, gone: map[int]time.Time{}, pages: map[pageKey]page{}}
+	return &library{
+		tmdb: tmdb, shelf: shelf, now: now,
+		known: map[int]knownMovie{}, gone: map[int]time.Time{}, pages: map[pageKey]page{}, places: map[int]places{},
+	}
 }
 
 // younger says whether something fetched then is still younger than this age.
@@ -102,13 +112,19 @@ func (l *library) remember(saved bool, movies ...movie) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, m := range movies {
-		if len(l.known) >= maxKnown {
-			for id := range l.known {
-				delete(l.known, id)
-				break
-			}
-		}
+		makeRoom(l.known, maxKnown)
 		l.known[m.ID] = knownMovie{m, saved}
+	}
+}
+
+// makeRoom drops any one entry of a map that holds as many as it may.
+func makeRoom[K comparable, V any](kept map[K]V, most int) {
+	if len(kept) < most {
+		return
+	}
+	for key := range kept {
+		delete(kept, key)
+		return
 	}
 }
 
@@ -131,7 +147,7 @@ func (l *library) fromTMDB(found tmdbMovie, names map[int]string) movie {
 }
 
 // details returns what is known about these movies. One that has no saved details, and that TMDB can't
-// tell about right now, is missing from the answer.
+// tell about right now, is missing from the answer. Each id may be there only once.
 func (l *library) details(ctx context.Context, ids []int) (map[int]movie, error) {
 	found := make(map[int]movie, len(ids))
 	var unknown []int
@@ -168,6 +184,33 @@ func (l *library) details(ctx context.Context, ids []int) (map[int]movie, error)
 		found[m.ID] = m
 	}
 	return found, nil
+}
+
+// tidy throws away the details that are too old to be used, saved ones included. Without it, those of
+// a movie that nobody looks at again would stay forever.
+func (l *library) tidy(ctx context.Context) error {
+	l.mu.Lock()
+	for id, m := range l.known {
+		if !l.younger(m.Fetched, keepDetails) {
+			delete(l.known, id)
+		}
+	}
+	l.mu.Unlock()
+	return l.shelf.drop(ctx, l.now().Add(-keepDetails))
+}
+
+// keepTidy tidies up at once and then every day, until the server stops.
+func (l *library) keepTidy(ctx context.Context) {
+	for {
+		if err := l.tidy(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("throwing away old details: %v", err)
+		}
+		select {
+		case <-time.After(day):
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // refresh fetches as many of these movies from TMDB as it can in a few seconds, and saves them.
@@ -249,10 +292,11 @@ func (l *library) keep(ctx context.Context, id int) error {
 		m = knownMovie{saved[id], true}
 		if !l.younger(m.Fetched, refreshDetails) {
 			answer, err := l.tmdb.movie(ctx, id)
-			if err != nil {
+			if err == nil {
+				m = knownMovie{l.fromTMDB(answer, nil), false}
+			} else if errors.Is(err, errNoMovie) || !l.younger(m.Fetched, keepDetails) {
 				return err
 			}
-			m = knownMovie{l.fromTMDB(answer, nil), false}
 		}
 	}
 	if !m.saved {
@@ -360,9 +404,61 @@ func (l *library) popularPage(ctx context.Context, key pageKey) (page, error) {
 	kept = page{movies, list.TotalPages, l.now()}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.pages) >= maxPages {
-		clear(l.pages)
-	}
+	makeRoom(l.pages, maxPages)
 	l.pages[key] = kept
 	return kept, nil
+}
+
+// search returns the movies that TMDB finds for this text, the best ones first.
+func (l *library) search(ctx context.Context, text string) ([]movie, error) {
+	list, err := l.tmdb.search(ctx, text)
+	if err != nil {
+		return nil, err
+	}
+	return l.fromList(ctx, list.Results)
+}
+
+// places are the services where a movie can be watched in the United States.
+type places struct {
+	stream  []string // with a subscription, free or with ads
+	rent    []string // for rent or for sale
+	link    string   // TMDB's page about it
+	fetched time.Time
+}
+
+func (l *library) placesOf(ctx context.Context, id int) (places, error) {
+	l.mu.Lock()
+	kept, ok := l.places[id]
+	l.mu.Unlock()
+	if ok && l.younger(kept.fetched, keepPlaces) {
+		return kept, nil
+	}
+	found, err := l.tmdb.places(ctx, id)
+	if err != nil {
+		return places{}, err
+	}
+	kept = places{
+		stream:  services(found.Flatrate, found.Free, found.Ads),
+		rent:    services(found.Rent, found.Buy),
+		link:    found.Link,
+		fetched: l.now(),
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	makeRoom(l.places, maxPlaces)
+	l.places[id] = kept
+	return kept, nil
+}
+
+// services returns the names in these lists in TMDB's order, each one once.
+func services(lists ...[]tmdbService) []string {
+	all := slices.Concat(lists...)
+	slices.SortStableFunc(all, func(a, b tmdbService) int { return a.Priority - b.Priority })
+	names := []string{}
+	for _, service := range all {
+		if !slices.Contains(names, service.Name) {
+			names = append(names, service.Name)
+		}
+	}
+	return names
 }

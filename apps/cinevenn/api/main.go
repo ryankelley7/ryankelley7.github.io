@@ -43,12 +43,9 @@ func run() error {
 	defer db.Close()
 
 	store := newStore(db)
-	api := &server{
-		settings: settings,
-		auth:     tokens,
-		store:    store,
-		library:  newLibrary(newTMDB(settings.tmdbURL, settings.tmdbToken), movieShelf{store}, time.Now),
-	}
+	library := newLibrary(newTMDB(settings.tmdbURL, settings.tmdbToken), movieShelf{store}, time.Now)
+	go library.keepTidy(ctx)
+	api := &server{settings: settings, auth: tokens, store: store, library: library}
 	web := &http.Server{
 		Addr:              ":" + settings.port,
 		Handler:           api.handler(),

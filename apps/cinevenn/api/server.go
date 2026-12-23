@@ -59,10 +59,18 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /api/me", s.signedIn(s.join))
 
 	mux.HandleFunc("GET /api/me", s.joined(s.getMe))
+	mux.HandleFunc("POST /api/me/invite", s.joined(s.newInvite))
+	mux.HandleFunc("POST /api/invites/{code}/accept", s.joined(s.acceptInvite))
+	mux.HandleFunc("GET /api/friends/{id}", s.joined(s.getFriend))
+	mux.HandleFunc("DELETE /api/friends/{id}", s.joined(s.deleteFriend))
+	mux.HandleFunc("GET /api/genres", s.joined(s.getGenres))
 	mux.HandleFunc("GET /api/deck", s.joined(s.getDeck))
+	mux.HandleFunc("GET /api/search", s.joined(s.getSearch))
 	mux.HandleFunc("GET /api/marks", s.joined(s.getMarks))
 	mux.HandleFunc("PUT /api/marks/{movie}", s.joined(s.putMark))
 	mux.HandleFunc("DELETE /api/marks/{movie}", s.joined(s.deleteMark))
+	mux.HandleFunc("GET /api/matches", s.joined(s.getMatches))
+	mux.HandleFunc("GET /api/movies/{movie}/where", s.joined(s.getPlaces))
 
 	mux.HandleFunc("/", s.signedIn(func(http.ResponseWriter, *http.Request, account) error { return errNotFound }))
 	return s.allowPages(mux)

@@ -32,7 +32,8 @@ type tmdb struct {
 }
 
 const (
-	tmdbTimeout = 5 * time.Second
+	// The page gives up on the API after ten seconds, and by then it should know that TMDB is to blame.
+	tmdbTimeout = 4 * time.Second
 	tmdbSpacing = 25 * time.Millisecond
 	// TMDB refuses to show any list beyond this page.
 	tmdbLastPage = 500
@@ -83,6 +84,36 @@ func (t *tmdb) popular(ctx context.Context, genre, page int) (tmdbList, error) {
 	var list tmdbList
 	err := t.get(ctx, path, query, &list)
 	return list, err
+}
+
+func (t *tmdb) search(ctx context.Context, text string) (tmdbList, error) {
+	var list tmdbList
+	err := t.get(ctx, "/search/movie", url.Values{"query": {text}, "include_adult": {"false"}}, &list)
+	return list, err
+}
+
+// tmdbPlaces are the services that offer a movie in one country, by how they offer it.
+type tmdbPlaces struct {
+	Link     string        `json:"link"`
+	Flatrate []tmdbService `json:"flatrate"`
+	Free     []tmdbService `json:"free"`
+	Ads      []tmdbService `json:"ads"`
+	Rent     []tmdbService `json:"rent"`
+	Buy      []tmdbService `json:"buy"`
+}
+
+type tmdbService struct {
+	Name     string `json:"provider_name"`
+	Priority int    `json:"display_priority"`
+}
+
+// places returns where a movie can be watched in the United States.
+func (t *tmdb) places(ctx context.Context, id int) (tmdbPlaces, error) {
+	var found struct {
+		Results map[string]tmdbPlaces `json:"results"`
+	}
+	err := t.get(ctx, fmt.Sprintf("/movie/%d/watch/providers", id), nil, &found)
+	return found.Results["US"], err
 }
 
 func (t *tmdb) genres(ctx context.Context) ([]genre, error) {

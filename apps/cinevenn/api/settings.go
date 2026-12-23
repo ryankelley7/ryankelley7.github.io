@@ -28,9 +28,9 @@ func readSettings(get func(string) string) (settings, error) {
 		tmdbToken: strings.TrimSpace(get("TMDB_TOKEN")),
 		tmdbURL:   strings.TrimSuffix(get("TMDB_BASE_URL"), "/"),
 	}
-	for name, value := range map[string]string{"FIREBASE_PROJECT_ID": s.project, "OWNER_EMAIL": s.owner, "TMDB_TOKEN": s.tmdbToken} {
-		if value == "" {
-			return s, fmt.Errorf("%s is not set", name)
+	for _, needed := range [][2]string{{"FIREBASE_PROJECT_ID", s.project}, {"OWNER_EMAIL", s.owner}, {"TMDB_TOKEN", s.tmdbToken}} {
+		if needed[1] == "" {
+			return s, fmt.Errorf("%s is not set", needed[0])
 		}
 	}
 	// With the Auth emulator, tokens are not signed, so anyone could write their own.

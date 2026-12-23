@@ -1,10 +1,13 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // movieAnswer is the Movie of SPEC.md's contract.
@@ -109,25 +112,142 @@ func (s *server) setMark(w http.ResponseWriter, r *http.Request, me person, id i
 	return reply(w, r, http.StatusOK, answer)
 }
 
+func (s *server) getGenres(w http.ResponseWriter, r *http.Request, _ person) error {
+	all, err := s.library.allGenres(r.Context())
+	if err != nil {
+		return err
+	}
+	return reply(w, r, http.StatusOK, map[string][]genre{"genres": all})
+}
+
+type foundAnswer struct {
+	movieAnswer
+	Mark *string `json:"mark"`
+}
+
+// longestSearch is longer than any title a person types.
+const longestSearch = 200
+
+func (s *server) getSearch(w http.ResponseWriter, r *http.Request, me person) error {
+	found := []foundAnswer{}
+	if text := strings.TrimSpace(r.URL.Query().Get("q")); text != "" && len(text) <= longestSearch {
+		movies, err := s.library.search(r.Context(), text)
+		if err != nil {
+			return err
+		}
+		all, err := s.store.marksOf(r.Context(), me.ID)
+		if err != nil {
+			return err
+		}
+		for _, m := range movies {
+			answer := foundAnswer{movieAnswer: m.answer()}
+			if mark, ok := all[0][m.ID]; ok {
+				answer.Mark = &mark.kind
+			}
+			found = append(found, answer)
+		}
+	}
+	return reply(w, r, http.StatusOK, map[string][]foundAnswer{"movies": found})
+}
+
+func (s *server) getPlaces(w http.ResponseWriter, r *http.Request, _ person) error {
+	id, err := movieID(r)
+	if err != nil {
+		return err
+	}
+	found, err := s.library.placesOf(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	var link *string
+	if found.link != "" && len(found.stream)+len(found.rent) > 0 {
+		link = &found.link
+	}
+	return reply(w, r, http.StatusOK, map[string]any{"stream": found.stream, "rent": found.rent, "link": link})
+}
+
 const deckSize = 20
 
+// getDeck deals the movies that friends want first, and then the popular ones.
 func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) error {
 	genre, used, err := deckQuery(r)
 	if err != nil {
 		return err
 	}
-	all, err := s.store.marksOf(r.Context(), me.ID)
+	theirs, err := s.store.friendsOf(r.Context(), me)
+	if err != nil {
+		return err
+	}
+	uids := []string{me.ID}
+	for _, friend := range theirs {
+		uids = append(uids, friend.ID)
+	}
+	all, err := s.store.marksOf(r.Context(), uids...)
 	if err != nil {
 		return err
 	}
 	for id := range all[0] {
 		used[id] = true
 	}
-	deck, err := s.library.popular(r.Context(), genre, deckSize, used)
+	deck, err := s.wantedByFriends(r.Context(), all[1:], genre, used)
 	if err != nil {
 		return err
 	}
+	if len(deck) < deckSize {
+		popular, err := s.library.popular(r.Context(), genre, deckSize-len(deck), used)
+		// While TMDB is down, what friends want still shows from its saved details.
+		if err != nil && len(deck) == 0 {
+			return err
+		}
+		deck = append(deck, popular...)
+	}
 	return reply(w, r, http.StatusOK, map[string]any{"movies": answers(deck)})
+}
+
+// wantedByFriends returns up to one deck of movies that these friends want and that aren't in `used`,
+// and adds them to it. The movies that the most friends want come first, then the newest marks. One
+// without details is left out, because a card with nothing on it helps nobody.
+func (s *server) wantedByFriends(ctx context.Context, theirs []marks, genre int, used map[int]bool) ([]movie, error) {
+	wanted := wantedBy(theirs)
+	newest := map[int]time.Time{}
+	var ids []int
+	for id, who := range wanted {
+		if used[id] {
+			continue
+		}
+		ids = append(ids, id)
+		for _, friend := range who {
+			if at := theirs[friend][id].at; at.After(newest[id]) {
+				newest[id] = at
+			}
+		}
+	}
+	slices.SortFunc(ids, func(a, b int) int {
+		return cmp.Or(len(wanted[b])-len(wanted[a]), newest[b].Compare(newest[a]), a-b)
+	})
+
+	var deck []movie
+	enough := time.Now().Add(refreshTime)
+	for some := range slices.Chunk(ids, 100) {
+		details, err := s.library.details(ctx, some)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range some {
+			m, ok := details[id]
+			if !ok || genre != 0 && !m.hasGenre(genre) {
+				continue
+			}
+			used[id] = true
+			if deck = append(deck, m); len(deck) == deckSize {
+				return deck, nil
+			}
+		}
+		if time.Now().After(enough) {
+			break
+		}
+	}
+	return deck, nil
 }
 
 // deckQuery reads the genre, 0 for any, and the movies to leave out.

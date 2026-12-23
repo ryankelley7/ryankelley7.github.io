@@ -186,6 +186,74 @@ func (s *store) befriend(tx *firestore.Transaction, uid, friend string) error {
 	return tx.Update(s.people.Doc(uid), []firestore.Update{{Path: "friends", Value: firestore.ArrayUnion(friend)}})
 }
 
+// accept connects this person with the one whose invite code this is, and returns the new friend.
+func (s *store) accept(ctx context.Context, uid, code string) (person, error) {
+	var host person
+	err := s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) (err error) {
+		if host, err = firstPerson(tx.Documents(s.invited(code))); err != nil {
+			return err
+		}
+		if host.ID == uid {
+			return errOwnInvite
+		}
+		if err := s.befriend(tx, host.ID, uid); err != nil {
+			return err
+		}
+		return s.befriend(tx, uid, host.ID)
+	}, attempts)
+	return host, err
+}
+
+// unfriend takes each of these people off the other's list. The other's account may be gone.
+func (s *store) unfriend(ctx context.Context, uid, other string) error {
+	return s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		snap, err := existing(tx.Get(s.people.Doc(other)))
+		if err != nil {
+			return err
+		}
+		if snap != nil {
+			if err := tx.Update(snap.Ref, []firestore.Update{{Path: "friends", Value: firestore.ArrayRemove(uid)}}); err != nil {
+				return err
+			}
+		}
+		return tx.Update(s.people.Doc(uid), []firestore.Update{{Path: "friends", Value: firestore.ArrayRemove(other)}})
+	}, attempts)
+}
+
+// newInvite replaces this person's invite code, which stops the old link from working.
+func (s *store) newInvite(ctx context.Context, uid string) (string, error) {
+	code := rand.Text()
+	_, err := s.people.Doc(uid).Update(ctx, []firestore.Update{{Path: "invite", Value: code}})
+	return code, err
+}
+
+// friendsWith returns the people with these ids, in the same order. Unless all of them are friends of
+// this person, it returns errNotFound, which says nothing about who else there is.
+func (s *store) friendsWith(ctx context.Context, me person, ids []string) ([]person, error) {
+	for _, id := range ids {
+		if !me.has(id) {
+			return nil, errNotFound
+		}
+	}
+	snaps, err := s.getAll(ctx, s.people, ids)
+	if err != nil {
+		return nil, err
+	}
+	found := make([]person, len(snaps))
+	for index, snap := range snaps {
+		if !snap.Exists() {
+			return nil, errNotFound
+		}
+		if found[index], err = readPerson(snap); err != nil {
+			return nil, err
+		}
+		if !friends(me, found[index]) {
+			return nil, errNotFound
+		}
+	}
+	return found, nil
+}
+
 const (
 	want = "want"
 	seen = "seen"
@@ -346,4 +414,36 @@ func (s movieShelf) save(ctx context.Context, movies []movie) error {
 		}
 	}
 	return nil
+}
+
+// drop deletes in steps, because there can be thousands.
+func (s movieShelf) drop(ctx context.Context, before time.Time) error {
+	for {
+		old, err := s.movies.Where("fetched", "<", before).Limit(500).Documents(ctx).GetAll()
+		if err != nil || len(old) == 0 {
+			return err
+		}
+		writer := s.db.BulkWriter(ctx)
+		jobs := make([]*firestore.BulkWriterJob, 0, len(old))
+		for _, snap := range old {
+			// Details that have been fetched again since the query stay.
+			job, err := writer.Delete(snap.Ref, firestore.LastUpdateTime(snap.UpdateTime))
+			if err != nil {
+				return err
+			}
+			jobs = append(jobs, job)
+		}
+		writer.End()
+		dropped := 0
+		for _, job := range jobs {
+			if _, failed := job.Results(); failed == nil {
+				dropped++
+			} else {
+				err = failed
+			}
+		}
+		if dropped == 0 {
+			return err
+		}
+	}
 }
