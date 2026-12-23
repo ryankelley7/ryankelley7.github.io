@@ -340,6 +340,7 @@ form.buttons {
   font-size: 0.875rem;
   line-height: 1.2;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .mark + .mark {
