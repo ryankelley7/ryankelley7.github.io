@@ -5,7 +5,7 @@ Rules for the whole repo. Each app under `apps/` has its own AGENTS.md with its 
 ## Shared by every app
 
 - `shared/` is the style every app starts from: colours for a light and a dark theme, type, the header with the light and dark switch, and buttons, chips, fields, cards and notices. Use it by default, and add a colour or control to an app only when `shared/` has none that fits. `shared/README.md` says how an app takes it in. A change there changes every app.
-- Every app uses the Node version in the root `.nvmrc`. If `node -v` shows something older, run `nvm use` before any npm command, or `bash scripts/cloud-setup.sh` in a cloud session, which has no nvm.
+- Every app uses the Node version in the root `.nvmrc`. If `node -v` shows something older, run `nvm use` before any npm command, or `bash scripts/cloud-setup.sh` in a cloud session, which doesn't come with that version.
 - Each app's `.claude/settings.json` repeats the `permissions` of the root's, because Claude Code reads the file only from the folder it was started in. Change them together: verify fails if they differ. The Stop hook is only in the root's file, because it acts only in cloud sessions, which start at the root.
 - A tool that scans from the repo root must skip `.claude/worktrees/`, where Claude Code keeps full copies of the repo.
 - `scripts/build-site` is the only place that says which path serves each app. The app's own base path must match it.
@@ -29,9 +29,9 @@ An app's `scripts/verify` is the only place that knows its test, typecheck and l
 
 - Work on a branch and open a pull request. Never push to main, and never force push.
 - Before opening a PR, run verify, then review the diff against the spec in a fresh context: a new session or a subagent that has not seen the implementation discussion.
-- CI reviews each PR at most three times. After the third round, stop patching findings one at a time and rethink the approach with me.
+- CI reviews each PR at most three times. After the third round, stop patching findings one at a time and rethink the approach with me. On a PR that isn't a draft every push uses a round, so don't merge main into it only to keep it up to date: once, right before I merge, is enough.
 - When a review names a bug class, fix every instance of it, not only the line it cites.
 - Read the sensitive paths list in REVIEW.md. If your change touches one, say so in the PR description so I can read that part myself.
-- The `guard` check waits for my approval when a PR changes what the checks look for, or the code that converts saved golf records. Never approve it yourself or work around it, because that wait is how I find out.
+- The `guard` check waits for my approval when a PR changes how the checks run, who can see the golf records or the code that saves them. Never approve it yourself or work around it, because that wait is how I find out.
 - Never read `.env`, `.env.*`, anything under `secrets/` or service-account key files, in any folder, or the Firebase CLI login at `~/.config/configstore/firebase-tools.json`. Each app documents its variable names in its own `env.example`.
 - Never deploy, publish a package or create a release unless I ask for it in the current session.

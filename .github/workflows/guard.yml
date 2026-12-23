@@ -1,12 +1,15 @@
 name: guard
-# Holds a pull request that changes what the checks look for, or code that could lose saved golf records,
-# until I approve it on GitHub. A green `verify` says little when the pull request changed verify.
+# Holds a pull request until I approve it on GitHub, if it changes how the checks run, who can see the golf
+# records or the code that saves them. A green `verify` says little when the pull request changed verify.
 # `pull_request_target` runs this file as it is on main, so a pull request can't switch it off. That is
 # safe only as long as nothing here uses a secret, or checks out or runs the pull request's code.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
+    # One that is pointed at main later has no result here, so it can't be merged before its next push.
+    branches: [main]
 permissions:
+  actions: read
   pull-requests: read
 concurrency:
   group: guard-${{ github.event.pull_request.number }}
@@ -30,11 +33,12 @@ jobs:
           hits=$(while read -r file; do
             case $file in
               # What runs, and what decides if it passes. A * also matches folders below.
-              .github/* | .claude/* | scripts/* | REVIEW.md) ;;
-              apps/*/.claude/* | apps/*/scripts/* | apps/*/package*.json) ;;
+              .* | scripts/* | shared/*.js | REVIEW.md) ;;
+              apps/*/.* | apps/*/scripts/* | apps/*/package*.json) ;;
               apps/*/*.config.* | apps/*/tsconfig*.json) ;;
-              # Who can read and change the golf records, and the code that converts or combines saved ones.
-              apps/nyc-golf/firestore.rules) ;;
+              # Who can read and change the golf records, and the code that saves, converts or combines them.
+              apps/nyc-golf/firestore.rules | apps/nyc-golf/firebase.json) ;;
+              apps/nyc-golf/src/auth/* | apps/nyc-golf/src/group.ts) ;;
               apps/nyc-golf/src/record.ts | apps/nyc-golf/src/merge.ts | apps/nyc-golf/src/sync.ts) ;;
               *) continue ;;
             esac
@@ -43,6 +47,12 @@ jobs:
           if [ -z "$hits" ]; then
             echo "Nothing here needs my approval." >> "$GITHUB_STEP_SUMMARY"
             exit 0
+          fi
+          # GitHub waits only if the environment has a reviewer. Without one the next job would pass by itself.
+          if ! gh api "repos/$GITHUB_REPOSITORY/environments/changes-to-checks" --jq '.protection_rules[].type' |
+            grep -qx required_reviewers; then
+            echo "::error::The environment changes-to-checks has no required reviewer. See The guard in HARNESS.md."
+            exit 1
           fi
           printf 'Read the changes to these files, then approve:\n\n%s\n' "$hits" >> "$GITHUB_STEP_SUMMARY"
           echo "hit=yes" >> "$GITHUB_OUTPUT"
