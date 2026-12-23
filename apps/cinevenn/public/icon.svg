@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- The app's mark: two circles that overlap, as in a Venn diagram. The colours are --accent and
-       --warning-text from shared/base.css. A browser tab follows the device, not the page's switch. -->
+  <!-- The app's mark: two circles that overlap, as in a Venn diagram. The colours are accent, warning-text
+       and bg from shared/base.css. A browser tab follows the device, not the page's switch. -->
   <style>
     .one { fill: #1d5c3f }
     .two { fill: #5c4400 }

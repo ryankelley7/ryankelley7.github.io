@@ -208,31 +208,27 @@
   color: var(--accent);
 }
 
-/* The drawn posters. A poster looks the same in both themes, so they keep the light one's colours. */
+/* The drawn posters */
 
-.drawn {
-  color-scheme: light;
-}
-
-.sea { fill: var(--accent); }
-.wave { fill: var(--on-accent); fill-opacity: 0.18; }
-.paper { fill: var(--card); }
-.fold { fill: none; stroke: var(--edge); stroke-width: 0.8; }
-.line { fill: none; stroke: var(--card); stroke-width: 2.5; }
-.bubble { fill: var(--on-accent); fill-opacity: 0.6; }
-.moon { fill: var(--warning-bg); }
-.sun-sky { fill: var(--warning-bg); }
-.sun { fill: var(--warning-text); fill-opacity: 0.35; }
-.hill { fill: var(--warning-text); fill-opacity: 0.3; }
-.duck { fill: var(--card); stroke: var(--warning-text); stroke-width: 1; }
-.beak { fill: var(--warning-text); }
-.eye { fill: var(--text); }
-.night { fill: var(--error-text); }
-.star { fill: var(--error-bg); }
-.train { fill: var(--error-bg); }
-.window { fill: var(--error-text); fill-opacity: 0.55; }
-.lamp { fill: var(--warning-text); }
-.rail { fill: none; stroke: var(--error-bg); stroke-width: 1.5; }
+.sea { fill: var(--ink-green); }
+.wave { fill: var(--ink-white); fill-opacity: 0.18; }
+.paper { fill: var(--ink-white); }
+.fold { fill: none; stroke: var(--ink-green); stroke-opacity: 0.5; stroke-width: 0.8; }
+.line { fill: none; stroke: var(--ink-white); stroke-width: 2.5; }
+.bubble { fill: var(--ink-white); fill-opacity: 0.6; }
+.moon { fill: var(--ink-cream); }
+.sun-sky { fill: var(--ink-cream); }
+.sun { fill: var(--ink-brown); fill-opacity: 0.35; }
+.hill { fill: var(--ink-brown); fill-opacity: 0.3; }
+.duck { fill: var(--ink-white); stroke: var(--ink-brown); stroke-width: 1; }
+.beak { fill: var(--ink-brown); }
+.eye { fill: var(--ink-brown); }
+.night { fill: var(--ink-red); }
+.star { fill: var(--ink-pink); }
+.train { fill: var(--ink-pink); }
+.window { fill: var(--ink-red); fill-opacity: 0.55; }
+.lamp { fill: var(--ink-brown); }
+.rail { fill: none; stroke: var(--ink-pink); stroke-width: 1.5; }
 
 /* How it works */
 

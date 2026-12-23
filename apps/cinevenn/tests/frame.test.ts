@@ -405,7 +405,25 @@ describe("the controls", () => {
     expect(logo).toEqual({ loaded: true, height: 36 });
     const icon = await page.$eval('link[rel="icon"]', (link) => (link as HTMLLinkElement).href);
     expect(icon).toBe(`${app.origin}/cinevenn/icon.svg`);
-    expect(await page.evaluate(async (icon) => (await fetch(icon)).status, icon)).toBe(200);
+    // Rejects when the file can't be drawn, which a tab would not tell anyone.
+    await page.evaluate(async (icon) => {
+      const image = new Image();
+      image.src = icon;
+      await image.decode();
+    }, icon);
     expect(await count(page, "link", "TMDB")).toBe(1);
+  });
+
+  it("R1: the example's posters look the same in both themes, as real ones do", async () => {
+    const colors = async (theme: string) => {
+      const page = await app.open({ prepare: (page) => page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]) });
+      await find(page, "region", "Example").wait();
+      const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      return { background, posters: await page.$$eval(".drawn *", (parts) => parts.map((part) => [getComputedStyle(part).fill, getComputedStyle(part).stroke])) };
+    };
+    const [light, dark] = [await colors("light"), await colors("dark")];
+    expect(dark.background).not.toBe(light.background);
+    expect(light.posters.length).toBeGreaterThan(20);
+    expect(dark.posters).toEqual(light.posters);
   });
 });
