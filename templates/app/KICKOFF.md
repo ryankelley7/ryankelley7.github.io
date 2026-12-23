@@ -44,8 +44,9 @@ For a read-only request, propose the spec in chat and skip file creation.
    the root `scripts/build-site` and list the app in the root README.
    For npm, commit the lockfile. If using another toolchain, show the
    install and build changes needed in both root scripts and the CI and
-   deploy workflows. A deny rule protects the root's `scripts/verify`, so I
-   make that part myself. Check the stack's entries in the root .gitignore.
+   deploy workflows. Deny rules protect the root's `scripts/verify` and
+   `ci.yml`, so I make those parts myself. Check the stack's entries in the
+   root .gitignore.
 4. Add an app section to the sensitive paths in REVIEW.md for access
    controls, deployment settings and migrations. Document variable names
    with fake values in env.example. If the stack introduces new secret file
@@ -63,7 +64,7 @@ For a read-only request, propose the spec in chat and skip file creation.
 Have a fresh reviewer compare the full diff with the spec and REVIEW.md.
 Report evidence per acceptance case, unresolved gaps and sensitive paths.
 Follow the repo's PR process within the permissions for this task. Merging to
-main deploys the site. Leave merging and deployment to me.
+main deploys the site, so merge only when the root AGENTS.md allows it.
 
 Once I've checked the deployed app, link it from the hub in a separate PR.
 Add the project file under `apps/toastsite/src/content/projects/` and update

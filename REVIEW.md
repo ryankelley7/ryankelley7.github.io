@@ -27,7 +27,7 @@ What failure means here: someone loses saved golf records, someone outside the g
 
 ## Sensitive paths
 
-A reviewer lists every changed file under these paths in the summary. I read those changes myself before merging, whatever the review says.
+A reviewer lists every changed file under these paths in the summary. An agent may merge before I've read them, so that list is how I find what to read.
 
 - `.github/` (CI, the review workflow, the deploy workflow, the branch ruleset)
 - `scripts/` at the root (which apps get checked and with which tools, and what gets deployed where), and every app's `scripts/verify`

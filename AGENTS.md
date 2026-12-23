@@ -25,7 +25,7 @@ Use `templates/project-workflow/SKILL.md` for the handoff between planning, buil
 
 Run `./scripts/verify` from the repo root and show its output before saying work is done. In a cloud session run `bash scripts/check.sh` instead: it installs the Node and Java that verify needs and a cloud machine lacks, then runs verify. If it fails, or you could not run it, say so and do not describe the work as finished.
 
-Acceptance tests for a task I hand over go in `apps/NAME/tests/acceptance/`, where verify runs them. A project thread writes them in their own pull request, because a deny rule blocks that folder everywhere else. Once I've merged them they say what done means, so never change them: if one is wrong, say which and why.
+Acceptance tests for a task I hand over go in `apps/NAME/tests/acceptance/`, where verify runs them. A project thread writes them in their own pull request, because a deny rule blocks that folder everywhere else, and I merge that one myself. From then on they say what done means, so never change them: if one is wrong, say which and why.
 
 An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` or `scripts/check.sh`, and nothing stack-specific.
 
@@ -33,11 +33,14 @@ An app's `scripts/verify` is the only place that knows its test, typecheck and l
 
 - Work on a branch and open a pull request. Never push to main, and never force push.
 - Before opening a PR, run verify, then review the diff against the spec in a fresh context: a new session or a subagent that has not seen the implementation discussion.
-- CI reviews each PR at most three times. After the third round, stop patching findings one at a time and rethink the approach with me. On a PR that isn't a draft every push uses a round, so don't merge main into it only to keep it up to date: once, right before I merge, is enough.
+- CI reviews each PR at most three times. After the third round, stop patching findings one at a time and rethink the approach with me. On a PR that isn't a draft every push uses a round, so keep it a draft until the work is finished.
 - When a review names a bug class, fix every instance of it, not only the line it cites.
 - Read the sensitive paths list in REVIEW.md. If your change touches one, say so in the PR description so I can read that part myself.
 - Never read `.env`, `.env.*`, `*.pem` or `*.key` files, anything under `secrets/` or service-account key files, in any folder, or the Firebase CLI login at `~/.config/configstore/firebase-tools.json`. Each app documents its variable names in its own `env.example`.
 - Never deploy, publish a package or create a release unless I ask for it in the current session.
-- Never merge a pull request, because a merge is live within about a minute. Merging is mine.
+- You may merge your own pull request once `verify` and `review` have passed on its last commit and every finding is fixed or answered. Mark it ready first and wait for that review: a draft isn't reviewed, and GitHub counts a skipped review as passed.
+- A merge is live within about a minute. So never loosen a check to get there, and leave the merge to me when something has to come from me first, such as a manual check in the spec or deploying changed `firestore.rules`.
 - Never throw away uncommitted changes or delete live data, because neither can be undone. To get changes out of the way use `git stash`, and to unstage a file use `git reset FILE`.
-- Deny rules block the usual commands for all of this, except in threads of a Claude Code Project, which don't load them. If a rule stops you, tell me what you wanted to do instead of finding another way.
+- Ask me before you delete anything on GitHub or change its settings, unless I asked for exactly that in the current session.
+- In Claude Code, `.claude/settings.json` blocks the usual commands for what is forbidden here, and makes you wait for my OK before you delete on GitHub or change its branch rules. Threads of a Claude Code Project don't load it. If a rule stops you, tell me what you wanted to do instead of finding another way.
+- In a cloud session, commit and push before you ask me something. I may answer hours later, and by then the machine can be gone with everything you hadn't pushed.
