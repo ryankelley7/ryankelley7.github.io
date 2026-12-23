@@ -3,5 +3,6 @@
    TMDB's own logo. */
 
 :root {
+  --clear: transparent; /* no colour, where a poster fades into its card */
   --shade: light-dark(#00000066, #000000a6); /* what a window over the page darkens */
 }

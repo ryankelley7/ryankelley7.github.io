@@ -16,8 +16,8 @@ export default defineConfig(({ command, mode }) => ({
   optimizeDeps: { entries: ["index.html"] },
   server: { watch: { ignored: (path: string) => path.startsWith(agentWorktrees) } },
   test: {
-    // The acceptance tests need the Firebase emulators, so they run with a config of their own.
-    exclude: [...configDefaults.exclude, ".claude/worktrees/**", "tests/acceptance/**"],
+    // These two need the Firebase emulators, so each runs with a config of its own.
+    exclude: [...configDefaults.exclude, ".claude/worktrees/**", "tests/acceptance/**", "tests/emulators/**"],
     // CI already rejects a leftover .only; reject it locally too so verify gives the same answer.
     allowOnly: false,
     // The tests in tests/ drive a real Chrome, which can be slow to get going on a busy machine.

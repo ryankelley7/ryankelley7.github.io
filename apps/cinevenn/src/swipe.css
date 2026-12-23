@@ -74,7 +74,7 @@
 .card-text {
   position: relative;
   padding: 4rem 1rem 0.75rem;
-  background: linear-gradient(transparent, var(--card) 3.5rem);
+  background: linear-gradient(var(--clear), var(--card) 3.5rem);
 }
 
 .card-text h2 {
@@ -129,7 +129,7 @@
   @container stage (height < 14rem) {
     .card-text {
       padding-top: 2rem;
-      background: linear-gradient(transparent, var(--card) 1.75rem);
+      background: linear-gradient(var(--clear), var(--card) 1.75rem);
     }
 
     .overview {
@@ -206,7 +206,7 @@
 
 .action-undo,
 .action-skip {
-  border-color: transparent;
+  border-color: var(--clear);
   background: none;
   color: var(--muted);
 }
