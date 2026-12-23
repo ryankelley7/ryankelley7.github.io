@@ -1,4 +1,4 @@
-import type { Api, Mark, Movie } from "./api";
+import { type Api, codeOf, type Mark, type Movie } from "./api";
 import { notSaved } from "./notices";
 import type { Saver } from "./saver";
 import type { Troubles } from "./troubles";
@@ -7,11 +7,26 @@ import type { Troubles } from "./troubles";
 interface Step {
   movie: Movie;
   mark: Mark | null;
-  /** Whether the API has the mark. */
-  saved: boolean;
-  /** The mark the movie had before, known once this one is saved. */
-  before: Mark | null;
 }
+
+/** A change of a movie's mark: a new one, or null when one is taken back. */
+interface Change {
+  id: number;
+  mark: Mark | null;
+}
+
+/** What is known about the mark of a movie that was marked here. */
+interface Known {
+  /** The mark it had before that, such as one from another device. Taking a mark back leads to this one. */
+  before: Mark | null;
+  /** What the API may have now: first what it told last, then every change since that got no clear answer. */
+  now: (Mark | null)[];
+  /** The last change that was made here. */
+  last: Change | null;
+}
+
+/** After these the API may have made the change all the same. After any other error it hasn't. */
+const UNCLEAR = ["unreachable", "server"];
 
 /** With fewer movies than this left, the next ones are fetched. */
 const LOW = 8;
@@ -32,12 +47,15 @@ export class Deck {
   /** The movies at the front whose marks could not be saved, in the order they were marked. */
   private returned: Movie[] = [];
   private readonly skipped = new Set<number>();
-  /** The movies whose marks are on their way to the API. */
-  private readonly saving = new Set<number>();
+  /** The changes on their way to the API. */
+  private readonly changes = new Set<Change>();
+  private readonly known = new Map<number, Known>();
   /** The movies marked since the last request for more, which its answer can still hold. */
   private readonly marked = new Set<number>();
   private request = 0;
   private loading = false;
+  /** A movie lost its mark since the last request for more, whose answer can't know that. */
+  private reopened = false;
 
   constructor(
     private readonly api: Api,
@@ -63,10 +81,8 @@ export class Deck {
       for (let added = 0; !added && !this.over; ) {
         const movies = await this.next();
         if (request !== this.request) return;
-        const fresh = movies.filter(({ id }) => !this.has(id) && !this.skipped.has(id) && !this.marked.has(id));
-        this.cards.push(...fresh);
-        added = fresh.length;
-        this.over = movies.length === 0;
+        for (const movie of movies) added += Number(this.deal(movie));
+        this.over = !movies.length && !this.reopened;
       }
     } catch (error) {
       if (request !== this.request) return;
@@ -74,6 +90,17 @@ export class Deck {
     }
     this.loading = false;
     this.onChange?.();
+  }
+
+  /** Takes a movie from the API into the deck, unless something was done with it since it was asked for. */
+  private deal(movie: Movie): boolean {
+    const { id } = movie;
+    if (this.has(id) || this.skipped.has(id) || this.marked.has(id)) return false;
+    // It has no mark, whatever was known or said about that before.
+    this.known.delete(id);
+    if (this.troubles.of(id)?.mark === null) this.troubles.settle(id);
+    this.cards.push(movie);
+    return true;
   }
 
   /** Starts over with this genre, or with all of them. */
@@ -110,9 +137,10 @@ export class Deck {
   skip(): void {
     const movie = this.card;
     if (!movie) return;
-    this.take(movie);
+    this.remove(movie.id);
     this.skipped.add(movie.id);
-    this.last = { movie, mark: null, saved: false, before: null };
+    this.last = { movie, mark: null };
+    this.letGo(movie);
     void this.fill();
     this.onChange?.();
   }
@@ -122,15 +150,38 @@ export class Deck {
     if (this.last) this.takeBack(this.last);
   }
 
-  /** Follows a change of a mark on another page. A movie that is marked there is left out here. */
-  changed(id: number, mark: Mark | null): void {
-    // Undo would put back what was there before that change.
+  /** Follows a change that another page makes now. It comes on top of whatever was done with that movie here. */
+  follow(id: number, mark: Mark | null, saved: Promise<unknown>): void {
+    if (this.last?.movie.id === id) this.last = null;
+    this.known.delete(id);
+    saved.then(
+      () => this.changed(id, mark),
+      () => undefined,
+    );
+    this.onChange?.();
+  }
+
+  /** Another page has saved this. A movie that is marked now is left out here. */
+  private changed(id: number, mark: Mark | null): void {
+    const known = this.known.get(id);
+    if (known) {
+      // It was marked here in the meantime, and that comes on top.
+      known.before = mark;
+      known.now = [mark];
+      return;
+    }
     if (this.last?.movie.id === id) this.last = null;
     if (mark) {
       this.marked.add(id);
       this.remove(id);
-    } else this.over = false; // This movie can be dealt again.
+    } else this.reopen();
     this.goOn();
+  }
+
+  /** A movie has no mark any more, so it can be dealt again. */
+  private reopen(): void {
+    this.over = false;
+    this.reopened = true;
   }
 
   /** After a change from another page. The page that shows the deck may need the next movies. */
@@ -145,8 +196,9 @@ export class Deck {
 
   private async next(): Promise<Movie[]> {
     this.marked.clear();
+    this.reopened = false;
     // What the API can't know: the movies that were skipped or wait here, and marks still on their way.
-    const skip = [...new Set([...this.skipped, ...this.saving, ...this.cards.map(({ id }) => id)])];
+    const skip = [...new Set([...this.skipped, ...[...this.changes, ...this.cards].map(({ id }) => id)])];
     const query = new URLSearchParams({ ...(this.genre === null ? {} : { genre: String(this.genre) }), ...(skip.length ? { skip: skip.join(",") } : {}) });
     return (await this.api<{ movies: Movie[] }>("GET", `/deck?${query}`)).movies;
   }
@@ -156,26 +208,13 @@ export class Deck {
     this.returned = this.returned.filter((movie) => movie.id !== id);
   }
 
-  /** Takes a movie off the deck. Whatever was wrong with it is settled by what happens next. */
-  private take({ id }: Movie): void {
-    this.remove(id);
-    this.troubles.settle(id);
-  }
-
   private save(movie: Movie, mark: Mark): void {
-    const step: Step = { movie, mark, saved: false, before: null };
-    this.take(movie);
+    const step: Step = { movie, mark };
+    this.remove(movie.id);
+    this.troubles.settle(movie.id);
     this.last = step;
     this.marked.add(movie.id);
-    this.saving.add(movie.id);
-    this.saver
-      .run(async () => {
-        // Noted here and not once this has settled, because an Undo that waits behind it runs first.
-        step.before = await this.saver.send(movie.id, mark);
-        step.saved = true;
-      })
-      .catch((error: unknown) => this.putBack(step, mark, error))
-      .finally(() => this.saving.delete(movie.id));
+    this.send({ id: movie.id, mark }, (error) => this.putBack(step, mark, error));
     void this.fill();
     this.onChange?.();
   }
@@ -184,37 +223,90 @@ export class Deck {
   private putBack(step: Step, mark: Mark, error: unknown): void {
     const { movie } = step;
     if (this.last === step) this.last = null;
-    // Undo has brought it back already, and nothing is left to save.
-    if (this.has(movie.id)) return;
-    this.marked.delete(movie.id);
     this.returned.push(movie);
     const back = new Set(this.returned.map(({ id }) => id));
     this.cards = [...this.returned, ...this.cards.filter(({ id }) => !back.has(id))];
-    this.troubles.add({ movie, words: notSaved(movie, mark, error), retry: () => this.save(movie, mark) });
+    this.troubles.add({ movie, mark, words: notSaved(movie, mark, error), retry: () => this.save(movie, mark) });
     this.onChange?.();
   }
 
   private takeBack(step: Step): void {
-    const { movie } = step;
+    const { movie, mark } = step;
     this.last = null;
-    this.take(movie);
+    this.remove(movie.id);
     this.skipped.delete(movie.id);
-    this.marked.delete(movie.id);
     this.cards = [movie, ...this.cards];
+    if (mark) {
+      this.troubles.settle(movie.id);
+      this.restore(movie, step);
+    }
     this.onChange?.();
-    if (step.mark === null) return;
+  }
+
+  /**
+   * A skipped movie has no mark from here. One that could not be saved is settled by the skip, but it has to
+   * go when it is there all the same, because only the answer got lost.
+   */
+  private letGo(movie: Movie): void {
+    // The page still says that a mark could not be taken back, with a button that tries again.
+    if (this.troubles.of(movie.id)?.mark === null) return;
+    this.troubles.settle(movie.id);
+    const known = this.known.get(movie.id);
+    if (known && !(known.last && this.changes.has(known.last))) this.restore(movie, null);
+  }
+
+  /** Takes back the marks that were given here. `step` is the one that the person asks to take back. */
+  private restore(movie: Movie, step: Step | null): void {
+    const { id } = movie;
+    this.send({ id, mark: null }, (error, { before, now }) => {
+      // No mark ever got there.
+      if (now.every((mark) => mark === before)) return;
+      const there = now[0] !== before;
+      // Nobody asked, and as far as anyone knows there is no mark.
+      if (!step && !there) return;
+      // The mark is still there, so the movie goes again.
+      const goes = step && there && this.has(id);
+      if (goes) {
+        this.remove(id);
+        this.last = step;
+      }
+      this.troubles.add({ movie, mark: before, words: notSaved(movie, before, error), retry: () => (goes ? this.takeBack(step) : this.restore(movie, step)) });
+      this.onChange?.();
+    });
+  }
+
+  /** Sends a change to the API after the ones before it. `failed` hears of an error, unless something else was done with the movie since. */
+  private send(change: Change, failed: (error: unknown, known: Known) => void): void {
+    const { id, mark } = change;
+    const known = this.known.get(id) ?? { before: null, now: [null], last: null };
+    this.known.set(id, known);
+    known.last = change;
+    this.changes.add(change);
     this.saver
       .run(async () => {
-        // A mark that could not be saved leaves nothing to take back.
-        if (step.saved) await this.saver.send(movie.id, step.before);
+        const next = mark ?? known.before;
+        // There is nothing to take back.
+        if (!mark && known.now.every((other) => other === next)) return;
+        try {
+          const replaced = await this.saver.send(id, next);
+          // A mark that nothing here explains comes from another device.
+          if (mark && !known.now.includes(replaced)) known.before = replaced;
+          known.now = [next];
+        } catch (error) {
+          if (UNCLEAR.includes(codeOf(error))) known.now = [...known.now, next];
+          throw error;
+        }
       })
-      .catch((error: unknown) => {
-        // The mark is still there, so the movie goes again, unless the person has marked it anew.
-        if (!step.saved || !this.has(movie.id)) return;
-        this.changed(movie.id, step.mark);
-        this.last ??= step;
-        this.troubles.add({ movie, words: notSaved(movie, step.before, error), retry: () => this.takeBack(step) });
-        this.onChange?.();
-      });
+      .finally(() => this.changes.delete(change))
+      .then(
+        () => {
+          if (mark || this.has(id) || this.skipped.has(id)) return;
+          this.reopen();
+          this.goOn();
+        },
+        (error: unknown) => {
+          if (this.known.get(id)?.last === change) failed(error, known);
+        },
+      );
   }
 }

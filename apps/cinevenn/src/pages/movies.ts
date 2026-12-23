@@ -66,17 +66,18 @@ export function moviesPage(session: Session): View {
     changes += 1;
     troubles.settle(movie.id);
     rows.get(movie.id)?.update();
+    const saved = saver.set(movie.id, mark);
+    deck.follow(movie.id, mark, saved);
     try {
-      await saver.set(movie.id, mark);
+      await saved;
       // This one goes on top of an earlier one that failed while it was waiting.
       troubles.settle(movie.id);
       for (const [kind] of LISTS) lists[kind] = lists[kind].filter(({ id }) => id !== movie.id);
       if (mark) lists[mark] = [movie, ...lists[mark]];
       found = found && found.map((other) => (other.id === movie.id ? { ...other, mark } : other));
-      deck.changed(movie.id, mark);
       says.textContent = mark ? `${titleOf(movie)} is marked as ${MARK_NAMES[mark]}.` : `The mark on ${titleOf(movie)} is removed.`;
     } catch (error) {
-      troubles.add({ movie, words: notSaved(movie, mark, error), retry: () => void save(movie, mark, button) });
+      troubles.add({ movie, mark, words: notSaved(movie, mark, error), retry: () => void save(movie, mark, button) });
     }
     // Another button may have been pressed meanwhile, which is saved next.
     if (saving.get(movie.id) === mine) saving.delete(movie.id);

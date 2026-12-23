@@ -32,7 +32,7 @@ export class Saver {
       await this.api("DELETE", `/marks/${id}`);
       return null;
     }
-    return (await this.api<{ before: Mark | null }>("PUT", `/marks/${id}`, { mark })).before;
+    return (await this.api<{ before?: Mark | null }>("PUT", `/marks/${id}`, { mark })).before ?? null;
   }
 
   /** Resolves once every mark made so far is saved or has failed, so that what is read next is complete. */

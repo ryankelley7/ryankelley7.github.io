@@ -15,6 +15,8 @@ async function deckOf(count: number) {
   const marks = new Map<number, Mark>();
   const requests: string[] = [];
   let broken: string | null = null;
+  /** Whether the API makes a change although its answer gets lost. */
+  let made = false;
   /** What the next answers wait for. */
   let hold: Promise<void> = Promise.resolve();
   const api: Api = async <T>(method: string, path: string, body?: unknown) => {
@@ -25,15 +27,13 @@ async function deckOf(count: number) {
     const all = Array.from({ length: count }, (_, index) => index + 1);
     const left = all.filter((id) => !marks.has(id) && !skip.includes(id) && (!searchParams.has("genre") || id % 2 === 0));
     await hold;
-    if (broken) throw new ApiError(broken);
+    if (broken && !made) throw new ApiError(broken);
     const id = Number(pathname.split("/")[2]);
-    if (method === "PUT") {
-      const before = marks.get(id) ?? null;
-      marks.set(id, mark as Mark);
-      return { before } as T;
-    }
-    if (method === "DELETE") return void marks.delete(id) as T;
-    return { movies: left.slice(0, 5).map(movie) } as T;
+    const before = marks.get(id) ?? null;
+    if (mark) marks.set(id, mark);
+    else if (method === "DELETE") marks.delete(id);
+    if (broken) throw new ApiError(broken);
+    return (method === "GET" ? { movies: left.slice(0, 5).map(movie) } : { before }) as T;
   };
   const troubles = new Troubles();
   const deck = new Deck(api, new Saver(api), troubles);
@@ -43,8 +43,26 @@ async function deckOf(count: number) {
     troubles,
     marks,
     requests,
+    /** The changes that were sent. */
+    changes: () => requests.filter((request) => !request.startsWith("GET")),
     ids: () => deck.cards.map(({ id }) => id),
-    breakApi: (code: string | null = "unreachable") => (broken = code),
+    breakApi: (code: string | null = "unreachable") => {
+      broken = code;
+      made = false;
+    },
+    /** From here on the API does what it's asked, but the page never hears of it. */
+    loseAnswers: () => {
+      broken = "unreachable";
+      made = true;
+    },
+    /** Marks a movie on another page, or clears it there. */
+    elsewhere: async (id: number, mark: Mark | null) => {
+      if (mark) marks.set(id, mark);
+      else marks.delete(id);
+      const saved = Promise.resolve();
+      deck.follow(id, mark, saved);
+      await saved;
+    },
     /** Keeps every answer back until the function it returns is called. */
     pause: () => {
       let release = () => undefined as void;
@@ -69,6 +87,25 @@ describe("dealing", () => {
     expect(marks.size).toBe(16);
   });
 
+  it("R7: doesn't deal a movie again that was marked, brought back and marked once more", async () => {
+    const { deck, pause, ids } = await deckOf(30);
+    // Each change waits for an answer of its own.
+    const releases = [pause()];
+    deck.mark("want");
+    deck.undo();
+    deck.mark("want");
+    releases.push(pause());
+    releases[0]?.();
+    await settle();
+    // The first mark is saved and the second one isn't. The deck runs low.
+    for (let count = 0; count < 9; count += 1) deck.skip();
+    releases[1]?.();
+    await settle();
+    await settle();
+    expect(ids().length).toBeGreaterThan(0);
+    expect(ids()).not.toContain(1);
+  });
+
   it("R5: doesn't deal a movie again whose mark is still on its way", async () => {
     const { deck, pause, ids } = await deckOf(12);
     const release = pause();
@@ -80,6 +117,69 @@ describe("dealing", () => {
     expect(ids()).not.toContain(1);
     expect(ids()).not.toContain(2);
     expect(new Set(ids()).size).toBe(ids().length);
+  });
+
+  it("R7: doesn't deal a movie again that was skipped while the answer was on its way", async () => {
+    const { deck, marks, pause, ids } = await deckOf(12);
+    deck.mark("want");
+    await settle();
+    // Its mark is cleared on another device, so this answer holds it.
+    marks.delete(1);
+    const release = pause();
+    const filled = deck.fill();
+    deck.undo();
+    deck.skip();
+    release();
+    await filled;
+    expect(ids()).not.toContain(1);
+    expect(new Set(ids()).size).toBe(ids().length);
+  });
+
+  it("R7: goes by the API when it deals a movie again that was marked here", async () => {
+    const { deck, marks, troubles, changes, loseAnswers, breakApi } = await deckOf(9);
+    deck.mark("want");
+    await settle();
+    // Another device clears the mark, and the same one can be given again.
+    marks.delete(1);
+    await deck.choose(null);
+    expect(deck.card?.id).toBe(1);
+    deck.mark("want");
+    await settle();
+    expect(marks.get(1)).toBe("want");
+    // It is taken back, but the page never hears of that.
+    loseAnswers();
+    deck.undo();
+    await settle();
+    expect(deck.card?.id).toBe(2);
+    expect(troubles.all).toHaveLength(1);
+    breakApi(null);
+    await deck.choose(null);
+    expect(deck.card?.id).toBe(1);
+    expect(troubles.all).toEqual([]);
+    // Nothing is left to take back.
+    deck.skip();
+    await settle();
+    expect(changes()).toEqual(["PUT /marks/1 want", "PUT /marks/1 want", "DELETE /marks/1"]);
+  });
+
+  it.each(["after", "before"])("R6, R7: deals a movie whose mark is gone just %s the API said that there are no more", async (order) => {
+    const { deck, pause, ids } = await deckOf(1);
+    deck.onChange = () => undefined;
+    deck.mark("want");
+    await settle();
+    expect(deck.over).toBe(true);
+    // The API is asked for movies while this one still has its mark.
+    const releaseUndo = pause();
+    deck.undo();
+    const releaseDeck = pause();
+    void deck.choose(null);
+    const releases = order === "after" ? [releaseDeck, releaseUndo] : [releaseUndo, releaseDeck];
+    for (const release of releases) {
+      release();
+      await settle();
+    }
+    expect(ids()).toEqual([1]);
+    expect(deck.over).toBe(false);
   });
 
   it("R7: deals one genre, and ignores an answer that was meant for another", async () => {
@@ -106,25 +206,22 @@ describe("dealing", () => {
   });
 
   it("leaves out a movie that was marked on another page while the answer that holds it was on its way", async () => {
-    const { deck, marks, pause, ids } = await deckOf(12);
+    const { deck, elsewhere, pause, ids } = await deckOf(12);
     const release = pause();
     deck.skip();
-    marks.set(7, "seen");
-    deck.changed(7, "seen");
+    await elsewhere(7, "seen");
     release();
     await settle();
     expect(ids()).toEqual([2, 3, 4, 5, 6, 8, 9, 10]);
   });
 
   it("leaves out a movie that was marked on another page, and can deal it again once that mark is cleared", async () => {
-    const { deck, marks, ids } = await deckOf(3);
-    marks.set(1, "seen");
-    deck.changed(1, "seen");
+    const { deck, elsewhere, ids } = await deckOf(3);
+    await elsewhere(1, "seen");
     expect(ids()).toEqual([2, 3]);
     await deck.fill();
     expect(ids()).toEqual([2, 3]);
-    marks.delete(1);
-    deck.changed(1, null);
+    await elsewhere(1, null);
     await deck.fill();
     expect(ids()).toEqual([2, 3, 1]);
   });
@@ -156,25 +253,23 @@ describe("other friends", () => {
 });
 
 it("R7: goes on when the only movie that is showing gets its mark on another page", async () => {
-  const { deck, marks, ids } = await deckOf(3);
+  const { deck, elsewhere, ids } = await deckOf(3);
   deck.onChange = () => undefined;
   deck.mark("want");
   deck.mark("want");
   await settle();
   expect(ids()).toEqual([3]);
-  marks.set(3, "seen");
-  deck.changed(3, "seen");
+  await elsewhere(3, "seen");
   await settle();
   expect(deck.over).toBe(true);
-  marks.delete(3);
-  deck.changed(3, null);
+  await elsewhere(3, null);
   await settle();
   expect(ids()).toEqual([3]);
 });
 
 describe("Undo", () => {
   it("R6: takes back a mark, one step only", async () => {
-    const { deck, marks, requests } = await deckOf(9);
+    const { deck, marks, changes } = await deckOf(9);
     expect(deck.canUndo).toBe(false);
     deck.mark("want");
     deck.mark("no");
@@ -185,7 +280,7 @@ describe("Undo", () => {
     expect([...marks]).toEqual([[1, "want"]]);
     expect(deck.canUndo).toBe(false);
     deck.undo();
-    expect(requests.filter((request) => !request.startsWith("GET"))).toEqual(["PUT /marks/1 want", "PUT /marks/2 no", "DELETE /marks/2"]);
+    expect(changes()).toEqual(["PUT /marks/1 want", "PUT /marks/2 no", "DELETE /marks/2"]);
   });
 
   it("R6: gives the movie back the mark that it had before, from another device", async () => {
@@ -199,7 +294,7 @@ describe("Undo", () => {
   });
 
   it("R6: works before the mark has been saved", async () => {
-    const { deck, marks, requests, pause } = await deckOf(9);
+    const { deck, marks, changes, pause } = await deckOf(9);
     const release = pause();
     deck.mark("want");
     deck.undo();
@@ -207,7 +302,7 @@ describe("Undo", () => {
     release();
     await settle();
     expect(marks.size).toBe(0);
-    expect(requests.filter((request) => !request.startsWith("GET"))).toEqual(["PUT /marks/1 want", "DELETE /marks/1"]);
+    expect(changes()).toEqual(["PUT /marks/1 want", "DELETE /marks/1"]);
   });
 
   it("R6: brings back a skipped movie without asking the API", async () => {
@@ -225,22 +320,49 @@ describe("Undo", () => {
   });
 
   it.each([["changed", "seen"], ["cleared", null]] as const)("R6: leaves alone a mark that was %s on another page since", async (_, mark) => {
-    const { deck, marks, requests } = await deckOf(9);
+    const { deck, marks, changes, elsewhere } = await deckOf(9);
     marks.set(1, "no");
     deck.mark("want");
     await settle();
-    deck.changed(1, mark);
+    const saved = elsewhere(1, mark);
+    expect(deck.canUndo).toBe(false);
+    await saved;
     expect(deck.canUndo).toBe(false);
     deck.undo();
     await settle();
-    expect(requests.filter((request) => !request.startsWith("GET"))).toEqual(["PUT /marks/1 want"]);
+    expect(changes()).toEqual(["PUT /marks/1 want"]);
     // What was done here after that can be taken back.
     deck.skip();
-    deck.changed(1, null);
+    await elsewhere(1, null);
     expect(deck.canUndo).toBe(true);
   });
 
-  it("E1: when it can't be saved, says so and leaves the movie marked", async () => {
+  it("R6: gives the movie back the mark that it got on another page just before", async () => {
+    const { deck, marks, elsewhere } = await deckOf(9);
+    const saved = elsewhere(1, "seen");
+    deck.mark("want");
+    await saved;
+    await settle();
+    expect(marks.get(1)).toBe("want");
+    deck.undo();
+    await settle();
+    expect(marks.get(1)).toBe("seen");
+  });
+
+  it("R6: leaves the mark from another page alone when the one made here was refused", async () => {
+    const { deck, marks, troubles, changes, breakApi, elsewhere } = await deckOf(9);
+    breakApi("marks-full");
+    const saved = elsewhere(1, "seen");
+    deck.mark("want");
+    deck.undo();
+    await saved;
+    await settle();
+    expect(marks.get(1)).toBe("seen");
+    expect(changes()).toEqual(["PUT /marks/1 want"]);
+    expect(troubles.all).toEqual([]);
+  });
+
+  it.each(["Try again", "Undo"])("E1: when it can't be saved, says so and leaves the movie marked until %s", async (button) => {
     const { deck, marks, troubles, breakApi } = await deckOf(9);
     deck.mark("want");
     await settle();
@@ -248,12 +370,126 @@ describe("Undo", () => {
     deck.undo();
     await settle();
     expect(deck.card?.id).toBe(2);
+    expect(deck.canUndo).toBe(true);
+    expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
+    breakApi(null);
+    if (button === "Undo") deck.undo();
+    else troubles.retry();
+    await settle();
+    expect(deck.card?.id).toBe(1);
+    expect(marks.size).toBe(0);
+    expect(troubles.all).toEqual([]);
+  });
+
+  it("E1: when it can't be saved, says so too after another mark that wasn't saved either", async () => {
+    const { deck, marks, troubles, breakApi } = await deckOf(9);
+    deck.mark("want");
+    await settle();
+    breakApi();
+    deck.undo();
+    deck.mark("seen");
+    await settle();
+    expect(deck.card?.id).toBe(1);
+    expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("“Movie 1” could not be marked as Seen.") }]);
+    // Skipping it settles that, but the first mark is still there.
+    deck.skip();
+    await settle();
+    expect(marks.get(1)).toBe("want");
     expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
     breakApi(null);
     troubles.retry();
     await settle();
-    expect(deck.card?.id).toBe(1);
     expect(marks.size).toBe(0);
+    expect(deck.card?.id).toBe(2);
+  });
+
+  it("E1: when it can't be saved, says so too after the movie was skipped", async () => {
+    const { deck, marks, troubles, breakApi, pause, ids } = await deckOf(9);
+    deck.mark("want");
+    await settle();
+    const release = pause();
+    breakApi();
+    deck.undo();
+    deck.skip();
+    release();
+    await settle();
+    expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
+    // Trying again takes the mark away. The movie was skipped, so it doesn't come back.
+    breakApi(null);
+    troubles.retry();
+    await settle();
+    expect(marks.size).toBe(0);
+    expect(troubles.all).toEqual([]);
+    expect(ids()).not.toContain(1);
+  });
+});
+
+// The page can't tell a request that never got to the API from an answer that never came back.
+describe("a lost answer", () => {
+  it("R6: doesn't make Undo put back a mark that was given here", async () => {
+    const { deck, marks, troubles, loseAnswers, breakApi } = await deckOf(9);
+    loseAnswers();
+    deck.mark("want");
+    await settle();
+    expect(marks.get(1)).toBe("want");
+    breakApi(null);
+    troubles.retry();
+    await settle();
+    deck.undo();
+    await settle();
+    expect(marks.size).toBe(0);
+    // The same with another mark in place of the first one.
+    loseAnswers();
+    deck.mark("want");
+    await settle();
+    breakApi(null);
+    deck.mark("seen");
+    await settle();
+    deck.undo();
+    await settle();
+    expect(marks.size).toBe(0);
+  });
+
+  it("R6, E1: leaves an Undo that nobody can be sure of, which the page says", async () => {
+    const { deck, marks, troubles, loseAnswers, breakApi, pause, ids } = await deckOf(9);
+    const release = pause();
+    loseAnswers();
+    deck.mark("want");
+    deck.undo();
+    release();
+    await settle();
+    // To the person the movie has no mark, so it stays.
+    expect(ids().filter((id) => id === 1)).toHaveLength(1);
+    expect(deck.card?.id).toBe(1);
+    expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
+    // Skipping it changes nothing about that.
+    deck.skip();
+    expect(troubles.all).toHaveLength(1);
+    breakApi(null);
+    troubles.retry();
+    await settle();
+    expect(marks.size).toBe(0);
+    expect(deck.card?.id).toBe(2);
+  });
+
+  it("R5: doesn't leave a mark on a movie that is skipped after that", async () => {
+    const { deck, marks, troubles, changes, loseAnswers, breakApi } = await deckOf(9);
+    loseAnswers();
+    deck.mark("want");
+    await settle();
+    breakApi(null);
+    deck.skip();
+    expect(troubles.all).toEqual([]);
+    await settle();
+    expect(marks.size).toBe(0);
+    expect(changes()).toEqual(["PUT /marks/1 want", "DELETE /marks/1"]);
+    // The page has said that this mark wasn't saved, so it doesn't speak of removing it.
+    loseAnswers();
+    deck.mark("want");
+    await settle();
+    breakApi();
+    deck.skip();
+    await settle();
     expect(troubles.all).toEqual([]);
   });
 });
@@ -268,6 +504,7 @@ describe("a mark that can't be saved", () => {
     deck.mark("seen");
     await settle();
     expect(ids().slice(0, before.length)).toEqual(before);
+    expect(deck.canUndo).toBe(false);
     expect(marks.size).toBe(0);
     expect(troubles.all.map(({ words }) => words.split(".")[0])).toEqual([
       "“Movie 1” could not be marked as Want to watch",
@@ -283,6 +520,38 @@ describe("a mark that can't be saved", () => {
     expect(troubles.all).toEqual([]);
   });
 
+  it("E1, R6: leaves what was done since to be taken back", async () => {
+    const { deck, pause, breakApi, ids } = await deckOf(9);
+    const release = pause();
+    breakApi();
+    deck.mark("want");
+    deck.skip();
+    release();
+    await settle();
+    expect(ids().slice(0, 2)).toEqual([1, 3]);
+    deck.undo();
+    expect(ids().slice(0, 3)).toEqual([2, 1, 3]);
+  });
+
+  it("E1: is sent again even if the API should have it, because another device can have changed it", async () => {
+    const { deck, marks, pause, breakApi } = await deckOf(9);
+    deck.mark("want");
+    await settle();
+    // Undo is refused, while the same mark is given again.
+    const releaseUndo = pause();
+    deck.undo();
+    deck.mark("want");
+    const releaseMark = pause();
+    breakApi("marks-full");
+    releaseUndo();
+    await settle();
+    breakApi(null);
+    marks.delete(1);
+    releaseMark();
+    await settle();
+    expect(marks.get(1)).toBe("want");
+  });
+
   it("E1: is settled when the person marks the movie again", async () => {
     const { deck, marks, troubles, breakApi } = await deckOf(9);
     breakApi();
@@ -296,28 +565,47 @@ describe("a mark that can't be saved", () => {
   });
 
   it("R7: doesn't bring the movie back once it is marked on another page", async () => {
-    const { deck, marks, breakApi, ids } = await deckOf(9);
+    const { deck, elsewhere, breakApi, ids } = await deckOf(9);
     breakApi();
     deck.mark("want");
     await settle();
-    marks.set(1, "seen");
-    deck.changed(1, "seen");
+    await elsewhere(1, "seen");
     deck.mark("want");
     await settle();
     expect(ids().slice(0, 3)).toEqual([2, 3, 4]);
   });
 
-  it("E1, R6: leaves nothing to take back", async () => {
-    const { deck, troubles, requests, pause, breakApi, ids } = await deckOf(9);
-    const release = pause();
-    breakApi();
+  it("E1, R6: leaves nothing to take back when the API refused it, or never got it", async () => {
+    const { deck, troubles, changes, pause, breakApi, ids } = await deckOf(9);
+    let release = pause();
+    breakApi("marks-full");
     deck.mark("want");
     deck.undo();
     release();
     await settle();
     expect(ids().filter((id) => id === 1)).toHaveLength(1);
     expect(deck.card?.id).toBe(1);
+    // The second movie's mark waits for the first one's, which gets no answer.
+    release = pause();
+    breakApi();
+    deck.mark("want");
+    deck.mark("want");
+    deck.undo();
+    release();
+    await settle();
+    expect(ids().slice(0, 3)).toEqual([1, 2, 3]);
+    expect(troubles.all.map(({ movie }) => movie.id)).toEqual([1]);
+    expect(changes()).toEqual(["PUT /marks/1 want", "PUT /marks/1 want"]);
+  });
+
+  it("E1: is settled when the movie is skipped, without another request", async () => {
+    const { deck, troubles, changes, breakApi } = await deckOf(9);
+    breakApi("marks-full");
+    deck.mark("want");
+    await settle();
+    deck.skip();
+    await settle();
     expect(troubles.all).toEqual([]);
-    expect(requests.filter((request) => request.startsWith("DELETE"))).toEqual([]);
+    expect(changes()).toEqual(["PUT /marks/1 want"]);
   });
 });

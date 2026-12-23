@@ -1,8 +1,10 @@
-import type { Movie } from "./api";
+import type { Mark, Movie } from "./api";
 
 /** A change of a mark that could not be saved. */
 export interface Trouble {
   movie: Movie;
+  /** The mark that was not saved, or null for one that could not be removed. */
+  mark: Mark | null;
   /** What was not saved, and why. */
   words: string;
   retry: () => void;
@@ -16,6 +18,10 @@ export class Troubles {
 
   get all(): Trouble[] {
     return [...this.found.values()];
+  }
+
+  of(id: number): Trouble | undefined {
+    return this.found.get(id);
   }
 
   add(trouble: Trouble): void {
