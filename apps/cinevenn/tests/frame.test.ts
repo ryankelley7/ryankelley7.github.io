@@ -293,6 +293,8 @@ describe("the keyboard alone", () => {
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.querySelector("dialog"));
     await tabTo(page, "Seen");
+    // The buttons are in view already, so the page doesn't move.
+    expect(await page.evaluate(() => scrollY)).toBe(0);
     await page.keyboard.press("Space");
     await shows(page, "Movie 02");
     await page.keyboard.press("ArrowLeft");
@@ -326,6 +328,40 @@ describe("the keyboard alone", () => {
     await page.keyboard.press("Space");
     await find(page, "region", "Matches").wait();
     expect(await titles(page, "Matches")).toEqual(["Movie 09"]);
+  });
+
+  it.each([
+    { on: "a phone", width: 375, height: 667 },
+    { on: "a computer", width: 1280, height: 800 },
+  ])("R16: never goes to a control behind the bar, on $on", async ({ width, height }) => {
+    const olive = app.api.join("Olive");
+    app.api.mark(olive, "want", ...app.api.movies.slice(0, 12).map(({ id }) => id));
+    const page = await app.open({ as: olive, hash: "#/movies", width, height });
+    await reads(page, "Movie 12");
+    /** The controls on the page that the bar covers a part of while they have the focus, and how many had it. */
+    const hidden = async (key: "Tab" | "Shift+Tab") => {
+      const found: string[] = [];
+      if (key === "Shift+Tab") await page.keyboard.down("Shift");
+      let seen = 0;
+      for (let presses = 0; presses < 60; presses += 1) {
+        await page.keyboard.press("Tab");
+        const at = await page.evaluate(() => {
+          const element = document.activeElement as HTMLElement;
+          if (!element.closest("main, footer")) return null;
+          const [control, bar] = [element, document.querySelector(".bar") as HTMLElement].map((part) => part.getBoundingClientRect()) as [DOMRect, DOMRect];
+          return { name: `${element.innerText} at ${Math.round(control.top)}`, covered: control.bottom > bar.top + 1 && control.top < bar.bottom - 1 };
+        });
+        if (at) seen += 1;
+        if (at?.covered) found.push(at.name);
+      }
+      await page.keyboard.up("Shift");
+      return { found, seen };
+    };
+    for (const key of ["Tab", "Shift+Tab"] as const) {
+      const { found, seen } = await hidden(key);
+      expect(found, key).toEqual([]);
+      expect(seen).toBeGreaterThan(40);
+    }
   });
 
   it("R5: leaves the arrow keys to the genres while those have the focus, and to the browser with another key", async () => {
