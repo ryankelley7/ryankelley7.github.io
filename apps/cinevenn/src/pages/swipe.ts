@@ -175,7 +175,7 @@ export function swipePage(session: Session): View {
     content: [page],
     ready,
     leave: () => {
-      deck.onChange = () => undefined;
+      deck.onChange = null;
       document.removeEventListener("keydown", onKey);
       sizes.disconnect();
     },

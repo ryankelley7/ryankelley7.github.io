@@ -202,6 +202,37 @@ describe("the deck", () => {
   });
 });
 
+// The person has gone to Swipe before the answer comes. It leaves them there, with a card that works.
+describe("an answer that comes late", () => {
+  it.each([
+    { request: "GET /me", hash: "#/friends", presses: [] },
+    { request: "DELETE /friends", hash: "#/friends/ben", presses: ["Remove Ben", "Remove Ben"] },
+    { request: "POST /invites", hash: "#/invite/LINK-3", presses: ["Connect"] },
+    { request: "GET /invites", hash: "#/invite/LINK-2", presses: [] },
+  ])("to $request on $hash changes nothing on Swipe", async ({ request, hash, presses }) => {
+    const olive = app.api.join("Olive");
+    app.api.join("Ben", olive);
+    const cleo = app.api.join("Cleo");
+    app.api.mark(cleo, "want", 9);
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    if (request === "GET /me") app.api.connect(olive, cleo);
+    const release = app.api.hold(request);
+    await page.evaluate((to) => void (location.hash = to), hash);
+    for (const name of presses) await page.locator(`::-p-aria([name="${name}"][role="button"])`).click();
+    await expect.poll(() => app.api.requests.filter((sent) => sent.startsWith(request)).length).toBeGreaterThan(request === "GET /me" ? 1 : 0);
+    await go(page, "Swipe");
+    await shows(page, "Movie 01");
+    release();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    expect(await page.evaluate(() => location.hash)).toBe("#/swipe");
+    expect(await textOf(page, "article h2")).toBe("Movie 01");
+    await press(page, "Seen");
+    await shows(page, olive.friends.has("cleo") ? "Movie 09" : "Movie 02");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen" });
+  });
+});
+
 describe("an opened invite link", () => {
   it("R10: says whose it is, and connects only once accepted", async () => {
     const olive = app.api.join("Olive");

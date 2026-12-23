@@ -25,8 +25,8 @@ export class Deck {
   over = false;
   /** Why no more movies could be fetched. */
   error: unknown = null;
-  /** Called after every change. */
-  onChange: () => void = () => undefined;
+  /** Called after every change. It is set for as long as a page shows the deck. */
+  onChange: (() => void) | null = null;
 
   private last: Step | null = null;
   /** The movies at the front whose marks could not be saved, in the order they were marked. */
@@ -73,7 +73,7 @@ export class Deck {
       this.error = error;
     }
     this.loading = false;
-    this.onChange();
+    this.onChange?.();
   }
 
   /** Starts over with this genre, or with all of them. */
@@ -81,12 +81,20 @@ export class Deck {
     this.genre = genre;
     this.restart();
     const filled = this.fill();
-    this.onChange();
+    this.onChange?.();
     return filled;
   }
 
+  /** Deals anew, because what friends want comes first and there are other friends now. The movie that is showing stays. */
+  renew(): void {
+    const showing = this.onChange ? this.cards.slice(0, 1) : [];
+    this.restart();
+    this.cards = showing;
+    this.goOn();
+  }
+
   /** Forgets the movies to come, so that the next time it is filled it gets new ones. */
-  restart(): void {
+  private restart(): void {
     this.cards = [];
     this.returned = [];
     this.over = false;
@@ -106,7 +114,7 @@ export class Deck {
     this.skipped.add(movie.id);
     this.last = { movie, mark: null, saved: false, before: null };
     void this.fill();
-    this.onChange();
+    this.onChange?.();
   }
 
   /** Takes back the last mark or skip. */
@@ -122,7 +130,13 @@ export class Deck {
       this.marked.add(id);
       this.remove(id);
     } else this.over = false; // This movie can be dealt again.
-    this.onChange();
+    this.goOn();
+  }
+
+  /** After a change from another page. The page that shows the deck may need the next movies. */
+  private goOn(): void {
+    if (this.onChange) void this.fill();
+    this.onChange?.();
   }
 
   private has(id: number): boolean {
@@ -163,7 +177,7 @@ export class Deck {
       .catch((error: unknown) => this.putBack(step, mark, error))
       .finally(() => this.saving.delete(movie.id));
     void this.fill();
-    this.onChange();
+    this.onChange?.();
   }
 
   /** The mark was not saved, so its movie goes back to the front. */
@@ -177,7 +191,7 @@ export class Deck {
     const back = new Set(this.returned.map(({ id }) => id));
     this.cards = [...this.returned, ...this.cards.filter(({ id }) => !back.has(id))];
     this.troubles.add({ movie, words: notSaved(movie, mark, error), retry: () => this.save(movie, mark) });
-    this.onChange();
+    this.onChange?.();
   }
 
   private takeBack(step: Step): void {
@@ -187,7 +201,7 @@ export class Deck {
     this.skipped.delete(movie.id);
     this.marked.delete(movie.id);
     this.cards = [movie, ...this.cards];
-    this.onChange();
+    this.onChange?.();
     if (step.mark === null) return;
     this.saver
       .run(async () => {
@@ -200,8 +214,7 @@ export class Deck {
         this.changed(movie.id, step.mark);
         this.last ??= step;
         this.troubles.add({ movie, words: notSaved(movie, step.before, error), retry: () => this.takeBack(step) });
-        void this.fill();
-        this.onChange();
+        this.onChange?.();
       });
   }
 }

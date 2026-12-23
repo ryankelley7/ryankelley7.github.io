@@ -10,6 +10,8 @@ export function invitePage(session: Session, code: string): View {
   const path = `/invites/${encodeURIComponent(code)}`;
   const title = el("h1", { tabindex: -1 }, "Invite");
   const part = el("div", { class: "stack" }, loading());
+  /** Unless the person has gone to another page meanwhile. */
+  const goTo = (id: string) => part.isConnected && location.replace(friendAddress(id));
   const say = (heading: string, ...content: HTMLElement[]) => {
     title.textContent = heading;
     put(part, ...content);
@@ -29,7 +31,7 @@ export function invitePage(session: Session, code: string): View {
   }
 
   function show({ id, name, relation }: Invite): void {
-    if (relation === "friend") location.replace(friendAddress(id));
+    if (relation === "friend") goTo(id);
     else if (relation === "self") say("This is your own invite link", el("p", {}, "Send it to a friend. When they open it, you two are connected."), inviteBox(session).element);
     else {
       const connect = el("button", { type: "button", class: "button button-main", onclick: () => void accept(connect) }, "Connect");
@@ -46,7 +48,7 @@ export function invitePage(session: Session, code: string): View {
     try {
       const friend = await session.api<Named>("POST", `${path}/accept`);
       session.befriend(friend);
-      location.replace(friendAddress(friend.id));
+      goTo(friend.id);
     } catch (error) {
       failed(error, () => void load());
     }

@@ -28,14 +28,16 @@ export function joinPage({ api, suggested, invite, joined }: Options): HTMLEleme
     put(errors);
     button.disabled = true;
     try {
-      joined(await api<Me>("POST", "/me", { name: typed, ...(invite ? { invite: invite.code } : {}) }));
+      const me = await api<Me>("POST", "/me", { name: typed, ...(invite ? { invite: invite.code } : {}) }).catch((error: unknown) => {
+        // It worked the first time, and only the answer got lost.
+        if (codeOf(error) === "already-joined") return api<Me>("GET", "/me");
+        throw error;
+      });
+      joined(me);
     } catch (error) {
       const code = codeOf(error);
       if (code === "bad-name") refuse("This name can't be used. Try another one.");
-      else if (code === "invite-invalid") put(errors, problem("This invite link stopped working just now. Ask your friend for the new one."));
-      // It worked the first time, and only the answer got lost.
-      else if (code === "already-joined") joined(await api<Me>("GET", "/me"));
-      else put(errors, problem(`You have not joined yet. ${wordsFor(error)}`));
+      else put(errors, problem(code === "invite-invalid" ? "This invite link stopped working just now. Ask your friend for the new one." : wordsFor(error)));
     } finally {
       button.disabled = false;
     }

@@ -40,7 +40,7 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
   function changed(before: Named[]): void {
     const now = new Set(session.me.friends.map(({ id }) => id));
     for (const id of session.picked) if (!now.has(id)) session.picked.delete(id);
-    if (before.length !== now.size || !before.every(({ id }) => now.has(id))) deck.restart();
+    if (before.length !== now.size || !before.every(({ id }) => now.has(id))) deck.renew();
   }
 
   const session: Session = {

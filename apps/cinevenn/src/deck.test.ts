@@ -130,6 +130,48 @@ describe("dealing", () => {
   });
 });
 
+describe("other friends", () => {
+  it("R7: make another deck", async () => {
+    const { deck, marks, ids } = await deckOf(9);
+    marks.set(1, "no").set(3, "no");
+    deck.renew();
+    expect(ids()).toEqual([]);
+    await deck.fill();
+    expect(ids()).toEqual([2, 4, 5, 6, 7]);
+  });
+
+  it("R7: leave the movie that is showing where it is", async () => {
+    const { deck, marks, ids } = await deckOf(9);
+    let changes = 0;
+    deck.onChange = () => (changes += 1);
+    marks.set(3, "no");
+    deck.renew();
+    expect(ids()).toEqual([1]);
+    await settle();
+    expect(ids()).toEqual([1, 2, 4, 5, 6, 7]);
+    deck.mark("want");
+    expect(deck.card?.id).toBe(2);
+    expect(changes).toBeGreaterThan(1);
+  });
+});
+
+it("R7: goes on when the only movie that is showing gets its mark on another page", async () => {
+  const { deck, marks, ids } = await deckOf(3);
+  deck.onChange = () => undefined;
+  deck.mark("want");
+  deck.mark("want");
+  await settle();
+  expect(ids()).toEqual([3]);
+  marks.set(3, "seen");
+  deck.changed(3, "seen");
+  await settle();
+  expect(deck.over).toBe(true);
+  marks.delete(3);
+  deck.changed(3, null);
+  await settle();
+  expect(ids()).toEqual([3]);
+});
+
 describe("Undo", () => {
   it("R6: takes back a mark, one step only", async () => {
     const { deck, marks, requests } = await deckOf(9);

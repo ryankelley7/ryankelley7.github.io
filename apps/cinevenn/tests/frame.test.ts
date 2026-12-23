@@ -72,13 +72,20 @@ describe("signing in", () => {
 
   it("R3: lets someone in who had joined already, and only didn't get the answer", async () => {
     const olive = app.api.join("Olive");
-    const page = await app.open({ hash: `#/invite/${olive.invite}` });
+    const page = await app.open({ hash: `#/invite/${olive.invite}`, first: hurry });
     await signIn(page, "new@example.com");
+    const fails = async () => {
+      await press(page, "Join CineVenn");
+      await page.waitForFunction(() => document.querySelector<HTMLButtonElement>("form button")?.disabled === false);
+      await reads(page, "CineVenn can't be reached right now.", ALERT);
+    };
     app.api.break("POST /me");
-    await press(page, "Join CineVenn");
-    await reads(page, "You have not joined yet.", ALERT);
+    await fails();
     app.api.mend();
     Object.assign(app.api.join("New", olive), { email: "new@example.com" });
+    app.api.break("GET /me");
+    await fails();
+    app.api.mend();
     await press(page, "Join CineVenn");
     await shows(page, "Movie 01");
     expect(app.api.people).toHaveLength(2);

@@ -51,7 +51,8 @@ export function friendPage(session: Session, id: string): View {
     try {
       await session.api("DELETE", `/friends/${encodeURIComponent(id)}`);
       session.unfriend(id);
-      location.replace("#/friends");
+      // Unless the person has gone to another page meanwhile.
+      if (page.isConnected) location.replace("#/friends");
     } catch (error) {
       put(errors, problem(`${name} could not be removed. ${wordsFor(error)}`));
     }
