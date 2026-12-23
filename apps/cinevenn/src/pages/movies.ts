@@ -27,7 +27,8 @@ export function moviesPage(session: Session): View {
   let shown = STEP;
   /** Goes up with every change of a mark, so that lists read before it can be told apart. */
   let changes = 0;
-  const saving = new Set<number>();
+  /** The movies whose marks are being saved, each with the number of its last change. */
+  const saving = new Map<number, number>();
   const rows = new Map<number, Row>();
 
   const says = el("p", { class: "visually-hidden", role: "status" });
@@ -52,13 +53,14 @@ export function moviesPage(session: Session): View {
 
   /** Saves a mark, or its removal, and shows it only then. */
   async function save(movie: Movie, mark: Mark | null): Promise<void> {
-    if (saving.has(movie.id)) return;
-    saving.add(movie.id);
-    changes += 1;
+    const mine = (changes += 1);
+    saving.set(movie.id, mine);
     troubles.settle(movie.id);
     rows.get(movie.id)?.update();
     try {
       await saver.set(movie.id, mark);
+      // This one goes on top of an earlier one that failed while it was waiting.
+      troubles.settle(movie.id);
       for (const [kind] of LISTS) lists[kind] = lists[kind].filter(({ id }) => id !== movie.id);
       if (mark) lists[mark] = [movie, ...lists[mark]];
       found = found && found.map((other) => (other.id === movie.id ? { ...other, mark } : other));
@@ -67,7 +69,8 @@ export function moviesPage(session: Session): View {
     } catch (error) {
       troubles.add({ movie, words: notSaved(movie, mark, error), retry: () => void save(movie, mark) });
     }
-    saving.delete(movie.id);
+    // The person may have pressed another button meanwhile, which is saved next.
+    if (saving.get(movie.id) === mine) saving.delete(movie.id);
     changes += 1;
     draw();
   }
