@@ -1,0 +1,368 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"strconv"
+	"sync"
+	"time"
+)
+
+const (
+	day = 24 * time.Hour
+	// Details this old are never used again. TMDB's terms allow six months at most.
+	keepDetails = 30 * day
+	// From this age they are fetched again as soon as a list needs them. Between the two ages, the
+	// saved ones still do while TMDB is down.
+	refreshDetails = 25 * day
+	// One request spends at most this long on fetching details again. The next one goes on with the rest.
+	refreshTime    = 5 * time.Second
+	refreshWorkers = 10
+	// After this many failures in one request, TMDB counts as down and the rest isn't tried.
+	refreshFailures = 3
+	// How long the popular lists and the names of the genres are used before they are fetched again.
+	keepPages  = time.Hour
+	keepGenres = day
+	// The most movies and pages kept in memory, at about a kilobyte for each movie.
+	maxKnown = 20_000
+	maxPages = 500
+	// The most pages of the popular list fetched at the same time.
+	maxAtOnce = 8
+)
+
+// movie is what is saved about a movie. The marks hold only its id.
+type movie struct {
+	ID       int       `firestore:"id"`
+	Title    string    `firestore:"title"`  // empty when nothing is known about the movie
+	Year     int       `firestore:"year"`   // 0 when TMDB doesn't say
+	Poster   string    `firestore:"poster"` // the picture's path at TMDB, or empty
+	Genres   []genre   `firestore:"genres"`
+	Overview string    `firestore:"overview"`
+	Rating   float64   `firestore:"rating"`
+	Fetched  time.Time `firestore:"fetched"`
+}
+
+func (m movie) hasGenre(id int) bool {
+	for _, genre := range m.Genres {
+		if genre.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// shelf is where details stay when the server stops: Firestore, or a map in tests.
+type shelf interface {
+	load(ctx context.Context, ids []int) (map[int]movie, error)
+	save(ctx context.Context, movies []movie) error
+}
+
+// library knows about movies. It asks its memory first, then the shelf, then TMDB.
+type library struct {
+	tmdb  *tmdb
+	shelf shelf
+	now   func() time.Time
+
+	mu     sync.Mutex
+	known  map[int]knownMovie
+	gone   map[int]time.Time // when TMDB said that it has no such movie
+	pages  map[pageKey]page
+	genres genreList
+}
+
+type knownMovie struct {
+	movie
+	saved bool
+}
+
+type pageKey struct{ genre, number int }
+
+type page struct {
+	movies  []movie
+	last    int
+	fetched time.Time
+}
+
+type genreList struct {
+	all     []genre
+	fetched time.Time
+}
+
+func newLibrary(tmdb *tmdb, shelf shelf, now func() time.Time) *library {
+	return &library{tmdb: tmdb, shelf: shelf, now: now, known: map[int]knownMovie{}, gone: map[int]time.Time{}, pages: map[pageKey]page{}}
+}
+
+// younger says whether something fetched then is still younger than this age.
+func (l *library) younger(fetched time.Time, age time.Duration) bool {
+	return l.now().Sub(fetched) < age
+}
+
+func (l *library) remember(saved bool, movies ...movie) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, m := range movies {
+		if len(l.known) >= maxKnown {
+			for id := range l.known {
+				delete(l.known, id)
+				break
+			}
+		}
+		l.known[m.ID] = knownMovie{m, saved}
+	}
+}
+
+// fromTMDB turns TMDB's answer into a movie. names is needed for a movie in a list, which has only the
+// ids of its genres.
+func (l *library) fromTMDB(found tmdbMovie, names map[int]string) movie {
+	m := movie{
+		ID: found.ID, Title: found.Title, Poster: found.PosterPath, Genres: found.Genres,
+		Overview: found.Overview, Rating: found.VoteAverage, Fetched: l.now(),
+	}
+	if len(found.ReleaseDate) >= 4 {
+		m.Year, _ = strconv.Atoi(found.ReleaseDate[:4])
+	}
+	for _, id := range found.GenreIDs {
+		if name, ok := names[id]; ok {
+			m.Genres = append(m.Genres, genre{id, name})
+		}
+	}
+	return m
+}
+
+// details returns what is known about these movies. One that has no saved details, and that TMDB can't
+// tell about right now, is missing from the answer.
+func (l *library) details(ctx context.Context, ids []int) (map[int]movie, error) {
+	found := make(map[int]movie, len(ids))
+	var unknown []int
+	l.mu.Lock()
+	for _, id := range ids {
+		if m, ok := l.known[id]; ok && l.younger(m.Fetched, keepDetails) {
+			found[id] = m.movie
+		} else {
+			unknown = append(unknown, id)
+		}
+	}
+	l.mu.Unlock()
+
+	if len(unknown) > 0 {
+		saved, err := l.shelf.load(ctx, unknown)
+		if err != nil {
+			return nil, err
+		}
+		for id, m := range saved {
+			if l.younger(m.Fetched, keepDetails) {
+				found[id] = m
+				l.remember(true, m)
+			}
+		}
+	}
+
+	var old []int
+	for _, id := range ids {
+		if m, ok := found[id]; !ok || !l.younger(m.Fetched, refreshDetails) {
+			old = append(old, id)
+		}
+	}
+	for _, m := range l.refresh(ctx, old) {
+		found[m.ID] = m
+	}
+	return found, nil
+}
+
+// refresh fetches as many of these movies from TMDB as it can in a few seconds, and saves them.
+func (l *library) refresh(ctx context.Context, ids []int) []movie {
+	l.mu.Lock()
+	var asked []int
+	for _, id := range ids {
+		if when, ok := l.gone[id]; !ok || !l.younger(when, day) {
+			asked = append(asked, id)
+		}
+	}
+	l.mu.Unlock()
+	if len(asked) == 0 {
+		return nil
+	}
+
+	limited, stop := context.WithTimeout(ctx, refreshTime)
+	defer stop()
+	var (
+		mu       sync.Mutex
+		fetched  []movie
+		failures int
+		workers  sync.WaitGroup
+	)
+	next := make(chan int)
+	for range min(refreshWorkers, len(asked)) {
+		workers.Go(func() {
+			for id := range next {
+				answer, err := l.tmdb.movie(limited, id)
+				mu.Lock()
+				switch {
+				case err == nil:
+					fetched = append(fetched, l.fromTMDB(answer, nil))
+				case errors.Is(err, errNoMovie):
+					l.mu.Lock()
+					l.gone[id] = l.now()
+					l.mu.Unlock()
+				case limited.Err() == nil:
+					log.Printf("details of movie %d: %v", id, err)
+					if failures++; failures == refreshFailures {
+						stop()
+					}
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	for _, id := range asked {
+		select {
+		case next <- id:
+		case <-limited.Done():
+		}
+	}
+	close(next)
+	workers.Wait()
+
+	if len(fetched) > 0 {
+		// The details are good even when they can't be saved, and then the next request fetches them again.
+		err := l.shelf.save(ctx, fetched)
+		if err != nil {
+			log.Printf("saving the details of %d movies: %v", len(fetched), err)
+		}
+		l.remember(err == nil, fetched...)
+	}
+	return fetched
+}
+
+// keep makes sure that this movie exists and that its details are saved, so that lists can show it
+// while TMDB is down. It returns errNoMovie when TMDB has no such movie.
+func (l *library) keep(ctx context.Context, id int) error {
+	l.mu.Lock()
+	m, ok := l.known[id]
+	l.mu.Unlock()
+	if !ok || !l.younger(m.Fetched, refreshDetails) {
+		saved, err := l.shelf.load(ctx, []int{id})
+		if err != nil {
+			return err
+		}
+		m = knownMovie{saved[id], true}
+		if !l.younger(m.Fetched, refreshDetails) {
+			answer, err := l.tmdb.movie(ctx, id)
+			if err != nil {
+				return err
+			}
+			m = knownMovie{l.fromTMDB(answer, nil), false}
+		}
+	}
+	if !m.saved {
+		if err := l.shelf.save(ctx, []movie{m.movie}); err != nil {
+			return err
+		}
+	}
+	l.remember(true, m.movie)
+	return nil
+}
+
+// allGenres returns TMDB's genres, in TMDB's order.
+func (l *library) allGenres(ctx context.Context) ([]genre, error) {
+	l.mu.Lock()
+	list := l.genres
+	l.mu.Unlock()
+	if list.all != nil && l.younger(list.fetched, keepGenres) {
+		return list.all, nil
+	}
+	all, err := l.tmdb.genres(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.genres = genreList{all, l.now()}
+	return all, nil
+}
+
+// fromList turns one of TMDB's lists into movies and remembers them, so that marking one of them needs
+// no other request.
+func (l *library) fromList(ctx context.Context, list []tmdbMovie) ([]movie, error) {
+	genres, err := l.allGenres(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[int]string, len(genres))
+	for _, genre := range genres {
+		names[genre.ID] = genre.Name
+	}
+	movies := make([]movie, 0, len(list))
+	for _, found := range list {
+		movies = append(movies, l.fromTMDB(found, names))
+	}
+	l.remember(false, movies...)
+	return movies, nil
+}
+
+// popular returns the next `count` popular movies that aren't in `used`, and adds them to it. With a
+// genre other than 0 they are all of that genre. It returns fewer only when TMDB's list has no more.
+func (l *library) popular(ctx context.Context, genre, count int, used map[int]bool) ([]movie, error) {
+	var found []movie
+	// Someone new needs one page, and someone with a thousand marks fifty, so each step fetches twice
+	// as many pages as the one before.
+	last := 1
+	for first, width := 1, 1; first <= last; first, width = first+width, min(width*2, maxAtOnce) {
+		pages, err := l.popularPages(ctx, genre, first, min(first+width-1, last))
+		if err != nil {
+			return nil, err
+		}
+		for _, page := range pages {
+			last = min(page.last, tmdbLastPage)
+			for _, m := range page.movies {
+				if used[m.ID] {
+					continue
+				}
+				used[m.ID] = true
+				if found = append(found, m); len(found) == count {
+					return found, nil
+				}
+			}
+		}
+	}
+	return found, nil
+}
+
+func (l *library) popularPages(ctx context.Context, genre, first, last int) ([]page, error) {
+	pages := make([]page, last-first+1)
+	problems := make([]error, len(pages))
+	var requests sync.WaitGroup
+	for index := range pages {
+		requests.Go(func() {
+			pages[index], problems[index] = l.popularPage(ctx, pageKey{genre, first + index})
+		})
+	}
+	requests.Wait()
+	return pages, errors.Join(problems...)
+}
+
+func (l *library) popularPage(ctx context.Context, key pageKey) (page, error) {
+	l.mu.Lock()
+	kept, ok := l.pages[key]
+	l.mu.Unlock()
+	if ok && l.younger(kept.fetched, keepPages) {
+		return kept, nil
+	}
+	list, err := l.tmdb.popular(ctx, key.genre, key.number)
+	if err != nil {
+		return page{}, err
+	}
+	movies, err := l.fromList(ctx, list.Results)
+	if err != nil {
+		return page{}, err
+	}
+	kept = page{movies, list.TotalPages, l.now()}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.pages) >= maxPages {
+		clear(l.pages)
+	}
+	l.pages[key] = kept
+	return kept, nil
+}

@@ -1,0 +1,14 @@
+/* This app's own layout. Its colours are in colors.css, and everything the site's apps have in
+   common (base text, header, buttons, fields, cards, notices) is in shared/. */
+
+[hidden] {
+  display: none !important;
+}
+
+.bar {
+  position: fixed;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: space-around;
+  background: var(--card);
+}

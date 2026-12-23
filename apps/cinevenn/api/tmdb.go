@@ -1,0 +1,146 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+)
+
+var (
+	// errNoMovie means that TMDB answered, and has no such movie.
+	errNoMovie = errors.New("TMDB has no such movie")
+	// errTMDB means that TMDB gave no usable answer: it is down, slow or refuses the token.
+	errTMDB = errors.New("TMDB gave no usable answer")
+)
+
+// tmdb asks TMDB, the only source of movie data. Nothing else in the API calls it.
+type tmdb struct {
+	base  string
+	token string
+	http  *http.Client
+
+	// TMDB refuses more than about 50 requests a second, so each one waits for its turn.
+	turns sync.Mutex
+	next  time.Time
+}
+
+const (
+	tmdbTimeout = 5 * time.Second
+	tmdbSpacing = 25 * time.Millisecond
+	// TMDB refuses to show any list beyond this page.
+	tmdbLastPage = 500
+)
+
+func newTMDB(base, token string) *tmdb {
+	return &tmdb{base: base, token: token, http: &http.Client{Timeout: tmdbTimeout}}
+}
+
+type genre struct {
+	ID   int    `json:"id" firestore:"id"`
+	Name string `json:"name" firestore:"name"`
+}
+
+// tmdbMovie holds the parts of TMDB's answers that are used. A movie in a list has GenreIDs, and one
+// asked for by its id has Genres.
+type tmdbMovie struct {
+	ID          int     `json:"id"`
+	Title       string  `json:"title"`
+	ReleaseDate string  `json:"release_date"`
+	PosterPath  string  `json:"poster_path"`
+	Overview    string  `json:"overview"`
+	VoteAverage float64 `json:"vote_average"`
+	GenreIDs    []int   `json:"genre_ids"`
+	Genres      []genre `json:"genres"`
+}
+
+type tmdbList struct {
+	Results    []tmdbMovie `json:"results"`
+	TotalPages int         `json:"total_pages"`
+}
+
+func (t *tmdb) movie(ctx context.Context, id int) (tmdbMovie, error) {
+	var found tmdbMovie
+	err := t.get(ctx, fmt.Sprintf("/movie/%d", id), nil, &found)
+	return found, err
+}
+
+// popular returns one page of the most popular movies, or of those of one genre when it is not 0.
+func (t *tmdb) popular(ctx context.Context, genre, page int) (tmdbList, error) {
+	path, query := "/movie/popular", url.Values{"page": {strconv.Itoa(page)}}
+	if genre != 0 {
+		path = "/discover/movie"
+		query.Set("with_genres", strconv.Itoa(genre))
+		query.Set("sort_by", "popularity.desc")
+		query.Set("include_adult", "false")
+	}
+	var list tmdbList
+	err := t.get(ctx, path, query, &list)
+	return list, err
+}
+
+func (t *tmdb) genres(ctx context.Context) ([]genre, error) {
+	var list struct {
+		Genres []genre `json:"genres"`
+	}
+	err := t.get(ctx, "/genre/movie/list", nil, &list)
+	return list.Genres, err
+}
+
+// get reads TMDB's JSON answer into `into`. It returns errNoMovie, errTMDB or the context's own error.
+func (t *tmdb) get(ctx context.Context, path string, query url.Values, into any) error {
+	if err := t.wait(ctx); err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, t.base+path+"?"+query.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	// The token goes in a header, never in the address, because errors and logs name the address.
+	request.Header.Set("Authorization", "Bearer "+t.token)
+	request.Header.Set("Accept", "application/json")
+	response, err := t.http.Do(request)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", errTMDB, path, err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return errNoMovie
+	}
+	if response.StatusCode != http.StatusOK {
+		// Reading a short answer to its end lets the connection be used again.
+		_, _ = io.CopyN(io.Discard, response.Body, 4096)
+		return fmt.Errorf("%w: %s: status %d", errTMDB, path, response.StatusCode)
+	}
+	if err := json.NewDecoder(response.Body).Decode(into); err != nil {
+		return fmt.Errorf("%w: %s: %v", errTMDB, path, err)
+	}
+	return nil
+}
+
+// wait returns when it is this request's turn.
+func (t *tmdb) wait(ctx context.Context) error {
+	t.turns.Lock()
+	now := time.Now()
+	if t.next.Before(now) {
+		t.next = now
+	}
+	pause := t.next.Sub(now)
+	t.next = t.next.Add(tmdbSpacing)
+	t.turns.Unlock()
+	if pause == 0 {
+		return ctx.Err()
+	}
+	select {
+	case <-time.After(pause):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
