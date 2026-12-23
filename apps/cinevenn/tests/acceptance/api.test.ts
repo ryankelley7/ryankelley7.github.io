@@ -1,7 +1,7 @@
 // What SPEC.md asks of the API, checked from the outside. The names start with the cases they check.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Api, call, clearEmulators, FIRESTORE, forged, googleToken, ids, joinAs, type Me, type Movie, OWNER, type Person, PROJECT, startApi, unverifiedToken } from "./helpers";
-import { ACTION, COMEDY, type FakeTmdb, HTML_TITLE, MOVIE_COUNT, OBSCURE, startTmdb } from "./tmdb";
+import { ACTION, COMEDY, type FakeTmdb, HTML_TITLE, MOVIE_COUNT, OBSCURE, startTmdb, WATCH_LINK } from "./tmdb";
 
 const ORIGIN = "http://127.0.0.1:5173";
 let tmdb: FakeTmdb;
@@ -304,6 +304,18 @@ describe("finding a movie", () => {
     expect(ids((await owner.matches(ben, cleo)).matches)).toEqual([4, 2]);
     const none = await owner.request("GET", "/matches?with=");
     expect([none.status, none.body.error]).toEqual([400, "no-friends"]);
+  });
+
+  it("R20, E12: says where a movie can be watched in the US", async () => {
+    const where = (id: number) => owner.request<{ stream: string[]; rent: string[]; link: string | null; error?: string }>("GET", `/movies/${id}/where`);
+    expect((await where(1)).body).toEqual({ stream: ["First Stream", "Second Stream", "Free Stream"], rent: ["Rent Shop", "Buy Shop"], link: WATCH_LINK });
+    for (const id of [2, 3]) expect((await where(id)).body).toEqual({ stream: [], rent: [], link: null });
+    const unknown = await where(123456);
+    expect([unknown.status, unknown.body.error]).toEqual([404, "not-found"]);
+    // Nothing has been asked about movie 4 yet, so no saved answer can stand in.
+    tmdb.down = true;
+    const { status, body } = await where(4);
+    expect([status, body.error]).toEqual([503, "movie-data"]);
   });
 
   it("R14, R15: lists what is almost a match, with who wants it", async () => {

@@ -44,6 +44,23 @@ const base = ({ genre: _, ...movie }: Known) => ({ ...movie, original_title: mov
 const inList = (movie: Known) => ({ ...base(movie), genre_ids: [movie.genre] });
 const inFull = (movie: Known) => ({ ...base(movie), genres: GENRES.filter(({ id }) => id === movie.genre), runtime: 100 });
 
+const service = (provider_name: string, display_priority: number) => ({ provider_name, display_priority, provider_id: display_priority + 1, logo_path: "/logo.png" });
+export const WATCH_LINK = "https://www.themoviedb.org/movie/1/watch?locale=US";
+// Movie 1 can be streamed and rented in the US, movie 3 only in another country, and the rest nowhere.
+const PLACES: Record<number, object> = {
+  1: {
+    GB: { link: "https://www.themoviedb.org/movie/1/watch?locale=GB", flatrate: [service("Brit Stream", 0)] },
+    US: {
+      link: WATCH_LINK,
+      flatrate: [service("Second Stream", 5), service("First Stream", 1)],
+      ads: [service("Free Stream", 9), service("First Stream", 1)],
+      rent: [service("Rent Shop", 2)],
+      buy: [service("Rent Shop", 2), service("Buy Shop", 3)],
+    },
+  },
+  3: { GB: { link: "https://www.themoviedb.org/movie/3/watch?locale=GB", flatrate: [service("Brit Stream", 0)] } },
+};
+
 export interface FakeTmdb {
   url: string;
   /** While true, every request fails as if TMDB were broken. */
@@ -80,6 +97,8 @@ export async function startTmdb(): Promise<FakeTmdb> {
       const words = (searchParams.get("query") ?? "").toLowerCase();
       return list(movies.filter((movie) => movie.title.toLowerCase().includes(words)));
     }
+    const watched = movies.find(({ id }) => path === `/movie/${id}/watch/providers`);
+    if (watched) return send(response, 200, { id: watched.id, results: PLACES[watched.id] ?? {} });
     const movie = movies.find(({ id }) => path === `/movie/${id}`);
     return movie ? send(response, 200, inFull(movie)) : send(response, 404, { success: false, status_code: 34 });
   });

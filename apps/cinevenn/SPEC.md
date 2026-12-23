@@ -50,6 +50,7 @@ Look
   - The invite link can be sent through the phone's own share menu, where it has one. Copying always works.
   - Google's window opens straight from the tap on the sign-in button, because phones block one that opens later.
 - **R19**: CineVenn has its own look. Its mark is two overlapping circles, as in a Venn diagram, drawn for this app from the shared colours. It is the page's icon and stands by the name on the welcome page. The example there shows the match where the circles overlap.
+- **R20**: Each match shows where to watch it in the United States: the services that stream it, then those that rent or sell it, with a link to TMDB's page about that. When there are none, it says that the movie isn't on a streaming service in the US right now. The Match page credits JustWatch, where TMDB gets this from.
 
 ## Decisions for the build
 
@@ -60,6 +61,7 @@ Look
 - The TMDB token exists only on the server, as the variable `TMDB_TOKEN`. The API is the only thing that calls TMDB. Posters load from TMDB's image address.
 - Movie details are kept for at most 30 days and then fetched again. TMDB's terms allow 6 months at most. Marks store only the movie's TMDB id, the mark and its time.
 - One document per person holds all their marks, up to 10,000, so a match reads one document per person instead of thousands. Changes to it run in a transaction.
+- Where a movie can be watched changes often, so it is kept for at most a day. The page asks for it after the matches are on the screen, so a slow answer never holds them up.
 - TMDB reserves machine learning use, so the deck's order is the plain rule in R7.
 - Many apps match movies by swiping, among them FLIX, ReelMatch, MatchWatch and MovieMates. Write all code, text and drawings for this app. Don't copy theirs, take their screenshots as a model, or add their named features, such as FLIX's "taste print". The name "Flix" appears nowhere on the page.
 - Until the live addresses are in the page's config, a production build shows "CineVenn isn't open yet" and offers no sign-in.
@@ -73,7 +75,7 @@ Running the tests
 - `npm run test:acceptance` runs `vitest run --config tests/acceptance/vitest.config.ts` inside `firebase emulators:exec --project demo-cinevenn --only auth,firestore`, with Auth on 127.0.0.1:9099 and Firestore on 127.0.0.1:8080. The app's `scripts/verify` runs it. It needs `vitest`, `puppeteer-core`, `firebase-tools` and Google Chrome.
 - `go build .` in `api/` makes the server. These variables set it up: `PORT`, `TMDB_TOKEN`, `TMDB_BASE_URL` (default `https://api.themoviedb.org/3`), `OWNER_EMAIL`, `FIREBASE_PROJECT_ID`, `ALLOWED_ORIGINS` (separated by commas), and the emulators' own `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST`.
 - `npm run build` runs `vite build`. In the mode `emulators` the page takes the API's address from `VITE_API_URL` and the Auth emulator's from `VITE_AUTH_EMULATOR_URL`. There, and in `npm run dev`, a form with the field "Test account email" and the button "Sign in" stands in for Google's window, which needs Google. It signs in to the emulator as a Google account with that address, named after the part before the @. A production build does not contain this form.
-- The API uses only these parts of TMDB: `/movie/popular`, `/discover/movie`, `/search/movie`, `/movie/{id}` and `/genre/movie/list`, with the token as a Bearer header.
+- The API uses only these parts of TMDB: `/movie/popular`, `/discover/movie`, `/search/movie`, `/movie/{id}`, `/movie/{id}/watch/providers` and `/genre/movie/list`, with the token as a Bearer header.
 
 The API answers in JSON. Every request carries the ID token as `Authorization: Bearer TOKEN`. An error is `{ "error": CODE }`.
 
@@ -97,7 +99,8 @@ A `Movie` is `{ id, title, year, poster, genres, overview, rating }`: `year` is 
 | `PUT /api/marks/ID` with `{ mark }` | 200. 400 `bad-mark`, 404 `not-found` for a movie TMDB does not have |
 | `DELETE /api/marks/ID` | 204, also when there was no mark |
 | `GET /api/matches?with=ID,ID` | `{ matches: [Movie], almost: [{ movie, wantedBy: [{ id, name }] }] }`. 400 `no-friends`, 404 `not-found` |
-| A deck, search or genre list that needs TMDB while it is down | 503 `movie-data` |
+| `GET /api/movies/ID/where` | `{ stream, rent, link }` for the US. `stream` lists the names of services with a subscription, free or with ads, and `rent` those that rent or sell it, each name once, in the order of TMDB's `display_priority`. `link` is TMDB's page, or null when there is nothing. 404 `not-found` |
+| A deck, search, genre list or place to watch that needs TMDB while it is down | 503 `movie-data` |
 
 The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/friends`, `#/match` and `#/invite/CODE`. The tests find controls by role and name:
 
@@ -108,6 +111,7 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 - Swipe: the movie is an `article` with its title as a heading. Buttons: "Want to watch", "Not interested", "Seen", "Skip", "Undo". Right arrow, left arrow and up arrow do the first three.
 - Friends: the read-only field "Your invite link".
 - Match: a checkbox per friend, with the friend's name, and regions named "Matches" and "Almost".
+- Each match is a list item in the region "Matches", which holds its title and where to watch it. With nowhere to watch, it contains the words "isn't on a streaming service".
 - An error is shown in an element with the role `alert`.
 
 ## Edge cases
@@ -123,13 +127,15 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 - **E9**: The sign-in expires while the page is open: the page asks to sign in again and keeps its place.
 - **E10**: Two tabs or devices mark different movies at the same time: both marks are kept. For the same movie the later one wins.
 - **E11**: Titles, names and descriptions containing HTML show as plain text.
+- **E12**: Where to watch can't be loaded: the matches stay on the screen, and each one says that this is unavailable right now. No `alert` is shown for it.
 
 ## Out of scope
 
-- Importing history from Netflix, HBO Max or Apple. Netflix comes first when this is added: it offers a download for a profile. Its titles have to be matched to movies.
+- Importing history from Netflix, HBO Max, Apple or Letterboxd. Netflix comes first when this is added: it offers a download for a profile. Its titles have to be matched to movies.
 - Live watch parties, chat, and voting.
 - "You may like" suggestions beyond the order in R7.
-- TV shows, ratings, reviews, and where a movie is streaming.
+- TV shows, ratings, reviews and trailers.
+- Filtering by the streaming services someone has, and countries other than the US.
 - Notifications, a native app, and installing CineVenn on the home screen.
 - Deleting an account from the page. Ryan does it in the Firebase console on request.
 - Linking CineVenn from the home page, which is a separate change once the live app is checked.
@@ -149,6 +155,7 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 | R16 | Build tests: control sizes, the keyboard alone, and no colour outside the app's colour file. Look at every page in both themes |
 | R17 | Look: the TMDB logo is there |
 | R19 | Look: the mark is on the welcome page and in the browser tab, and is clear in both themes |
+| R20, E12 | Acceptance tests. Build test: an answer older than a day is fetched again |
 | R18 | Acceptance tests for the bar, the fit, touch swipes and field size. Build tests for a swipe let go too early, the long description and the share menu. By hand on a real iPhone or Android phone, on the live site: signing in, swiping and sharing |
 | E1, E2, E5, E8, E10, E11 | Acceptance tests |
 | E2, a movie without saved details | Build test |

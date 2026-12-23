@@ -8,7 +8,7 @@ import { extname, join } from "node:path";
 import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { type Api, APP, AUTH, clearEmulators, freePort, ids, joinAs, OWNER, type Person, startApi } from "./helpers";
-import { type FakeTmdb, HTML_TITLE, OBSCURE, startTmdb } from "./tmdb";
+import { type FakeTmdb, HTML_TITLE, OBSCURE, startTmdb, WATCH_LINK } from "./tmdb";
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 let tmdb: FakeTmdb;
@@ -271,6 +271,33 @@ it("E2: says that movie data is unavailable while TMDB is down", async () => {
   await page.waitForSelector('[role="alert"]', { visible: true });
   await go(page, "My movies");
   await reads(page, "Movie 01");
+});
+
+/** Waits until the list item of this match says this. */
+const matchSays = (page: Page, title: string, words: string) =>
+  page.waitForFunction((wanted, text) => [...document.querySelectorAll<HTMLElement>("li")].some((item) => item.innerText.includes(wanted) && item.innerText.includes(text)), {}, title, words);
+
+it("R20: shows where to watch each match", async () => {
+  const owner = await joinOwner();
+  const ben = await joinAs(current, "ben@example.com", "Ben", owner);
+  for (const person of [owner, ben]) await person.mark("want", 1, 2);
+  const page = await openAs(owner, OWNER, "#/match");
+  await find(page, "checkbox", "Ben").click();
+  for (const name of ["First Stream", "Second Stream", "Free Stream", "Rent Shop", "Buy Shop"]) await matchSays(page, "Movie 01", name);
+  await matchSays(page, "Movie 02", "isn't on a streaming service");
+  await reads(page, "JustWatch");
+  expect(await page.$$eval("li a", (links) => links.map((link) => link.href))).toContain(WATCH_LINK);
+});
+
+it("E12: keeps the matches when where to watch can't be loaded", async () => {
+  const owner = await joinOwner();
+  const ben = await joinAs(current, "ben@example.com", "Ben", owner);
+  for (const person of [owner, ben]) await person.mark("want", 1, 2);
+  tmdb.down = true;
+  const page = await openAs(owner, OWNER, "#/match");
+  await find(page, "checkbox", "Ben").click();
+  for (const title of ["Movie 01", "Movie 02"]) await matchSays(page, title, "unavailable");
+  expect(await page.$$('[role="alert"]')).toEqual([]);
 });
 
 it("E11: shows titles and names as plain text", async () => {
