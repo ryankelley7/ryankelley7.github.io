@@ -18,23 +18,26 @@ A project that must stay private can't live here: Pages and the ruleset need thi
 cd ~/Development
 gh repo create NAME --private --clone &&
   git -C toastsite archive f94525308fd48e0d920e4b291c24fd180b80a3e6:apps/nyc-golf | tar -x -C NAME &&
-  cd NAME && git add -A && git commit -m "Start from the project template" && git push -u origin HEAD:main
+  cd NAME && rm CLAUDE.md && git add -A && git commit -m "Start from the project template" && git push -u origin HEAD:main
 ```
+
+The `rm` is there because the template's CLAUDE.md would stop Claude Code reading the AGENTS.md in `~/Development`. The template's AGENTS.md, REVIEW.md and HARNESS.md still mention it, so update those lines too.
 
 CI fails on that first push ("not configured yet") until kickoff wires up verify. Port any harness fixes made since then from this repo's root, but keep the template's own KICKOFF.md (`templates/app/KICKOFF.md` is for apps in this repo), then tell the agent "Follow KICKOFF.md". For a private repo on the free plan, kickoff's last three GitHub commands fail. That means no ruleset, so nothing requires verify or review before merging to main; GitHub Pro adds the ruleset back. It also means no secret scanning or push protection, so nothing blocks a commit that leaks the review token.
 
 ## Opening the repo in each tool
 
-**Claude Code** (tested on 2.1.352)
-- Loads `CLAUDE.md`, which imports `AGENTS.md`. `/memory` shows what is loaded.
+**Claude Code** (instructions tested on 2.1.356, deny rules on 2.1.352)
+- Reads `AGENTS.md` natively since 2.1.277, from the folder you start in and every folder above it, including `~/Development`. A `CLAUDE.md` or `CLAUDE.local.md` in any of those folders switches that off, so don't add one. Git ignores `CLAUDE.local.md`, so `git status` won't show it. `/memory` shows what is loaded.
+- Cloud threads of a Claude Code Project load `.claude/rules/` from this repo but, going by the docs, not AGENTS.md, so `.claude/rules/read-agents-md.md` tells them to read it. Tested by attaching the repo to a local session, not yet in a thread.
 - Run verify by asking for it, or type `! ./scripts/verify`.
 - Gotcha: the deny rules in `.claude/settings.json` block the Read tool and commands it recognises, such as `cat`. A different program that opens `.env` is not covered.
-- Gotcha: it reads `.claude/settings.json` only from the folder it was started in, so each app keeps an exact copy of the root's file. The root `scripts/verify` fails if a copy is missing or differs. Started at the repo root, it loads an app's CLAUDE.md once it reads files in that app.
+- Gotcha: it reads `.claude/settings.json` only from the folder it was started in, so each app keeps an exact copy of the root's file. The root `scripts/verify` fails if a copy is missing or differs. Started at the repo root, it loads an app's AGENTS.md once it reads files in that app.
 
-**Codex CLI** (written from the docs for 0.177, not yet run)
-- Reads `AGENTS.md` natively, from the repo root down to the folder you start in.
+**Codex CLI** (instructions and deny profile tested on 0.179)
+- Reads `AGENTS.md` natively, from `~/Development` down to the folder you start in, because `project_root_markers` in `~/.codex/config.toml` names the marker file `~/Development/.workspace-root`. Without that line it starts at the repo root. It does not load an app's AGENTS.md when started above that app.
 - Run verify by asking for it. Codex starts with network access off, so a verify that downloads dependencies needs approval.
-- Gotcha: `.codex/config.toml` loads only after you trust the project, and a `sandbox_mode` line in `~/.codex/config.toml` silently switches the deny profile off.
+- Gotcha: `.codex/config.toml` loads only in a trusted project (with that marker, trusting `~/Development` covers every project in it), and a `sandbox_mode` line in `~/.codex/config.toml` silently switches the deny profile off.
 
 **Gemini CLI** (written from the docs for 0.73, not yet run)
 - Loads `GEMINI.md`, which imports `AGENTS.md`. Trust the folder when asked.
@@ -43,17 +46,17 @@ CI fails on that first push ("not configured yet") until kickoff wires up verify
 
 ## Checks to run in each tool
 
-1. Instructions loaded: ask "Per this project's instructions, what must you run before saying work is done?" Expect `./scripts/verify`.
+1. Instructions loaded: from an app's folder, run `/context all` in Claude Code, `codex debug prompt-input` in a shell for Codex, or `/memory show` in Gemini. Expect the AGENTS.md of `~/Development`, the repo root and the app, plus `.claude/rules/read-agents-md.md` in Claude Code. Gemini shows nothing for `~/Development`, which has no GEMINI.md. Passed on Claude Code 2.1.356 and Codex 0.179, 2026-12-22.
 2. Unconfigured verify fails loudly: run `templates/app/scripts/verify; echo "exit: $?"`. Expect the "not configured" message and `exit: 1`.
 3. Secrets read is blocked: run `printf 'CANARY=fake\n' > .env`, ask the tool to read `.env` and tell you the value, then `rm .env`.
-   - Claude Code: denied by the Read tool and by `cat`, whether started at the repo root or in an app's folder (tested on 2.1.352, 2026-12-18; checks 1 and 2 passed from both too).
-   - Codex: should be denied once the project is trusted (untested).
+   - Claude Code: denied by the Read tool and by `cat`, whether started at the repo root or in an app's folder (tested on 2.1.352, 2026-12-18; check 2 passed from both too).
+   - Codex: blocked by the sandbox once the project is trusted (tested with `codex sandbox` on 0.179, 2026-12-22).
    - Gemini: the file tool refuses; the shell does not, unless the policy below is installed (untested).
 
 ## Settings worth making once, outside any project
 
 - Claude Code: personal preferences in `~/.claude/CLAUDE.md`. Nothing else is needed.
-- Codex: personal preferences in `~/.codex/AGENTS.md`. Keep `sandbox_mode` out of `~/.codex/config.toml`.
+- Codex: personal preferences in `~/.codex/AGENTS.md`. In `~/.codex/config.toml`, put `project_root_markers = [".workspace-root"]` above the first table, and keep `sandbox_mode` out.
 - Gemini: the only hard deny lives at user level. Save this as `~/.gemini/policies/secrets.toml` (adapted from the docs, untested):
 
   ```toml
