@@ -9,7 +9,7 @@ import type { Session, View } from "../session";
 export function invitePage(session: Session, code: string): View {
   const path = `/invites/${encodeURIComponent(code)}`;
   const title = el("h1", { tabindex: -1 }, "Invite");
-  const part = el("div", {}, loading());
+  const part = el("div", { class: "stack" }, loading());
   const say = (heading: string, ...content: HTMLElement[]) => {
     title.textContent = heading;
     put(part, ...content);

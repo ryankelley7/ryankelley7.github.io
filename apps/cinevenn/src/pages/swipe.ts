@@ -55,7 +55,9 @@ export function swipePage(session: Session): View {
 
   let shown: Movie | null = null;
   let card: HTMLElement | null = null;
+  /** The card below it, so that its poster is there by the time it is its turn. */
   const next = el("div", { class: "movie-card next-card", "aria-hidden": "true" });
+  let coming: Movie | undefined;
 
   /** Offers the rest of a description that is cut short. */
   function cutShort(): void {
@@ -71,14 +73,16 @@ export function swipePage(session: Session): View {
     genre.value = String(deck.genre ?? "");
     if (movie) {
       if (movie !== shown || !card?.isConnected) {
-        card = el("article", { class: "movie-card" }, ...cardFor(movie), el("p", { class: "stamp", "aria-hidden": "true" }));
+        card = el("article", { class: "movie-card" }, ...(movie === coming ? next.childNodes : cardFor(movie)), el("p", { class: "stamp", "aria-hidden": "true" }));
+        if (movie === coming) coming = undefined;
         draggable(card, moved, released);
         put(stage, next, card);
         cutShort();
         if (shown) says.textContent = `Now showing ${titleOf(movie)}`;
       }
       const after = deck.cards[1];
-      put(next, ...(after ? cardFor(after) : []));
+      if (after !== coming) put(next, ...(after ? cardFor(after) : []));
+      coming = after;
       next.hidden = !after;
     } else {
       card = null;
@@ -156,7 +160,7 @@ export function swipePage(session: Session): View {
     el("div", { class: "genre" }, el("label", { for: genre.id, class: "visually-hidden" }, "Genre"), genre),
     stage,
     el("div", { class: "actions", role: "group", "aria-label": "This movie" }, undo, ...marks, skip),
-    el("p", { class: "small keys-hint" }, "On a keyboard: ← not interested, ↑ seen, → want to watch."),
+    el("p", { class: "small keys-hint" }, "Keys: ← not interested, ↑ seen, → want to watch"),
     says,
   );
   deck.onChange = show;

@@ -10,7 +10,7 @@ type List = "want" | "seen" | "bothSeen";
 export function friendPage(session: Session, id: string): View {
   const known = session.me.friends.find((friend) => friend.id === id);
   const title = el("h1", { tabindex: -1 }, known?.name ?? "Friend");
-  const part = el("div");
+  const part = el("div", { class: "stack" });
   const errors = el("div");
   const page = el("div", { class: "column page" }, el("a", { href: "#/friends", class: "back" }, "All friends"), title, part);
   let list: List = "want";
@@ -27,7 +27,7 @@ export function friendPage(session: Session, id: string): View {
     const chips = lists.map(([kind, label, , movies]) =>
       el("button", { type: "button", class: "chip", "data-kind": kind, onclick: () => choose(kind) }, label, el("span", { class: "count" }, String(movies.length))),
     );
-    const listed = el("div");
+    const listed = el("div", { class: "stack" });
     function choose(kind: List): void {
       list = kind;
       for (const chip of chips) chip.setAttribute("aria-pressed", String(chip.dataset.kind === kind));

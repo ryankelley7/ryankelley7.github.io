@@ -7,7 +7,7 @@ import type { Session, View } from "../session";
 
 export function friendsPage(session: Session): View {
   const box = inviteBox(session);
-  const list = el("div");
+  const list = el("div", { class: "stack" });
   const errors = el("div");
   const page = el("div", { class: "column page" });
 
@@ -41,7 +41,7 @@ export function friendsPage(session: Session): View {
       list,
       friends.length
         ? el("ul", { class: "people" }, ...friends.map(({ id, name }) => el("li", {}, el("a", { href: friendAddress(id) }, name))))
-        : el("p", { class: "empty-list" }, "No friends yet. Send someone your link. Once they open it and sign in, you are connected."),
+        : el("p", { class: "empty-list" }, "No friends yet. Send someone your invite link."),
     );
   }
 

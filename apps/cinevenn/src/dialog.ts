@@ -5,7 +5,8 @@ import { type Child, el, newId } from "./dom";
 
 /** Opens a window inside `host`, so that it goes when the page does. A tap beside it closes it. */
 export function openDialog(host: Element, title: string, ...content: Child[]): HTMLDialogElement {
-  const heading = el("h2", { id: newId("dialog") }, title);
+  // The heading takes the focus, so that a window that doesn't fit the screen starts at its top.
+  const heading = el("h2", { id: newId("dialog"), tabindex: -1, autofocus: true }, title);
   const dialog = el("dialog", { class: "dialog", "aria-labelledby": heading.id }, el("div", { class: "dialog-content" }, heading, ...content));
   dialog.addEventListener("click", (event) => {
     // The content fills the whole window, so what reaches the dialog itself was a tap beside it.

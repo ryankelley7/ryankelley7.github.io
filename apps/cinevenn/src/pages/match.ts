@@ -11,8 +11,8 @@ const together = new Intl.ListFormat("en");
 
 export function matchPage(session: Session): View {
   const { api, picked } = session;
-  const who = el("div");
-  const result = el("div", { class: "results" });
+  const who = el("div", { class: "stack" });
+  const result = el("div");
 
   function drawFriends(): void {
     const { friends } = session.me;
@@ -41,7 +41,7 @@ export function matchPage(session: Session): View {
     if (!session.me.friends.length) return;
     if (!picked.size) return put(result, nobody());
     // Each answer goes into a part of its own, so a late one can't replace a newer one.
-    const part = el("div");
+    const part = el("div", { class: "stack" });
     put(result, part);
     await fill<Matches | null>(part, {
       load: () => matches([...picked]),
@@ -79,7 +79,7 @@ export function matchPage(session: Session): View {
         "Almost",
         almost.length,
         "Somebody wants to watch these, and not all of you have marked them yet.",
-        almost.length ? longList(almost, ({ movie, wantedBy }) => movieRow(movie, el("p", { class: "wanted-by" }, wanting(wantedBy))), "Almost") : [el("p", {}, "No other movie comes close yet.")],
+        almost.length ? longList(almost, ({ movie, wantedBy }) => movieRow(movie, { more: el("p", { class: "wanted-by" }, wanting(wantedBy)) }), "Almost") : [el("p", {}, "No other movie comes close yet.")],
       ),
       el("p", { class: "small" }, "Where to watch is for the United States and comes from ", el("a", { href: "https://www.justwatch.com/us", target: "_blank", rel: "noopener" }, "JustWatch"), " through TMDB."),
     ];
@@ -94,7 +94,7 @@ export function matchPage(session: Session): View {
   function matchRow(movie: Movie): HTMLElement {
     const places = el("div", { class: "places" }, el("p", {}, "Looking up where to watch it…"));
     void lookUp(movie, places);
-    return movieRow(movie, places);
+    return movieRow(movie, { more: places });
   }
 
   // --- Where to watch ---

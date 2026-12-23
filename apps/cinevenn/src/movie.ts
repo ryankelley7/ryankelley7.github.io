@@ -18,20 +18,30 @@ export function poster(movie: Movie, size: "card" | "row"): HTMLElement {
   return frame;
 }
 
-/** The year, up to three genres and the rating, as far as TMDB knows them. */
+/** The rating, the year and up to three genres, as far as TMDB knows them. */
 export function facts({ year, genres, rating }: Movie): HTMLElement {
-  const known = [year ? String(year) : "", genres.slice(0, 3).join(", ")].filter(Boolean);
-  const parts: Child[] = [known.join(" · ")];
-  if (rating > 0) {
-    if (known.length) parts.push(" · ");
-    parts.push(el("span", { "aria-hidden": "true", class: "rating" }, `★ ${rating.toFixed(1)}`), el("span", { class: "visually-hidden" }, `rated ${rating.toFixed(1)} out of 10`));
-  }
-  return el("p", { class: "facts" }, ...parts);
+  const score = rating.toFixed(1);
+  const known = [year ? String(year) : "", genres.slice(0, 3).join(", ")].filter(Boolean).join(" · ");
+  return el(
+    "p",
+    { class: "facts" },
+    rating > 0 && el("span", { "aria-hidden": "true" }, `★ ${score}`),
+    rating > 0 && el("span", { class: "visually-hidden" }, `Rated ${score} out of 10`),
+    rating > 0 && known !== "" && " · ",
+    known,
+  );
+}
+
+interface Extras {
+  /** Goes below the facts. */
+  more?: Child;
+  /** Goes below the poster and the text on a phone, and beside them on a computer. */
+  across?: Child;
 }
 
 /** One movie in a list. */
-export function movieRow(movie: Movie, ...more: Child[]): HTMLLIElement {
-  return el("li", { class: "movie" }, poster(movie, "row"), el("div", { class: "movie-text" }, el("h3", { class: "movie-title" }, titleOf(movie)), facts(movie)), ...more);
+export function movieRow(movie: Movie, { more, across }: Extras = {}): HTMLLIElement {
+  return el("li", { class: "movie" }, poster(movie, "row"), el("div", { class: "movie-text" }, el("h3", { class: "movie-title" }, titleOf(movie)), facts(movie), more), across);
 }
 
 /** How many rows a long list starts with, and adds each time. */

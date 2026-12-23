@@ -32,8 +32,8 @@ export function moviesPage(session: Session): View {
 
   const says = el("p", { class: "visually-hidden", role: "status" });
   const search = el("input", { type: "search", class: "field", id: newId("search"), autocomplete: "off", enterkeyhint: "search", maxlength: 100, placeholder: "Find a movie by its title" });
-  const results = el("div", { hidden: true });
-  const listed = el("div");
+  const results = el("div", { class: "stack", hidden: true });
+  const listed = el("div", { class: "stack" });
   const chips = LISTS.map(([kind, name]) => ({ kind, count: el("span", { class: "count" }), name }));
   const tabs = el(
     "div",
@@ -75,7 +75,7 @@ export function moviesPage(session: Session): View {
 
   function rowFor(movie: Movie): Row {
     const buttons = LISTS.map(([kind, name]) => el("button", { type: "button", class: "mark", "data-kind": kind, onclick: () => void save(movie, markOf(movie.id) === kind ? null : kind) }, name));
-    const element = movieRow(movie, el("div", { class: "marks", role: "group", "aria-label": `Your mark on ${titleOf(movie)}` }, ...buttons));
+    const element = movieRow(movie, { across: el("div", { class: "marks", role: "group", "aria-label": `Your mark on ${titleOf(movie)}` }, ...buttons) });
     const update = () => {
       const mark = markOf(movie.id);
       element.classList.toggle("saving", saving.has(movie.id));

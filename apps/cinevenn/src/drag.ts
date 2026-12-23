@@ -4,6 +4,8 @@ import type { Mark } from "./api";
 export const FAR_ENOUGH = 0.25;
 /** A finger never keeps perfectly still, so a move of fewer pixels than this is still a tap. */
 const STILL = 8;
+/** An iPhone goes back a page when a finger comes in from this close to the edge of the screen. */
+const EDGE = 30;
 
 export interface Drag {
   /** Where the card is, compared with where it lies. */
@@ -47,6 +49,15 @@ export function draggable(card: HTMLElement, moved: (drag: Drag) => void, releas
     drag = dragTo(x, y, card.offsetWidth);
     moved(drag);
   });
+  // The stylesheet keeps the page from scrolling under the finger. This keeps the browser from going back.
+  card.addEventListener(
+    "touchstart",
+    (event) => {
+      const x = event.touches[0]?.clientX ?? EDGE;
+      if (x < EDGE || x > innerWidth - EDGE) event.preventDefault();
+    },
+    { passive: false },
+  );
   const end = (event: PointerEvent, done: boolean) => {
     if (event.pointerId !== start?.finger) return;
     start = null;

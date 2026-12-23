@@ -50,10 +50,13 @@ export function example(): HTMLElement {
       el(
         "div",
         { class: "venn" },
-        drawing('<svg class="venn-circles" viewBox="0 0 330 220" aria-hidden="true"><circle class="venn-one" cx="111" cy="110" r="108"/><circle class="venn-two" cx="219" cy="110" r="108"/><path class="venn-both" d="M165 16.470a108 108 0 0 1 0 187.060a108 108 0 0 1 0-187.060z"/></svg>'),
-        el("p", { class: "venn-name venn-name-one" }, "Maya wants"),
-        el("p", { class: "venn-name venn-name-two" }, "Theo wants"),
-        el("ul", { class: "venn-picks" }, pick("pick-one", "duck", "A Duck in Lisbon"), pick("pick-both", "submarine", "The Paper Submarine", el("strong", { class: "match-label" }, "Match")), pick("pick-two", "train", "Night Bus North")),
+        el("p", { class: "venn-names" }, el("strong", {}, "Maya wants"), " ", el("strong", {}, "Theo wants")),
+        el(
+          "div",
+          { class: "venn-area" },
+          drawing('<svg class="venn-circles" viewBox="0 0 330 220" aria-hidden="true"><circle class="venn-one" cx="111" cy="110" r="108"/><circle class="venn-two" cx="219" cy="110" r="108"/><path class="venn-both" d="M165 16.470a108 108 0 0 1 0 187.060a108 108 0 0 1 0-187.060z"/></svg>'),
+          el("ul", { class: "venn-picks" }, pick("pick-one", "duck", "A Duck in Lisbon"), pick("pick-both", "submarine", "The Paper Submarine", el("strong", { class: "match-label" }, "Match")), pick("pick-two", "train", "Night Bus North")),
+        ),
       ),
     ),
   );
