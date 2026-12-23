@@ -124,7 +124,6 @@ export class Deck {
 
   /** Lets a movie be dealt again after its mark was cleared on another page. */
   allow(id: number): void {
-    this.marked.delete(id);
     this.skipped.delete(id);
     this.over = false;
   }

@@ -7,7 +7,10 @@ import { Troubles } from "./troubles";
 const movie = (id: number): Movie => ({ id, title: `Movie ${id}`, year: 2000, poster: null, genres: [], overview: "", rating: 5 });
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
-/** A deck on an API with so many movies, which deals five at a time. The even ones have the genre 1. */
+/**
+ * A deck on an API with so many movies, which deals five at a time. The even ones have the genre 1. The API
+ * looks up what to deal as soon as it is asked, so an answer that is held back can be out of date.
+ */
 async function deckOf(count: number) {
   const marks = new Map<number, Mark>();
   const requests: string[] = [];
@@ -18,6 +21,9 @@ async function deckOf(count: number) {
     const { pathname, searchParams } = new URL(path, "http://api.test");
     const mark = (body as { mark: Mark } | undefined)?.mark;
     requests.push([method, path, mark].filter(Boolean).join(" "));
+    const skip = (searchParams.get("skip") ?? "").split(",").map(Number);
+    const all = Array.from({ length: count }, (_, index) => index + 1);
+    const left = all.filter((id) => !marks.has(id) && !skip.includes(id) && (!searchParams.has("genre") || id % 2 === 0));
     await hold;
     if (broken) throw new ApiError(broken);
     const id = Number(pathname.split("/")[2]);
@@ -27,9 +33,6 @@ async function deckOf(count: number) {
       return { before } as T;
     }
     if (method === "DELETE") return void marks.delete(id) as T;
-    const skip = (searchParams.get("skip") ?? "").split(",").map(Number);
-    const all = Array.from({ length: count }, (_, index) => index + 1);
-    const left = all.filter((id) => !marks.has(id) && !skip.includes(id) && (!searchParams.has("genre") || id % 2 === 0));
     return { movies: left.slice(0, 5).map(movie) } as T;
   };
   const troubles = new Troubles();
@@ -102,6 +105,17 @@ describe("dealing", () => {
     expect(deck).toMatchObject({ card: { id: 2 }, error: null });
   });
 
+  it("leaves out a movie that was marked on another page while the answer that holds it was on its way", async () => {
+    const { deck, marks, pause, ids } = await deckOf(12);
+    const release = pause();
+    deck.skip();
+    marks.set(7, "seen");
+    deck.drop(7);
+    release();
+    await settle();
+    expect(ids()).toEqual([2, 3, 4, 5, 6, 8, 9, 10]);
+  });
+
   it("leaves out a movie that was marked on another page, and can deal it again once that mark is cleared", async () => {
     const { deck, marks, ids } = await deckOf(3);
     marks.set(1, "seen");
@@ -163,6 +177,21 @@ describe("Undo", () => {
     await settle();
     expect(deck.card?.id).toBe(1);
     expect(requests).toHaveLength(before);
+    // It isn't skipped any more, so a new deck has it too.
+    await deck.choose(null);
+    expect(deck.card?.id).toBe(1);
+  });
+
+  it("R6: leaves alone a mark that was changed on another page since", async () => {
+    const { deck, marks } = await deckOf(9);
+    deck.mark("want");
+    await settle();
+    marks.set(1, "seen");
+    deck.drop(1);
+    expect(deck.canUndo).toBe(false);
+    deck.undo();
+    await settle();
+    expect(marks.get(1)).toBe("seen");
   });
 
   it("E1: when it can't be saved, says so and leaves the movie marked", async () => {
