@@ -1,0 +1,13 @@
+#!/bin/sh
+# The single definition of "done" for this app. The root scripts/verify runs it for agents, CI and me.
+# It runs this app's test, typecheck and lint commands.
+# Keep `set -eu` so any failing command fails the script.
+set -eu
+cd "$(dirname "$0")/.."
+
+# --- Placeholder: The build phase in templates/app/KICKOFF.md replaces this block with the test, typecheck and lint commands ---
+echo "verify: not configured yet." >&2
+echo "This app was copied from templates/app and has not been through kickoff." >&2
+echo "Follow templates/app/KICKOFF.md to wire verify to the app's tests, typecheck and lint." >&2
+exit 1
+# --- End placeholder ---
