@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TMDB_TOKEN } from "./tmdb";
 
-export const PROJECT = "demo-flix";
+export const PROJECT = "demo-cinevenn";
 export const AUTH = "http://127.0.0.1:9099";
 export const FIRESTORE = "http://127.0.0.1:8080";
 export const OWNER = "owner@example.com";
@@ -57,7 +57,7 @@ export async function clearEmulators(): Promise<void> {
 let built: string | undefined;
 function buildApi(): string {
   if (!built) {
-    built = join(mkdtempSync(join(tmpdir(), "flix-api-")), "api");
+    built = join(mkdtempSync(join(tmpdir(), "cinevenn-api-")), "api");
     execFileSync("go", ["build", "-o", built, "."], { cwd: join(APP, "api"), stdio: "inherit" });
   }
   return built;

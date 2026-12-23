@@ -29,12 +29,12 @@ function build(folder: string, mode: string) {
 beforeAll(async () => {
   tmdb = await startTmdb();
   apiPort = await freePort();
-  const folder = mkdtempSync(join(tmpdir(), "flix-page-"));
+  const folder = mkdtempSync(join(tmpdir(), "cinevenn-page-"));
   build(folder, "emulators");
   site = createServer((request, response) => {
     const path = new URL(request.url ?? "/", "http://site").pathname;
-    const file = join(folder, path.replace(/^\/flix\//, "") || "index.html");
-    if (!path.startsWith("/flix/") || !existsSync(file) || statSync(file).isDirectory()) return void response.writeHead(404).end();
+    const file = join(folder, path.replace(/^\/cinevenn\//, "") || "index.html");
+    if (!path.startsWith("/cinevenn/") || !existsSync(file) || statSync(file).isDirectory()) return void response.writeHead(404).end();
     response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
   });
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
@@ -67,7 +67,7 @@ async function open(hash = "", width = 390): Promise<Page> {
   const page = await (await browser.createBrowserContext()).newPage();
   page.setDefaultTimeout(10_000);
   await page.setViewport({ width, height: 844 });
-  await page.goto(`${origin}/flix/${hash}`);
+  await page.goto(`${origin}/cinevenn/${hash}`);
   return page;
 }
 
@@ -97,12 +97,12 @@ const marked = async (person: Person) => {
   return { want: ids(want), seen: ids(seen), no: ids(no) };
 };
 
-it("R1: shows someone signed out what Flix does, without asking for any data", async () => {
+it("R1: shows someone signed out what CineVenn does, without asking for any data", async () => {
   const page = await (await browser.createBrowserContext()).newPage();
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
   await page.setViewport({ width: 390, height: 844 });
-  await page.goto(`${origin}/flix/`);
+  await page.goto(`${origin}/cinevenn/`);
   const button = await find(page, "button", "Sign in").setTimeout(10_000).waitHandle();
   const box = await button.boundingBox();
   expect(box && box.y + box.height).toBeLessThanOrEqual(844);
@@ -137,7 +137,7 @@ it("R3, R5, R9, R10, R13, E5: takes two people from an invite link to a match", 
   const name = find(olive, "textbox", "Your name");
   expect(await name.map((input) => (input as HTMLInputElement).value).wait()).toBe("owner");
   await name.fill("Olive");
-  await press(olive, "Join Flix");
+  await press(olive, "Join CineVenn");
   await go(olive, "Swipe");
   await shows(olive, "Movie 01");
   await press(olive, "Not interested");
@@ -146,14 +146,14 @@ it("R3, R5, R9, R10, R13, E5: takes two people from an invite link to a match", 
   await shows(olive, "Movie 03");
   await go(olive, "Friends");
   const link = await find(olive, "textbox", "Your invite link").map((input) => (input as HTMLInputElement).value).wait();
-  expect(link).toMatch(new RegExp(`^${origin}/flix/#/invite/[\\w-]+$`));
+  expect(link).toMatch(new RegExp(`^${origin}/cinevenn/#/invite/[\\w-]+$`));
 
   // Ben opens the link signed out, and is asked about Olive after signing in.
   const ben = await open(new URL(link).hash);
   await signIn(ben, "ben@example.com");
   await reads(ben, "Olive");
   await find(ben, "textbox", "Your name").fill("Ben");
-  await press(ben, "Join Flix");
+  await press(ben, "Join CineVenn");
   await go(ben, "Swipe");
   await shows(ben, "Movie 02");
   await press(ben, "Want to watch");
@@ -190,7 +190,7 @@ it("R18: fits a small phone, and takes swipes by touch without scrolling", async
   const page = await (await browser.createBrowserContext()).newPage();
   page.setDefaultTimeout(10_000);
   await page.setViewport({ width: 375, height: 667, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  await page.goto(`${origin}/flix/#/swipe`);
+  await page.goto(`${origin}/cinevenn/#/swipe`);
   const size = (role: string, name: string) => find(page, role, name).map((element) => parseFloat(getComputedStyle(element).fontSize)).wait();
   expect(await size("textbox", "Test account email")).toBeGreaterThanOrEqual(16);
   await signIn(page, OWNER);
@@ -298,7 +298,7 @@ it("R16, R17: fits a narrow phone on every page, and credits TMDB", async () => 
 });
 
 it("leaves the test sign-in out of a production build", () => {
-  const folder = mkdtempSync(join(tmpdir(), "flix-production-"));
+  const folder = mkdtempSync(join(tmpdir(), "cinevenn-production-"));
   build(folder, "production");
   const files = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((name) => /\.(js|html)$/.test(name));
   expect(files.length).toBeGreaterThan(1);

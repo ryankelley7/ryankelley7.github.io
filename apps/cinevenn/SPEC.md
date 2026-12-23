@@ -1,6 +1,6 @@
-# Spec: Flix, first version
+# Spec: CineVenn, first version
 
-Status: ready for Ryan to review. On 2026-12-23 Ryan chose Cloud Run for the API, and swiping, friends and matches for this version. The acceptance tests in `tests/acceptance/` belong to this spec.
+Status: ready for Ryan to review. On 2026-12-23 Ryan chose Cloud Run for the API, and swiping, friends and matches for this version. The acceptance tests in `tests/acceptance/` belong to this spec. The app was called Flix until Ryan chose the name CineVenn that day, because an App Store app already has that name.
 
 ## Goal
 
@@ -11,11 +11,11 @@ It is a movie list for a small invited group, not a public service.
 ## Requirements
 
 Signing in and getting in
-- **R1**: Signed out, a welcome page gives a good idea of what Flix does before anyone signs in:
+- **R1**: Signed out, a welcome page gives a good idea of what CineVenn does before anyone signs in:
   - At the top, one sentence says what it is for, finding a movie that you and your friends all want to watch and none of you has seen, with the sign-in button in view on a phone without scrolling.
   - An example shows it at work: a movie card with its three choices, two friends' picks, and the match that comes out. The movies, posters and people are made up and drawn for this page, and it is labelled as an example.
   - "How it works" explains three steps: mark movies, connect with friends, find a match.
-  - It says that Flix is by invitation, and that friends see what you want to watch and have seen but never what you turned down.
+  - It says that CineVenn is by invitation, and that friends see what you want to watch and have seen but never what you turned down.
   - Someone who opened an invite link also reads that a friend invited them and that signing in is the next step. It doesn't say who, because the API answers only people who are signed in.
   - The page asks the API and TMDB for nothing, so it shows at once even while the API is starting.
 - **R2**: Only invited people get in. A new person needs a friend's invite link. The one exception is the owner, whose verified email address is set on the server. Someone who signs in without either sees that they need an invite link, and no account is created.
@@ -42,33 +42,35 @@ Finding a movie
 Look
 - **R16**: The app uses `shared/` for its header, theme switch, colours and controls, and works in both themes at 320 pixels wide and up. Controls are at least 44×44 pixels, and everything works with a keyboard and without gestures. With reduced motion set, cards change without flying off.
 - **R17**: The page credits TMDB with its logo and the sentence "This product uses the TMDB API but is not endorsed or certified by TMDB."
-- **R18**: Flix is made for a phone first, in Safari on an iPhone and Chrome on Android, and also works on a computer:
+- **R18**: CineVenn is made for a phone first, in Safari on an iPhone and Chrome on Android, and also works on a computer:
   - The four pages are in a bar at the bottom of the screen, within reach of a thumb and clear of the phone's own home bar.
   - On a 375×667 screen the whole movie card and all its buttons fit without scrolling. A long description is cut short and opens with a tap.
   - The card follows the finger and shows which mark it is about to get. Letting go too early puts it back. Swiping it never scrolls the page, reloads it or goes back in the browser. Lists scroll as usual.
   - Fields have text of at least 16 pixels, because an iPhone zooms in on smaller ones.
   - The invite link can be sent through the phone's own share menu, where it has one. Copying always works.
   - Google's window opens straight from the tap on the sign-in button, because phones block one that opens later.
+- **R19**: CineVenn has its own look. Its mark is two overlapping circles, as in a Venn diagram, drawn for this app from the shared colours. It is the page's icon and stands by the name on the welcome page. The example there shows the match where the circles overlap.
 
 ## Decisions for the build
 
-- Two parts in this folder: the page (Vite and TypeScript, as in `apps/nyc-golf`, served by GitHub Pages at `/flix/`) and the API (Go, in `api/`, on Cloud Run). The API uses the standard library's HTTP router. Its only direct dependencies are the Firebase Admin and Firestore clients.
+- Two parts in this folder: the page (Vite and TypeScript, as in `apps/nyc-golf`, served by GitHub Pages at `/cinevenn/`) and the API (Go, in `api/`, on Cloud Run). The API uses the standard library's HTTP router. Its only direct dependencies are the Firebase Admin and Firestore clients.
 - The page uses Firebase only to sign in. Every list goes through the API, which checks the person's ID token on every request. `firestore.rules` denies all access from browsers.
-- Flix has its own Firebase project, because Cloud Run moves a project to the paid Blaze plan and the golf app must stay on Spark. The service runs with at most one instance, to limit cost.
+- CineVenn has its own Firebase project, because Cloud Run moves a project to the paid Blaze plan and the golf app must stay on Spark. The service runs with at most one instance, to limit cost.
 - The API accepts pages only from `https://ryankelley7.github.io` and, outside production, localhost.
 - The TMDB token exists only on the server, as the variable `TMDB_TOKEN`. The API is the only thing that calls TMDB. Posters load from TMDB's image address.
 - Movie details are kept for at most 30 days and then fetched again. TMDB's terms allow 6 months at most. Marks store only the movie's TMDB id, the mark and its time.
 - One document per person holds all their marks, up to 10,000, so a match reads one document per person instead of thousands. Changes to it run in a transaction.
 - TMDB reserves machine learning use, so the deck's order is the plain rule in R7.
-- Until the live addresses are in the page's config, a production build shows "Flix isn't open yet" and offers no sign-in.
-- Browser storage keys start with `flix-`.
+- Many apps match movies by swiping, among them FLIX, ReelMatch, MatchWatch and MovieMates. Write all code, text and drawings for this app. Don't copy theirs, take their screenshots as a model, or add their named features, such as FLIX's "taste print". The name "Flix" appears nowhere on the page.
+- Until the live addresses are in the page's config, a production build shows "CineVenn isn't open yet" and offers no sign-in.
+- Browser storage keys start with `cinevenn-`.
 
 ## Contract
 
 The acceptance tests use the real API and page from the outside, so these names are fixed. Everything else is up to the build.
 
 Running the tests
-- `npm run test:acceptance` runs `vitest run --config tests/acceptance/vitest.config.ts` inside `firebase emulators:exec --project demo-flix --only auth,firestore`, with Auth on 127.0.0.1:9099 and Firestore on 127.0.0.1:8080. The app's `scripts/verify` runs it. It needs `vitest`, `puppeteer-core`, `firebase-tools` and Google Chrome.
+- `npm run test:acceptance` runs `vitest run --config tests/acceptance/vitest.config.ts` inside `firebase emulators:exec --project demo-cinevenn --only auth,firestore`, with Auth on 127.0.0.1:9099 and Firestore on 127.0.0.1:8080. The app's `scripts/verify` runs it. It needs `vitest`, `puppeteer-core`, `firebase-tools` and Google Chrome.
 - `go build .` in `api/` makes the server. These variables set it up: `PORT`, `TMDB_TOKEN`, `TMDB_BASE_URL` (default `https://api.themoviedb.org/3`), `OWNER_EMAIL`, `FIREBASE_PROJECT_ID`, `ALLOWED_ORIGINS` (separated by commas), and the emulators' own `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST`.
 - `npm run build` runs `vite build`. In the mode `emulators` the page takes the API's address from `VITE_API_URL` and the Auth emulator's from `VITE_AUTH_EMULATOR_URL`. There, and in `npm run dev`, a form with the field "Test account email" and the button "Sign in" stands in for Google's window, which needs Google. It signs in to the emulator as a Google account with that address, named after the part before the @. A production build does not contain this form.
 - The API uses only these parts of TMDB: `/movie/popular`, `/discover/movie`, `/search/movie`, `/movie/{id}` and `/genre/movie/list`, with the token as a Bearer header.
@@ -97,11 +99,11 @@ A `Movie` is `{ id, title, year, poster, genres, overview, rating }`: `year` is 
 | `GET /api/matches?with=ID,ID` | `{ matches: [Movie], almost: [{ movie, wantedBy: [{ id, name }] }] }`. 400 `no-friends`, 404 `not-found` |
 | A deck, search or genre list that needs TMDB while it is down | 503 `movie-data` |
 
-The page has these addresses under `/flix/`: `#/swipe`, `#/movies`, `#/friends`, `#/match` and `#/invite/CODE`. The tests find controls by role and name:
+The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/friends`, `#/match` and `#/invite/CODE`. The tests find controls by role and name:
 
 - Welcome page: regions named "Example" and "How it works". The second has the headings "Mark movies", "Connect with friends" and "Find a match". For an invite link it contains the words "friend invited you". It has no `article`, which is for real movies.
 - Navigation links: "Swipe", "My movies", "Friends", "Match", in a `nav` element.
-- Joining: the field "Your name" and the button "Join Flix".
+- Joining: the field "Your name" and the button "Join CineVenn".
 - An invite, for someone who has joined: the button "Connect".
 - Swipe: the movie is an `article` with its title as a heading. Buttons: "Want to watch", "Not interested", "Seen", "Skip", "Undo". Right arrow, left arrow and up arrow do the first three.
 - Friends: the read-only field "Your invite link".
@@ -128,9 +130,9 @@ The page has these addresses under `/flix/`: `#/swipe`, `#/movies`, `#/friends`,
 - Live watch parties, chat, and voting.
 - "You may like" suggestions beyond the order in R7.
 - TV shows, ratings, reviews, and where a movie is streaming.
-- Notifications, a native app, and installing Flix on the home screen.
+- Notifications, a native app, and installing CineVenn on the home screen.
 - Deleting an account from the page. Ryan does it in the Firebase console on request.
-- Linking Flix from the home page, which is a separate change once the live app is checked.
+- Linking CineVenn from the home page, which is a separate change once the live app is checked.
 
 ## Definition of done
 
@@ -138,7 +140,7 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 
 | Case | Evidence required |
 | --- | --- |
-| R1 | Acceptance tests, and look at the page in both themes on a phone and a computer: someone new can say what Flix does |
+| R1 | Acceptance tests, and look at the page in both themes on a phone and a computer: someone new can say what CineVenn does |
 | R2, R3, R5, R9, R10, R13, R16, R17 | Acceptance tests in `api.test.ts` and `page.test.ts` |
 | R4, R7, R8, R11, R12, R14, R15 | Acceptance tests in `api.test.ts`. The build tests that the page shows and changes these |
 | R5, reduced motion | Build test: no card animation when reduced motion is set |
@@ -146,23 +148,24 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 | R9, R12 | Build test: copy and replace the link, and remove a friend after the confirmation |
 | R16 | Build tests: control sizes, the keyboard alone, and no colour outside the app's colour file. Look at every page in both themes |
 | R17 | Look: the TMDB logo is there |
+| R19 | Look: the mark is on the welcome page and in the browser tab, and is clear in both themes |
 | R18 | Acceptance tests for the bar, the fit, touch swipes and field size. Build tests for a swipe let go too early, the long description and the share menu. By hand on a real iPhone or Android phone, on the live site: signing in, swiping and sharing |
 | E1, E2, E5, E8, E10, E11 | Acceptance tests |
 | E2, a movie without saved details | Build test |
 | E3, E6, E7, E9 | Build tests of what the page shows |
 | E4 | Acceptance test for the API's answers, build test for what the page shows |
 | Movie details older than 30 days are fetched again | Build test with a clock it can set |
-| Production build without the live config | Build test: "Flix isn't open yet" and no sign-in |
+| Production build without the live config | Build test: "CineVenn isn't open yet" and no sign-in |
 
 Ryan does these by hand before the merge, because they need accounts, a card or a secret:
 
-1. Create the Firebase project for Flix, turn on Google sign-in and Firestore, authorize `ryankelley7.github.io`, and set a budget alert. An alert warns but does not stop charges.
+1. Create the Firebase project for CineVenn, turn on Google sign-in and Firestore, authorize `ryankelley7.github.io`, and set a budget alert. An alert warns but does not stop charges.
 2. Create a TMDB account and API token.
 3. Deploy the API to Cloud Run with the token and the owner's email address, and publish `firestore.rules`.
 4. Send the build session the public web config and the API's address. Never the TMDB token.
 
 - [ ] Every requirement and edge case has a test or a stated manual check.
-- [ ] The built page and its assets load under `/flix/`.
+- [ ] The built page and its assets load under `/cinevenn/`.
 - [ ] `bash scripts/check.sh` passes at the repo root and its output is shown.
 - [ ] The diff has been reviewed against this spec in a fresh context.
 - [ ] On a phone, in both themes, two people sign in, connect, swipe and see a match on the live site.

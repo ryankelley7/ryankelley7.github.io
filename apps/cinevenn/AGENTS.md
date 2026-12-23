@@ -1,6 +1,6 @@
-# AGENTS.md: flix
+# AGENTS.md: cinevenn
 
-Flix, the movie matching app for friends, to be served at `/flix/`. The page is Vite and TypeScript, and the API is Go, in `api/`. Nothing is built yet: read SPEC.md first.
+CineVenn, the movie matching app for friends, to be served at `/cinevenn/`. The page is Vite and TypeScript, and the API is Go, in `api/`. Nothing is built yet: read SPEC.md first.
 
 ## Commands
 
@@ -20,4 +20,4 @@ Intended commands, run from this folder. Confirm them during the build.
 - `tests/acceptance/` needs Go, Google Chrome, and Java 25 for the Firestore emulator.
 - The TMDB token is a real secret. It exists only on the server as `TMDB_TOKEN`: never in the page, a test, a log or the repo.
 - Cloud sessions can't reach `api.themoviedb.org`, and tests must not use the live service anyway. Test against a fake TMDB server.
-- Flix has its own Firebase project. Never connect it to the golf app's project, `nyc-public-golf`.
+- CineVenn has its own Firebase project. Never connect it to the golf app's project, `nyc-public-golf`.
