@@ -20,6 +20,8 @@ export default defineConfig(({ command, mode }) => ({
     exclude: [...configDefaults.exclude, ".claude/worktrees/**", "tests/acceptance/**"],
     // CI already rejects a leftover .only; reject it locally too so verify gives the same answer.
     allowOnly: false,
+    // The tests in tests/ drive a real Chrome, which can be slow to get going on a busy machine.
+    testTimeout: 20_000,
     // The colour tests read the stylesheets, which Vitest leaves empty unless told otherwise.
     css: true,
   },

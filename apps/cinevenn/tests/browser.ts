@@ -67,6 +67,8 @@ export interface Opening {
   phone?: boolean;
   /** Runs in the page before any of its own code. */
   first?: () => void;
+  /** Sets the page up before it loads. */
+  prepare?: (page: Page) => Promise<unknown>;
 }
 
 /** Sets a test file up: one Chrome and one built page for all of its tests, and an empty API for each. */
@@ -108,7 +110,7 @@ export function useBrowser() {
   });
 
   /** Opens the page in a browser of its own, as on another person's phone. */
-  async function open({ as, hash = "", width = 390, height = 844, phone = false, first }: Opening = {}): Promise<Page> {
+  async function open({ as, hash = "", width = 390, height = 844, phone = false, first, prepare }: Opening = {}): Promise<Page> {
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
     page.setDefaultTimeout(5_000);
@@ -120,8 +122,10 @@ export function useBrowser() {
     await page.goto(`${origin}/empty`);
     if (as) await page.evaluate((email) => localStorage.setItem("cinevenn-test-person", email), as.email);
     if (first) await page.evaluateOnNewDocument(first);
+    await prepare?.(page);
     await page.goto(`${origin}/cinevenn/${hash}`);
-    if (as) await page.waitForSelector("nav");
+    // The bar comes with the first page's data. A test that breaks the API can't wait for that.
+    if (as && !api.isBroken) await page.waitForSelector(".bar");
     return page;
   }
 

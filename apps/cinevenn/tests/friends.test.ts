@@ -1,0 +1,227 @@
+import type { Page } from "puppeteer-core";
+import { describe, expect, it } from "vitest";
+import { count, find, go, lacks, press, reads, textOf, titles, useBrowser } from "./browser";
+import { DOWN } from "./fake-api";
+
+const app = useBrowser();
+const LINK = "Your invite link";
+const link = (page: Page) => find(page, "textbox", LINK).map((field) => (field as HTMLInputElement).value).wait();
+const at = (page: Page, hash: string) => page.waitForFunction((wanted) => location.hash === wanted, {}, hash);
+
+describe("the invite link", () => {
+  it("R9: is copied", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await page.browserContext().overridePermissions(app.origin, ["clipboard-read", "clipboard-write"]);
+    await press(page, "Copy link");
+    await reads(page, "Copied. Send it to a friend.");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${app.origin}/cinevenn/#/invite/${olive.invite}`);
+  });
+
+  it("R9: is copied too where the browser has no clipboard for pages", async () => {
+    const page = await app.open({
+      as: app.api.join("Olive"),
+      hash: "#/friends",
+      first: () => {
+        Object.defineProperty(navigator, "clipboard", { value: undefined });
+        document.addEventListener("copy", () => Object.assign(window, { copied: getSelection()?.toString() ?? "" }));
+      },
+    });
+    await press(page, "Copy link");
+    await reads(page, "Copied. Send it to a friend.");
+    expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(await link(page));
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Copy link");
+  });
+
+  it("R9: is replaced after a confirmation, and not without", async () => {
+    const olive = app.api.join("Olive");
+    app.api.join("Ben", olive);
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    const old = await link(page);
+    await press(page, "Replace link");
+    await reads(page, "The old link stops working", "dialog");
+    await press(page, "Cancel");
+    await page.waitForFunction(() => !document.querySelector("dialog"));
+    expect(await link(page)).toBe(old);
+    expect(app.api.requests).not.toContain("POST /me/invite");
+    await press(page, "Replace link");
+    await page.locator('dialog button[value="yes"]').click();
+    await reads(page, "This is your new link.");
+    expect(await link(page)).toBe(`${app.origin}/cinevenn/#/invite/${olive.invite}`);
+    expect(await link(page)).not.toBe(old);
+    await reads(page, "Ben");
+    // The other pages have it too.
+    await go(page, "Swipe");
+    await go(page, "Friends");
+    expect(await link(page)).toContain(olive.invite);
+  });
+
+  it("R9: stays as it is when it can't be replaced, and the page says so", async () => {
+    const page = await app.open({ as: app.api.join("Olive"), hash: "#/friends" });
+    const old = await link(page);
+    app.api.break("POST /me/invite", DOWN);
+    await press(page, "Replace link");
+    await page.locator('dialog button[value="yes"]').click();
+    await reads(page, "Your link could not be replaced.", '[role="alert"]');
+    expect(await link(page)).toBe(old);
+  });
+
+  it("R18: is sent through the phone's own share menu, where it has one", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive, hash: "#/friends", first: () => Object.assign(navigator, { share: async (data: ShareData) => Object.assign(window, { shared: { ...data, fromTap: navigator.userActivation.isActive } }) }) });
+    await press(page, "Share link");
+    expect(await page.evaluate(() => (window as unknown as { shared: object }).shared)).toMatchObject({ url: `${app.origin}/cinevenn/#/invite/${olive.invite}`, fromTap: true });
+    expect(await count(page, "button", "Copy link")).toBe(1);
+  });
+
+  it("R18: says to copy it when the share menu fails, and nothing when the person closes it", async () => {
+    const page = await app.open({
+      as: app.api.join("Olive"),
+      hash: "#/friends",
+      first: () => {
+        const errors = ["AbortError", "NotAllowedError"];
+        Object.assign(navigator, { share: async () => Promise.reject(new DOMException("", errors.shift())) });
+      },
+    });
+    await press(page, "Share link");
+    expect(await textOf(page)).not.toContain("Sharing didn't work");
+    await press(page, "Share link");
+    await reads(page, "Sharing didn't work here. Copy the link instead.");
+  });
+
+  it("R18: has no share button where the browser has no share menu", async () => {
+    const page = await app.open({ as: app.api.join("Olive"), hash: "#/friends", first: () => void Reflect.deleteProperty(Navigator.prototype, "share") });
+    await find(page, "button", "Copy link").wait();
+    expect(await count(page, "button", "Share link")).toBe(0);
+  });
+});
+
+describe("a friend", () => {
+  function two() {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben", olive);
+    app.api.mark(ben, "want", 3, 4);
+    app.api.mark(ben, "seen", 7, 8);
+    app.api.mark(ben, "no", 9);
+    app.api.mark(olive, "seen", 8, 9);
+    return { olive, ben };
+  }
+
+  it("R11: has a page with what they want, have seen, and what both have seen", async () => {
+    const { olive } = two();
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await go(page, "Ben");
+    await find(page, "heading", "Ben").wait();
+    await reads(page, "Movie 04");
+    expect(await titles(page, "Want")).toEqual(["Movie 04", "Movie 03"]);
+    await press(page, "Seen 2");
+    expect(await titles(page, "Seen")).toEqual(["Movie 08", "Movie 07"]);
+    await press(page, "Both seen 1");
+    expect(await titles(page, "Both seen")).toEqual(["Movie 08"]);
+    // Ben turned this one down, which stays between Ben and the server.
+    expect(await textOf(page)).not.toMatch(/Movie 09|Not interested/);
+  });
+
+  it("R12: is removed after a confirmation, and not without", async () => {
+    const { olive, ben } = two();
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await go(page, "Ben");
+    await press(page, "Remove Ben");
+    await reads(page, "You two can no longer see each other's lists", "dialog");
+    await press(page, "Cancel");
+    await page.waitForFunction(() => !document.querySelector("dialog"));
+    expect(ben.friends.has("olive")).toBe(true);
+    await press(page, "Remove Ben");
+    await page.locator('dialog button[value="yes"]').click();
+    await at(page, "#/friends");
+    await reads(page, "No friends yet.");
+    expect(ben.friends.size + olive.friends.size).toBe(0);
+    // Going back leads to the list, and not to the page of someone who is no friend any more.
+    await page.goBack();
+    await at(page, "#/friends");
+    await reads(page, "No friends yet.");
+  });
+
+  it("R12: stays when they can't be removed, and the page says so", async () => {
+    const page = await app.open({ as: two().olive, hash: "#/friends/ben" });
+    app.api.break("DELETE /friends", DOWN);
+    await press(page, "Remove Ben");
+    await page.locator('dialog button[value="yes"]').click();
+    await reads(page, "Ben could not be removed.", '[role="alert"]');
+  });
+
+  it("R12: who has removed the person is gone from the page", async () => {
+    const { olive, ben } = two();
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await reads(page, "Ben");
+    ben.friends.clear();
+    olive.friends.clear();
+    await go(page, "Ben");
+    await reads(page, "Ben is no longer one of your friends.");
+    await go(page, "All friends");
+    await reads(page, "No friends yet.");
+  });
+
+  it("shows up without a reload once they have opened the link", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await reads(page, "No friends yet.");
+    app.api.join("Ben", olive);
+    await go(page, "Swipe");
+    await go(page, "Friends");
+    await find(page, "link", "Ben").wait();
+  });
+});
+
+describe("an opened invite link", () => {
+  it("R10: says whose it is, and connects only once accepted", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben");
+    const page = await app.open({ as: ben, hash: `#/invite/${olive.invite}` });
+    await reads(page, "Connect with Olive?");
+    await reads(page, "will see each other's Want and Seen lists");
+    expect(ben.friends.size).toBe(0);
+    await go(page, "Not now");
+    await at(page, "#/swipe");
+    expect(ben.friends.size).toBe(0);
+    await page.goBack();
+    await press(page, "Connect");
+    await at(page, "#/friends/olive");
+    await find(page, "heading", "Olive").wait();
+    expect(ben.friends.has("olive")).toBe(true);
+    await go(page, "Match");
+    await find(page, "checkbox", "Olive").wait();
+  });
+
+  it("E4: says that it no longer works when it was replaced", async () => {
+    const page = await app.open({ as: app.api.join("Ben"), hash: "#/invite/OLD" });
+    await reads(page, "This invite link no longer works");
+    expect(await count(page, "button", "Connect")).toBe(0);
+  });
+
+  it("E4: says so when it is the person's own", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive, hash: `#/invite/${olive.invite}` });
+    await reads(page, "This is your own invite link");
+    expect(await count(page, "button", "Connect")).toBe(0);
+  });
+
+  it("E4: opens the page of someone already connected", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben", olive);
+    const page = await app.open({ as: ben, hash: `#/invite/${olive.invite}` });
+    await at(page, "#/friends/olive");
+    await find(page, "heading", "Olive").wait();
+  });
+
+  it("E4: says that it no longer works to someone who hasn't joined, and works again with another link", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ hash: "#/invite/OLD" });
+    await find(page, "textbox", "Test account email").fill("new@example.com");
+    await press(page, "Sign in");
+    await reads(page, "This invite link no longer works");
+    await page.evaluate((code) => (location.hash = `#/invite/${code}`), olive.invite);
+    await reads(page, "Olive invited you");
+    await lacks(page, "no longer works");
+  });
+});

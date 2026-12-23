@@ -206,7 +206,7 @@ describe("a mark that can't be saved", () => {
     await page.waitForSelector('[role="alert"]');
     await shows(page, "Movie 01");
     const place = (selector: string) => page.$eval(selector, (element) => element.getBoundingClientRect().toJSON() as DOMRect);
-    const [alert, article, title, buttons, bar] = await Promise.all(["[role=alert]", "article", "article h2", ".actions", "nav"].map(place)) as [DOMRect, DOMRect, DOMRect, DOMRect, DOMRect];
+    const [alert, article, title, buttons, bar] = await Promise.all(["[role=alert]", "article", "article h2", ".actions", ".bar"].map(place)) as [DOMRect, DOMRect, DOMRect, DOMRect, DOMRect];
     expect(alert.bottom).toBeLessThanOrEqual(article.top);
     expect(title.top).toBeGreaterThan(article.top);
     expect(article.bottom).toBeLessThanOrEqual(buttons.top);
@@ -226,7 +226,7 @@ it.each([
   const { page } = await swiping({ width, height });
   const places = await page.$$eval("select, article, .action", (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
   expect(places).toHaveLength(7);
-  const bar = await page.$eval("nav", (nav) => nav.getBoundingClientRect().toJSON() as DOMRect);
+  const bar = await page.$eval(".bar", (bar) => bar.getBoundingClientRect().toJSON() as DOMRect);
   const [top, bottom] = bar.top > height / 2 ? [0, bar.top] : [bar.bottom, height];
   for (const place of places) {
     expect(place.top).toBeGreaterThanOrEqual(top);
@@ -243,5 +243,5 @@ it("R18: keeps the page as wide as the screen while a card moves away", async ()
   await page.mouse.down();
   await page.mouse.move(x + width * 0.45, y, { steps: 4 });
   expect(await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth])).toEqual([375, 375]);
-  expect(await page.$eval("nav", (nav) => nav.getBoundingClientRect().bottom)).toBe(667);
+  expect(await page.$eval(".bar", (bar) => bar.getBoundingClientRect().bottom)).toBe(667);
 });

@@ -94,6 +94,10 @@ export class FakeApi {
     this.failures.set(start, failure);
   }
 
+  get isBroken(): boolean {
+    return this.failures.size > 0;
+  }
+
   mend(): void {
     this.failures.clear();
   }
