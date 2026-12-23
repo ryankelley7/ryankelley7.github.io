@@ -165,18 +165,19 @@ export function swipePage(session: Session): View {
   );
   deck.onChange = show;
   document.addEventListener("keydown", onKey);
-  addEventListener("resize", cutShort);
+  const sizes = new ResizeObserver(cutShort);
+  sizes.observe(stage);
   loadGenres();
   const ready = deck.fill();
   show();
   return {
     title: "Swipe",
     content: [page],
-    ready: ready.then(cutShort),
+    ready,
     leave: () => {
       deck.onChange = () => undefined;
       document.removeEventListener("keydown", onKey);
-      removeEventListener("resize", cutShort);
+      sizes.disconnect();
     },
   };
 }

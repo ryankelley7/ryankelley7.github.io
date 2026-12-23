@@ -29,6 +29,7 @@
   position: relative;
   flex: 1;
   min-height: 0;
+  container: stage / size;
 }
 
 .movie-card {
@@ -121,6 +122,20 @@
   position: absolute;
   inset: 0;
   content: '';
+}
+
+/* What could not be saved takes a part of the screen, and then the card has less. */
+@media (height >= 30rem) {
+  @container stage (height < 14rem) {
+    .card-text {
+      padding-top: 2rem;
+      background: linear-gradient(transparent, var(--card) 1.75rem);
+    }
+
+    .overview {
+      -webkit-line-clamp: 1;
+    }
+  }
 }
 
 .stamp {
