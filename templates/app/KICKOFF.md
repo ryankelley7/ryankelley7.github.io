@@ -64,7 +64,8 @@ For a read-only request, propose the spec in chat and skip file creation.
 Have a fresh reviewer compare the full diff with the spec and REVIEW.md.
 Report evidence per acceptance case, unresolved gaps and sensitive paths.
 Follow the repo's PR process within the permissions for this task. Merging to
-main deploys the site, so merge only when the root AGENTS.md allows it.
+main deploys the site, so ask me before you merge. Leave any other deployment
+to me.
 
 Once I've checked the deployed app, link it from the hub in a separate PR.
 Add the project file under `apps/toastsite/src/content/projects/` and update

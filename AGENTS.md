@@ -25,7 +25,7 @@ Use `templates/project-workflow/SKILL.md` for the handoff between planning, buil
 
 Run `./scripts/verify` from the repo root and show its output before saying work is done. In a cloud session run `bash scripts/check.sh` instead: it installs the Node and Java that verify needs and a cloud machine lacks, then runs verify. If it fails, or you could not run it, say so and do not describe the work as finished.
 
-Acceptance tests for a task I hand over go in `apps/NAME/tests/acceptance/`, where verify runs them. A project thread writes them in their own pull request, because a deny rule blocks that folder everywhere else, and I merge that one myself. From then on they say what done means, so never change them: if one is wrong, say which and why.
+Acceptance tests for a task I hand over go in `apps/NAME/tests/acceptance/`, where verify runs them. A project thread writes them in their own pull request, because a deny rule blocks that folder everywhere else. Once they're merged they say what done means, so never change them: if one is wrong, say which and why.
 
 An app's `scripts/verify` is the only place that knows its test, typecheck and lint commands. CI, hooks and docs call `./scripts/verify` or `scripts/check.sh`, and nothing stack-specific.
 
@@ -38,9 +38,9 @@ An app's `scripts/verify` is the only place that knows its test, typecheck and l
 - Read the sensitive paths list in REVIEW.md. If your change touches one, say so in the PR description so I can read that part myself.
 - Never read `.env`, `.env.*`, `*.pem` or `*.key` files, anything under `secrets/` or service-account key files, in any folder, or the Firebase CLI login at `~/.config/configstore/firebase-tools.json`. Each app documents its variable names in its own `env.example`.
 - Never deploy, publish a package or create a release unless I ask for it in the current session.
-- You may merge your own pull request once `verify` and `review` have passed on its last commit and every finding is fixed or answered. Mark it ready first and wait for that review: a draft isn't reviewed, and GitHub counts a skipped review as passed.
-- A merge is live within about a minute. So never loosen a check to get there, and leave the merge to me when something has to come from me first, such as a manual check in the spec or deploying changed `firestore.rules`.
+- Never merge without my OK, because a merge is live within about a minute. Ask for it once `verify` and `review` have passed on the last commit and every finding is fixed or answered. Mark the PR ready first and wait for that review: a draft isn't reviewed, and GitHub counts a skipped review as passed.
+- When you ask, name the sensitive paths the PR touches, every check it loosens, and what I have to do before the merge, such as a manual check in the spec or deploying changed `firestore.rules`.
 - Never throw away uncommitted changes or delete live data, because neither can be undone. To get changes out of the way use `git stash`, and to unstage a file use `git reset FILE`.
 - Ask me before you delete anything on GitHub or change its settings, unless I asked for exactly that in the current session.
-- In Claude Code, `.claude/settings.json` blocks the usual commands for what is forbidden here, and makes you wait for my OK before you delete on GitHub or change its branch rules. Threads of a Claude Code Project don't load it. If a rule stops you, tell me what you wanted to do instead of finding another way.
+- In Claude Code, `.claude/settings.json` blocks the usual commands for what is forbidden here. If a rule blocks you, tell me what you wanted to do instead of finding another way. A command that merges, deletes on GitHub or changes its branch rules asks me by itself, so run it and I answer there. Threads of a Claude Code Project don't load these rules, so ask me in a message first.
 - In a cloud session, commit and push before you ask me something. I may answer hours later, and by then the machine can be gone with everything you hadn't pushed.
