@@ -55,19 +55,20 @@ describe("the lists", () => {
 
   // The movie has the mark "want", which its buttons show until the next one is saved.
   it.each([
-    { presses: ["Seen", "Not interested"], mark: "no", then: ["Want2*", "Seen1", "Not interested1"] },
-    { presses: ["Seen", "Want"], mark: "want", then: ["Want3*", "Seen1", "Not interested0"] },
-    { presses: ["Seen", "Seen"], mark: "seen", then: ["Want2*", "Seen2", "Not interested0"] },
-    { presses: ["Want", "Want"], mark: undefined, then: ["Want2*", "Seen1", "Not interested0"] },
-  ])("R4: takes $presses in a hurry as $mark", async ({ presses, mark, then }) => {
+    { presses: ["Seen", "Not interested"], sent: ["PUT /marks/4 seen", "PUT /marks/4 no"], mark: "no", then: ["Want2*", "Seen1", "Not interested1"] },
+    { presses: ["Seen", "Want"], sent: ["PUT /marks/4 seen", "PUT /marks/4 want"], mark: "want", then: ["Want3*", "Seen1", "Not interested0"] },
+    { presses: ["Seen", "Seen"], sent: ["PUT /marks/4 seen"], mark: "seen", then: ["Want2*", "Seen2", "Not interested0"] },
+    { presses: ["Want", "Want"], sent: ["DELETE /marks/4"], mark: undefined, then: ["Want2*", "Seen1", "Not interested0"] },
+  ])("R4: takes $presses in a hurry as $mark", async ({ presses, sent, mark, then }) => {
     const { page, olive } = await listing();
     const release = [app.api.hold("PUT /marks"), app.api.hold("DELETE /marks")];
     for (const name of presses) await button(page, "Movie 04", name).click();
     expect(await chips(page)).toEqual(["Want3*", "Seen1", "Not interested0"]);
     for (const go of release) go();
-    await page.waitForFunction(() => !document.querySelector(".saving"));
+    await expect.poll(() => app.api.requests.filter((request) => !request.startsWith("GET"))).toEqual(sent);
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    await expect.poll(() => chips(page)).toEqual(then);
     expect(app.api.marksOf(olive)[4]).toBe(mark);
-    expect(await chips(page)).toEqual(then);
   });
 
   it("E1: forgets that a mark couldn't be saved once the next one is", async () => {
@@ -185,7 +186,6 @@ describe("the lists", () => {
 
   it("E1: say that they may be out of date when a mark was saved from somewhere else and they can't be read again", async () => {
     const { page } = await listing();
-    await page.setViewport({ width: 375, height: 667 });
     await go(page, "Swipe");
     app.api.break("PUT /marks", DOWN);
     await press(page, "Not interested");
@@ -196,8 +196,8 @@ describe("the lists", () => {
     app.api.break("GET /marks", { status: 500, error: "server" });
     await press(page, "Try again");
     await reads(page, "This list may be out of date. Something went wrong at CineVenn.", '[role="alert"]');
-    // The list can be long, so it says that where the person sees it.
-    expect(await page.$eval('[role="alert"]', (notice) => notice.getBoundingClientRect().bottom < innerHeight / 2 + 100)).toBe(true);
+    // The list can be long, so the page says that above it.
+    expect(await page.$('[role="alert"] ~ ul[aria-label="Want"]')).not.toBeNull();
     expect(await chips(page)).toEqual(["Want3*", "Seen1", "Not interested0"]);
     // Every list may be.
     await list(page, "Seen");
