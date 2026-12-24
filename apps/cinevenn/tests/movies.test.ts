@@ -305,7 +305,7 @@ describe("the search", () => {
     await reads(page, "No movie found for “<b>nothing</b>”.");
   });
 
-  it("shows only what was typed last when an earlier answer comes late", async () => {
+  it.each(["answer", "error"])("shows only what was typed last when an earlier %s comes late", async (what) => {
     const { page } = await listing();
     const release = app.api.hold("GET /search");
     await type(page, SEARCH, "movie 08", "searchbox");
@@ -314,11 +314,13 @@ describe("the search", () => {
     app.api.hold("GET /search")();
     await type(page, SEARCH, "movie 20", "searchbox");
     await reads(page, "Movie 20");
+    if (what === "error") app.api.break("GET /search", NO_MOVIE_DATA);
     const late = page.waitForResponse((response) => response.url().endsWith("q=movie+08"));
     release();
     await (await late).text();
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(await titles(page, "Movies found")).toEqual(["Movie 20"]);
+    expect(await page.$('[role="alert"]')).toBeNull();
   });
 
   it("asks once for what was typed, not for every letter", async () => {

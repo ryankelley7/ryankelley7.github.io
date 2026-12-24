@@ -69,6 +69,15 @@ it("R4, R6: answers with the mark that a new one replaces, which Undo brings bac
   expect(await replaced("no")).toBeNull();
 });
 
+it("R9, E4: connects nobody through a link that was replaced", async () => {
+  const olive = await joinAs(current, OWNER, "Olive");
+  const ben = await joinAs(current, "ben@example.com", "Ben", olive);
+  const cleo = await joinAs(current, "cleo@example.com", "Cleo", ben);
+  await olive.ok("POST", "/me/invite");
+  expect(await cleo.request("POST", `/invites/${olive.me.invite}/accept`)).toMatchObject({ status: 404, body: { error: "invite-invalid" } });
+  expect((await cleo.ok<{ friends: { id: string }[] }>("GET", "/me")).friends.map(({ id }) => id)).toEqual([ben.id]);
+});
+
 it("R8: finds more movies than TMDB puts on one page", async () => {
   const olive = await joinAs(current, OWNER, "Olive");
   await olive.mark("want", 45);
@@ -117,6 +126,10 @@ it("E9: notices a sign-in that Google no longer accepts, and goes on once the pe
   await type(page, "Test account email", OWNER);
   await press(page, "Sign in");
   await shows(page, "Movie 01");
+  // The other apps on the same address have a storage of their own only by the names of the keys.
+  const keys = await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]);
+  expect(keys).toContain("cinevenn-signed-in");
+  expect(keys.filter((key) => !key.startsWith("cinevenn-") && key !== "shared-theme")).toEqual([]);
   // Every sign-in of this account ends now, as when its password changes.
   const ended = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts:update`, {
     method: "POST",

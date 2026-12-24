@@ -43,7 +43,9 @@ export async function createSignIn(): Promise<SignIn> {
     },
     onChange: (listener) => void listeners.push(listener),
     async signIn(email = "") {
-      fromTap.push(navigator.userActivation.isActive);
+      // Chrome counts a tap for seconds, and a phone doesn't. `window.event` is there only while the page
+      // is still handling the tap itself, so it can't have waited for anything.
+      fromTap.push(navigator.userActivation.isActive && window.event !== undefined);
       const problem = failure;
       failure = null;
       if (problem) throw new SignInError(problem);
