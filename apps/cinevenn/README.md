@@ -33,7 +33,7 @@ Runs the tests, typecheck, lint and format checks of the page and the API, then 
 
 ## Setting it up
 
-Ryan does this once. CineVenn has a Firebase project of its own, because Cloud Run needs the paid Blaze plan and the golf app must stay on the free one.
+Ryan does this once. CineVenn has a Firebase project of its own, because Cloud Run needs the paid Blaze plan and the golf app must stay on the free one. Blaze needs a card, but it keeps the free allowances, and a group of friends should use only a small part of them.
 
 1. In the [Firebase console](https://console.firebase.google.com), create a project and upgrade it to the Blaze plan. Set the budget alert it offers. An alert warns but does not stop charges.
 2. Under Authentication, turn on Google, and add `ryankelley7.github.io` to the authorized domains.
@@ -42,6 +42,7 @@ Ryan does this once. CineVenn has a Firebase project of its own, because Cloud R
 5. At [TMDB](https://www.themoviedb.org/settings/api), ask for API access and copy the "API Read Access Token". It is a secret: it goes nowhere but the next step.
 6. In the [Google Cloud console](https://console.cloud.google.com), choose the same project and create a secret named `tmdb-token` in Secret Manager, with the token as its value.
 7. Deploy the API for the first time, as below. The address it prints goes in `src/live.ts` too.
+8. Put a hard limit on Cloud Run: in the Google Cloud console, under Billing and then Budgets & alerts, create a budget of the type "Spend cap enforcement" for this project and the service Cloud Run, for example $5 a month. When the API reaches it, Google pauses it until the next month. Firestore can't be capped that way: it has only the alert.
 
 ## Deploying the API
 
