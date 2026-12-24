@@ -86,9 +86,22 @@ describe("the card", () => {
     await press(page, "Skip");
     await reads(page, "You have been through every Western movie.");
     for (const name of [...MARKS, "Skip"]) expect(await find(page, "button", name).map((button) => button.getAttribute("aria-disabled")).wait()).toBe("true");
+    // It says the same to someone who comes back to it.
+    await go(page, "Friends");
+    await go(page, "Swipe");
+    await reads(page, "You have been through every Western movie.");
     await press(page, "Show all genres");
     await shows(page, "Movie 01");
     expect(await page.$eval("select", (select) => select.value)).toBe("");
+  });
+
+  it("R7: comes back for nobody who has marked every movie, and the page leads on to the search", async () => {
+    const olive = app.api.join("Olive");
+    app.api.mark(olive, "seen", ...app.api.movies.map(({ id }) => id));
+    const page = await app.open({ as: olive });
+    await reads(page, "You have been through every movie.");
+    await go(page, "Find a movie");
+    await find(page, "searchbox", "Find a movie by its title").wait();
   });
 
   it("E2: says that movie data is unavailable, and tries again on request", async () => {

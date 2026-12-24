@@ -21,6 +21,7 @@ type fakeTMDB struct {
 	mu     sync.Mutex
 	movies int
 	down   bool
+	broken string // the number of a page that fails in every list
 	title  string // what every movie is called, with its number behind it
 	places string // the answer for the US about where to watch a movie
 	asked  []string
@@ -43,9 +44,17 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path := strings.Split(strings.Trim(r.URL.Path, "/"), "/"); {
 	case r.URL.Path == "/genre/movie/list":
 		send(map[string]any{"genres": []genre{{35, "Comedy"}}})
-	case r.URL.Path == "/movie/popular":
+	case r.URL.Path == "/movie/popular", r.URL.Path == "/search/movie":
+		if f.broken != "" && f.broken == r.URL.Query().Get("page") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		results := []any{}
+		if page > 1 && r.URL.Path == "/search/movie" {
+			// The order has changed since the page before, so its last movie is on this one too.
+			results = append(results, full((page-1)*listSize))
+		}
 		for id := (page-1)*listSize + 1; id <= min(page*listSize, f.movies); id++ {
 			results = append(results, full(id))
 		}
@@ -268,11 +277,7 @@ func TestOldDetailsAreThrownAway(t *testing.T) {
 func TestDetailsGiveUpSoonWhileTMDBIsDown(t *testing.T) {
 	w := newWorld(t, 1000)
 	w.tmdb.down = true
-	ids := make([]int, 500)
-	for index := range ids {
-		ids[index] = index + 1
-	}
-	w.titles(ids...)
+	w.titles(from(1, 500)...)
 	if asked := len(w.tmdb.requests()); asked > 20 {
 		t.Errorf("asked TMDB %d times", asked)
 	}
@@ -300,6 +305,29 @@ func TestASlowTMDBHoldsNobodyUp(t *testing.T) {
 		}
 		soon(t, begin)
 	})
+	t.Run("silent after the first page of a search", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, 100)
+		server := httptest.NewServer(http.HandlerFunc(func(answer http.ResponseWriter, r *http.Request) {
+			if page := r.URL.Query().Get("page"); page != "" && page != "1" {
+				<-r.Context().Done()
+				return
+			}
+			w.tmdb.ServeHTTP(answer, r)
+		}))
+		defer server.Close()
+		w.url = server.URL
+		w.restart()
+		begin := time.Now()
+		found, err := w.search(t.Context(), "movie")
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(t, "found", ids(found), from(1, 20))
+		if took := time.Since(begin); took > 3*time.Second {
+			t.Errorf("took %v", took)
+		}
+	})
 	t.Run("slow", func(t *testing.T) {
 		t.Parallel()
 		w := newWorld(t, 1000)
@@ -310,12 +338,8 @@ func TestASlowTMDBHoldsNobodyUp(t *testing.T) {
 		defer server.Close()
 		w.url = server.URL
 		w.restart()
-		ids := make([]int, 500)
-		for index := range ids {
-			ids[index] = index + 1
-		}
 		begin := time.Now()
-		found, err := w.details(t.Context(), ids)
+		found, err := w.details(t.Context(), from(1, 500))
 		if err != nil || len(found) < 20 {
 			t.Errorf("found %d movies, and %v", len(found), err)
 		}
@@ -370,17 +394,90 @@ func TestPopularPassesOverMarkedMovies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids := []int{}
-		for _, m := range found {
-			ids = append(ids, m.ID)
-		}
-		return ids
+		return ids(found)
 	}
 	same(t, "the next ones", numbers(3), []int{991, 992, 993})
 	same(t, "the last ones", numbers(20), []int{994, 995, 996, 997, 998, 999, 1000})
 	same(t, "after the last one", numbers(20), []int{})
 	if pages := len(w.tmdb.requests()) - 1; pages != 50 {
 		t.Errorf("asked for %d pages of the 50 there are", pages)
+	}
+}
+
+func ids(movies []movie) []int {
+	all := []int{}
+	for _, m := range movies {
+		all = append(all, m.ID)
+	}
+	return all
+}
+
+// from returns the numbers from `first` to `last`.
+func from(first, last int) []int {
+	numbers := []int{}
+	for number := first; number <= last; number++ {
+		numbers = append(numbers, number)
+	}
+	return numbers
+}
+
+func TestPopularGoesOnWithoutAPageThatFails(t *testing.T) {
+	w := newWorld(t, 60)
+	used := map[int]bool{}
+	for id := 1; id <= 25; id++ {
+		used[id] = true
+	}
+	// The first page has only marked movies, the second one fails and the third one comes.
+	w.tmdb.broken = "2"
+	found, err := w.popular(t.Context(), 0, 30, used)
+	if !errors.Is(err, errTMDB) {
+		t.Errorf("without the second page: %v", err)
+	}
+	same(t, "without the second page", ids(found), from(41, 60))
+	// It is asked for again, and nobody hears that the list has come to its end before it is there.
+	found, err = w.popular(t.Context(), 0, 30, used)
+	if !errors.Is(err, errTMDB) || len(found) != 0 {
+		t.Errorf("still without it: %v and %v", ids(found), err)
+	}
+	w.tmdb.set(func() { w.tmdb.broken = "" })
+	found, err = w.popular(t.Context(), 0, 30, used)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "with the second page", ids(found), from(26, 40))
+}
+
+func TestSearchReadsMoreThanOnePage(t *testing.T) {
+	for _, test := range []struct {
+		movies   int
+		broken   string
+		found    []int
+		requests int
+	}{
+		{movies: 0, found: []int{}, requests: 1},
+		{movies: 20, found: from(1, 20), requests: 1},
+		{movies: 45, found: from(1, 45), requests: 3},
+		{movies: 1000, found: from(1, 100), requests: 5},
+		{movies: 45, broken: "2", found: append(from(1, 20), from(40, 45)...), requests: 3},
+	} {
+		w := newWorld(t, test.movies)
+		w.tmdb.broken = test.broken
+		found, err := w.search(t.Context(), "movie")
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := fmt.Sprintf("%d movies, page %q broken", test.movies, test.broken)
+		same(t, name, ids(found), test.found)
+		asked := slices.DeleteFunc(w.tmdb.requests(), func(path string) bool { return path != "/search/movie" })
+		if len(asked) != test.requests {
+			t.Errorf("%s: asked for %d pages, not %d", name, len(asked), test.requests)
+		}
+	}
+
+	w := newWorld(t, 45)
+	w.tmdb.broken = "1"
+	if _, err := w.search(t.Context(), "movie"); !errors.Is(err, errTMDB) {
+		t.Errorf("without the first page: %v", err)
 	}
 }
 
@@ -397,15 +494,16 @@ func TestPopularEndsAtTMDBsLastPage(t *testing.T) {
 	same(t, "asked", w.tmdb.requests(), nil)
 }
 
-func TestErrorsDoNotTellTheToken(t *testing.T) {
-	const token = "a-secret-token"
+// The log holds these errors.
+func TestErrorsTellNeitherTheTokenNorASearch(t *testing.T) {
+	const token, text = "a-secret-token", "secret plans"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	client := newTMDB(server.URL, token)
-	_, refused := client.movie(t.Context(), 1)
+	_, refused := client.search(t.Context(), text, 1)
 	server.Close()
-	_, unreachable := client.movie(t.Context(), 1)
+	_, unreachable := client.search(t.Context(), text, 1)
 	for _, err := range []error{refused, unreachable} {
-		if !errors.Is(err, errTMDB) || strings.Contains(err.Error(), token) {
+		if !errors.Is(err, errTMDB) || !strings.Contains(err.Error(), "/search/movie") || strings.Contains(err.Error(), "secret") {
 			t.Errorf("got %v", err)
 		}
 	}

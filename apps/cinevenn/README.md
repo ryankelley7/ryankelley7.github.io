@@ -48,11 +48,13 @@ Ryan does this once. CineVenn has a Firebase project of its own, because Cloud R
 Merging to main deploys only the page. After a change in `api/`, open Cloud Shell in the [Google Cloud console](https://console.cloud.google.com) (the `>_` button at the top), with the project of CineVenn chosen, and run:
 
 ```sh
-cd "$(mktemp -d)" && git clone --depth 1 https://github.com/ryankelley7/ryankelley7.github.io .
+cd "$(mktemp -d)" && git clone --depth 1 --branch main https://github.com/ryankelley7/ryankelley7.github.io .
 gcloud run deploy cinevenn-api --source apps/cinevenn/api --region us-east1
 ```
 
-This keeps the settings of the version before. The first time, run the first line as above, then the lines below in place of the second. They give the API an account of its own, which may use the database and the token and nothing else. Put your own email address in the first line: it is the one person who gets in without an invite.
+This deploys what is on main. For a pull request that isn't merged yet, write the name of its branch in place of `main`.
+
+The second line keeps the settings of the version before. The first time, run the first line as above, then the lines below in place of the second. They give the API an account of its own, which may use the database and the token and nothing else. Put your own email address in the first line: it is the one person who gets in without an invite.
 
 ```sh
 OWNER=you@example.com
@@ -73,7 +75,7 @@ A new account can take a minute to be known everywhere. When a line says that on
 
 "Unauthenticated" is about Google Cloud's own accounts, which friends don't have. The API itself asks for a sign-in on every request.
 
-The page and the API go live separately, and people keep a page open for days. So when both change, a new API has to work with the page before it too, and it is deployed first.
+The page and the API go live separately, and people keep a page open for days. So when both change, a new API has to work with the page before it too, and it is deployed first: from the pull request's branch, before the merge.
 
 ## Publishing the access rules
 
@@ -85,6 +87,7 @@ All of this happens in the Firebase console:
 
 - To delete someone's account, copy their User UID under Authentication and delete them there. Then delete the documents with that id in both `people` and `marks` under Firestore. Their friends no longer see them from then on.
 - Whoever still has a friend's invite link can join again. That friend can press Replace link on the Friends page, or you can change the text field `invite` in the friend's `people` document.
+- If CineVenn is no longer used, delete the `movies` collection under Firestore. TMDB allows its details to be kept for six months at most, and the API throws old ones away only while it runs.
 
 ## Working on this app
 

@@ -17,7 +17,7 @@ export function invitePage(session: Session, code: string): View {
     put(part, ...content);
   };
   const failed = (error: unknown, again: () => void) => {
-    if (codeOf(error) === "invite-invalid") say("This invite link no longer works", el("p", {}, "Ask your friend to send you their link once more."), el("a", { href: "#/friends" }, "Your friends"));
+    if (codeOf(error) === "invite-invalid") say("This invite link no longer works", el("p", {}, "Ask your friend to send you their link once more."), el("div", { class: "buttons" }, el("a", { class: "button", href: "#/friends" }, "Your friends")));
     else put(part, problem(wordsFor(error), again));
   };
 

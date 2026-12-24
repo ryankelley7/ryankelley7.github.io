@@ -33,6 +33,11 @@ const (
 	maxPlaces = 5_000
 	// The most pages of the popular list fetched at the same time.
 	maxAtOnce = 8
+	// The most pages of a search that are read, with 20 movies each. Whoever looks for another one types
+	// more of its title.
+	searchPages = 5
+	// How long the pages after the first one may take. The search goes on with those that have come by then.
+	searchTime = 2 * time.Second
 )
 
 // movie is what is saved about a movie. The marks hold only its id.
@@ -346,17 +351,17 @@ func (l *library) fromList(ctx context.Context, list []tmdbMovie) ([]movie, erro
 }
 
 // popular returns the next `count` popular movies that aren't in `used`, and adds them to it. With a
-// genre other than 0 they are all of that genre. It returns fewer only when TMDB's list has no more.
+// genre other than 0 they are all of that genre. It returns fewer only when TMDB's list has no more, or
+// with the error that kept it from the rest.
 func (l *library) popular(ctx context.Context, genre, count int, used map[int]bool) ([]movie, error) {
 	var found []movie
 	// Someone new needs one page, and someone with a thousand marks fifty, so each step fetches twice
 	// as many pages as the one before.
 	last := 1
 	for first, width := 1, 1; first <= last; first, width = first+width, min(width*2, maxAtOnce) {
-		pages, err := l.popularPages(ctx, genre, first, min(first+width-1, last))
-		if err != nil {
-			return nil, err
-		}
+		pages, err := atOnce(first, min(first+width-1, last), func(number int) (page, error) {
+			return l.popularPage(ctx, pageKey{genre, number})
+		})
 		for _, page := range pages {
 			last = min(page.last, tmdbLastPage)
 			for _, m := range page.movies {
@@ -369,18 +374,21 @@ func (l *library) popular(ctx context.Context, genre, count int, used map[int]bo
 				}
 			}
 		}
+		if err != nil {
+			return found, err
+		}
 	}
 	return found, nil
 }
 
-func (l *library) popularPages(ctx context.Context, genre, first, last int) ([]page, error) {
-	pages := make([]page, last-first+1)
+// atOnce asks for the pages from `first` to `last` at the same time. It returns them in their order, with
+// an empty one in place of each that failed, and what went wrong.
+func atOnce[T any](first, last int, ask func(number int) (T, error)) ([]T, error) {
+	pages := make([]T, max(0, last-first+1))
 	problems := make([]error, len(pages))
 	var requests sync.WaitGroup
 	for index := range pages {
-		requests.Go(func() {
-			pages[index], problems[index] = l.popularPage(ctx, pageKey{genre, first + index})
-		})
+		requests.Go(func() { pages[index], problems[index] = ask(first + index) })
 	}
 	requests.Wait()
 	return pages, errors.Join(problems...)
@@ -409,13 +417,32 @@ func (l *library) popularPage(ctx context.Context, key pageKey) (page, error) {
 	return kept, nil
 }
 
-// search returns the movies that TMDB finds for this text, the best ones first.
+// search returns the movies that TMDB finds for this text, the best ones first, and at most the first hundred.
 func (l *library) search(ctx context.Context, text string) ([]movie, error) {
-	list, err := l.tmdb.search(ctx, text)
+	first, err := l.tmdb.search(ctx, text, 1)
 	if err != nil {
 		return nil, err
 	}
-	return l.fromList(ctx, list.Results)
+	limited, stop := context.WithTimeout(ctx, searchTime)
+	defer stop()
+	more, err := atOnce(2, min(first.TotalPages, searchPages), func(number int) (tmdbList, error) {
+		return l.tmdb.search(limited, text, number)
+	})
+	if err != nil && ctx.Err() == nil {
+		log.Printf("a search goes on without some of its pages: %v", err)
+	}
+	list := first.Results
+	for _, page := range more {
+		list = append(list, page.Results...)
+	}
+	// TMDB's order can change between two pages, and then one movie is on both.
+	seen := map[int]bool{}
+	list = slices.DeleteFunc(list, func(found tmdbMovie) bool {
+		before := seen[found.ID]
+		seen[found.ID] = true
+		return before
+	})
+	return l.fromList(ctx, list)
 }
 
 // places are the services where a movie can be watched in the United States.

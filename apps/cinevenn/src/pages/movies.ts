@@ -18,13 +18,37 @@ interface Row {
   update: () => void;
 }
 
+/** A list that is drawn again whenever something changes, and starts with only some of its rows. */
+function growing(name: string, draw: () => void) {
+  let shown = STEP;
+  const list = el("ul", { class: "movies", "aria-label": name });
+  const more = el("button", { type: "button", class: "button more-rows" });
+  more.addEventListener("click", () => {
+    const first = shown;
+    shown += STEP;
+    draw();
+    // The button moves down or goes, so whoever pressed it goes on at the first new row.
+    list.children[first]?.querySelector<HTMLElement>("button")?.focus();
+  });
+  return {
+    list,
+    more,
+    /** The movies whose rows show, out of all. */
+    part<T>(all: T[]): T[] {
+      more.hidden = all.length <= shown;
+      more.textContent = `Show ${Math.min(STEP, all.length - shown)} more`;
+      return all.slice(0, shown);
+    },
+    restart: () => void (shown = STEP),
+  };
+}
+
 export function moviesPage(session: Session): View {
   const { api, saver, deck, troubles } = session;
   let lists: Lists = { want: [], seen: [], no: [] };
   let loaded = false;
   /** What the search found, or null while the lists are showing. */
   let found: Found[] | null = null;
-  let shown = STEP;
   /** The movies whose marks are being saved, each with the button that was pressed last. */
   const saving = new Map<number, { button: Mark }>();
   const rows = new Map<number, Row>();
@@ -39,8 +63,9 @@ export function moviesPage(session: Session): View {
     { class: "chips", role: "group", "aria-label": "Your lists" },
     ...chips.map(({ kind, name, count }) => el("button", { type: "button", class: "chip", "data-kind": kind, onclick: () => choose(kind) }, name, count)),
   );
-  const list = el("ul", { class: "movies" });
-  const more = el("button", { type: "button", class: "button more-rows" });
+  const marked = growing("", () => draw());
+  const hits = growing("Movies found", () => draw());
+  const typeMore = el("p", { class: "small" }, "Is your movie not here? Type more of its title.");
 
   // --- The marks ---
 
@@ -108,13 +133,14 @@ export function moviesPage(session: Session): View {
 
   function choose(kind: Mark): void {
     session.list = kind;
-    shown = STEP;
+    marked.restart();
     draw();
   }
 
   function draw(): void {
     if (found) drawResults(found);
     if (!loaded) return;
+    const { list, more } = marked;
     const at = document.activeElement;
     const place = [...list.children].findIndex((row) => row.contains(at));
 
@@ -124,9 +150,7 @@ export function moviesPage(session: Session): View {
     const [, name, empty] = LISTS.find(([kind]) => kind === session.list) as (typeof LISTS)[number];
     list.setAttribute("aria-label", name);
     // While a search is showing, its results have the rows.
-    put(list, ...(found ? [] : rowsOf(all.slice(0, shown))));
-    more.hidden = all.length <= shown;
-    more.textContent = `Show ${Math.min(STEP, all.length - shown)} more`;
+    put(list, ...(found ? [] : rowsOf(marked.part(all))));
     put(listed, tabs, all.length ? list : el("p", { class: "empty-list" }, empty), more);
 
     // Moving a row takes the focus from it. When it left the list, the row now in its place goes on.
@@ -137,12 +161,6 @@ export function moviesPage(session: Session): View {
       (row?.querySelector<HTMLElement>(`[data-kind="${at.dataset.kind}"]`) ?? tabs.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus({ preventScroll: true });
     }
   }
-  more.addEventListener("click", () => {
-    const first = shown;
-    shown += STEP;
-    draw();
-    list.children[first]?.querySelector<HTMLElement>("button")?.focus();
-  });
 
   const load = () => saver.read(() => api<Lists>("GET", "/marks"));
 
@@ -168,6 +186,7 @@ export function moviesPage(session: Session): View {
     const text = search.value.trim();
     const mine = (typed += 1);
     clearTimeout(timer);
+    hits.restart();
     results.hidden = text === "";
     listed.hidden = text !== "";
     if (text === "") {
@@ -195,7 +214,9 @@ export function moviesPage(session: Session): View {
 
   function drawResults(movies: Found[]): void {
     const at = document.activeElement;
-    put(results, movies.length ? el("ul", { class: "movies", "aria-label": "Movies found" }, ...rowsOf(movies)) : el("p", { class: "empty-list" }, `No movie found for “${search.value.trim()}”.`));
+    put(hits.list, ...rowsOf(hits.part(movies)));
+    if (movies.length) put(results, hits.list, hits.more, movies.length > STEP && typeMore);
+    else put(results, el("p", { class: "empty-list" }, `No movie found for “${search.value.trim()}”.`));
     if (at instanceof HTMLElement && results.contains(at)) at.focus({ preventScroll: true });
   }
 

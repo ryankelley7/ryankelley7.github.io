@@ -1,10 +1,11 @@
 // What needs Firestore and Google's sign-in as Firebase really does them, beyond what the acceptance
 // tests check.
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Browser, Page } from "puppeteer-core";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { type Api, AUTH, clearEmulators, FIRESTORE, freePort, joinAs, OWNER, PROJECT, startApi } from "../acceptance/helpers";
-import { type FakeTmdb, startTmdb } from "../acceptance/tmdb";
+import { type Api, AUTH, clearEmulators, FIRESTORE, freePort, ids, joinAs, type Movie, OWNER, PROJECT, startApi } from "../acceptance/helpers";
+import { type FakeTmdb, MOVIE_COUNT, startTmdb } from "../acceptance/tmdb";
 import { buildPage, find, launchChrome, press, reads, serve, shows, type } from "../browser";
 
 const LIMIT = 10_000;
@@ -15,6 +16,8 @@ let origin: string;
 let browser: Browser;
 let files: Map<string, Buffer>;
 const current = () => api;
+/** The numbers from `first` to `last`. */
+const from = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, index) => first + index);
 
 beforeAll(async () => {
   const port = await freePort();
@@ -54,6 +57,49 @@ it("R4: keeps up to 10,000 marks per person, and says so when there is no room f
   const ben = await joinAs(current, "ben@example.com", "Ben", olive);
   await ben.mark("want", 2);
   expect((await olive.matches(ben)).matches.map(({ id }) => id)).toEqual([2]);
+});
+
+it("R4, R6: answers with the mark that a new one replaces, which Undo brings back", async () => {
+  const olive = await joinAs(current, OWNER, "Olive");
+  const replaced = async (mark: string) => (await olive.ok<{ before: string | null }>("PUT", "/marks/1", { mark })).before;
+  expect(await replaced("want")).toBeNull();
+  expect(await replaced("seen")).toBe("want");
+  expect(await replaced("seen")).toBe("seen");
+  await olive.ok("DELETE", "/marks/1");
+  expect(await replaced("no")).toBeNull();
+});
+
+it("R8: finds more movies than TMDB puts on one page", async () => {
+  const olive = await joinAs(current, OWNER, "Olive");
+  await olive.mark("want", 45);
+  const { movies } = await olive.ok<{ movies: (Movie & { mark: string | null })[] }>("GET", "/search?q=movie");
+  expect(ids(movies)).toEqual(from(1, MOVIE_COUNT));
+  expect(movies.filter(({ mark }) => mark).map(({ id, mark }) => [id, mark])).toEqual([[45, "want"]]);
+});
+
+it("E2: deals what there is when TMDB fails to send a part of its list, and doesn't take that for the end", async () => {
+  let broken = true;
+  const front = createServer(async ({ url = "", headers: { authorization = "" } }, response) => {
+    if (broken && url.includes("page=2")) return void response.writeHead(500).end();
+    const answer = await fetch(new URL(url, tmdb.url), { headers: { authorization } });
+    response.writeHead(answer.status).end(await answer.text());
+  });
+  await new Promise<void>((resolve) => front.listen(0, "127.0.0.1", resolve));
+  // One that has just started remembers no list.
+  const fresh = await startApi(`http://127.0.0.1:${(front.address() as AddressInfo).port}/3`, origin);
+  try {
+    const olive = await joinAs(() => fresh, OWNER, "Olive");
+    await olive.mark("seen", ...from(1, 20));
+    expect(ids(await olive.deck())).toEqual(from(41, MOVIE_COUNT));
+    const rest = `?skip=${from(41, MOVIE_COUNT).join(",")}`;
+    expect(await olive.request("GET", `/deck${rest}`)).toMatchObject({ status: 503, body: { error: "movie-data" } });
+    broken = false;
+    expect(ids(await olive.deck(rest))).toEqual(from(21, 40));
+  } finally {
+    await fresh.stop();
+    front.closeAllConnections();
+    front.close();
+  }
 });
 
 it("E9: notices a sign-in that Google no longer accepts, and goes on once the person has signed in again", async () => {

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -195,11 +196,15 @@ func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) erro
 	}
 	if len(deck) < deckSize {
 		popular, err := s.library.popular(r.Context(), genre, deckSize-len(deck), used)
-		// While TMDB is down, what friends want still shows from its saved details.
+		deck = append(deck, popular...)
+		// Without all of TMDB's list, what friends want still shows from its saved details, and so does the
+		// part of the list that came.
 		if err != nil && len(deck) == 0 {
 			return err
 		}
-		deck = append(deck, popular...)
+		if err != nil && r.Context().Err() == nil {
+			log.Printf("%s goes on without all popular movies: %v", r.Pattern, err)
+		}
 	}
 	return reply(w, r, http.StatusOK, map[string]any{"movies": answers(deck)})
 }

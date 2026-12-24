@@ -26,7 +26,7 @@ export function swipePage(session: Session): View {
     session.genres().then(
       (all) => {
         put(genre, el("option", { value: "" }, "All genres"), ...all.map(({ id, name }) => el("option", { value: id }, name)));
-        genre.value = String(deck.genre ?? "");
+        show();
       },
       // The deck says what is wrong. Its own button tries this again too.
       () => undefined,
@@ -86,11 +86,11 @@ export function swipePage(session: Session): View {
       next.hidden = !after;
     } else {
       card = null;
+      // It is missing for a moment when the person comes back to a genre.
+      const name = genre.selectedOptions[0]?.textContent;
       if (error) put(stage, problem(wordsFor(error), again));
-      else if (over && deck.genre !== null) {
-        const name = genre.selectedOptions[0]?.textContent;
-        put(stage, el("div", { class: "card empty", role: "status" }, el("p", {}, `You have been through every ${name} movie.`), el("button", { type: "button", class: "button button-main", onclick: () => void deck.choose(null) }, "Show all genres")));
-      } else if (over) put(stage, el("div", { class: "card empty", role: "status" }, el("p", {}, "You have been through every movie. Find more by title in "), el("a", { href: "#/movies" }, "My movies")));
+      else if (over && deck.genre !== null && name) put(stage, el("div", { class: "card empty", role: "status" }, el("p", {}, `You have been through every ${name} movie.`), el("button", { type: "button", class: "button button-main", onclick: () => void deck.choose(null) }, "Show all genres")));
+      else if (over && deck.genre === null) put(stage, el("div", { class: "card empty", role: "status" }, el("p", {}, "You have been through every movie. You can still find one by its title."), el("a", { class: "button button-main", href: "#/movies" }, "Find a movie")));
       else put(stage, loading());
     }
     shown = movie;

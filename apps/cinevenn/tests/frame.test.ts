@@ -2,6 +2,7 @@ import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
 import { card, count, find, go, hurry, press, reads, shows, textOf, titles, type, useBrowser } from "./browser";
 import type { SignInProblem } from "../src/signin";
+import { NO_MOVIE_DATA } from "./fake-api";
 
 const app = useBrowser();
 const EMAIL = "Test account email";
@@ -532,10 +533,32 @@ describe("the controls", () => {
     await find(page, "checkbox", "Ben").click();
     await check("#/match", "Stream: Streamly", 9);
     await check(`#/invite/${cleo.invite}`, "Connect with Cleo?", 9);
+    await check(`#/invite/${olive.invite}`, "This is your own invite link", 8);
+    await check("#/invite/OLD", "no longer works", 8);
     await page.evaluate(() => (location.hash = "#/friends"));
     await press(page, "Replace link");
     await page.waitForSelector("dialog");
     expect(await small(page)).toEqual([]);
+    await press(page, "Cancel");
+
+    // With nothing left to swipe, and with something wrong.
+    await page.evaluate(() => (location.hash = "#/swipe"));
+    await page.waitForFunction(() => document.querySelectorAll("select option").length === 4);
+    app.api.break("PUT /marks");
+    await page.select("select", "37");
+    await check("#/swipe", "Movie 40", 13);
+    await press(page, "Skip");
+    await check("#/swipe", "You have been through every Western movie.", 13);
+    await page.select("select", "");
+    await check("#/swipe", "Movie 39", 13);
+    await press(page, "Seen");
+    await check("#/swipe", "could not be marked", 15);
+    app.api.break("GET /marks", NO_MOVIE_DATA);
+    await check("#/movies", "Movie data is unavailable right now", 10);
+    app.api.mark(olive, "seen", ...app.api.movies.map(({ id }) => id));
+    const other = await app.openTab(page);
+    await reads(other, "You have been through every movie.");
+    expect(await small(other)).toEqual([]);
   });
 
   it("R17, R19: come with TMDB's logo and the app's own icon", async () => {

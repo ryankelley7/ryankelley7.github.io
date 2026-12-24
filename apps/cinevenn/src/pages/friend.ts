@@ -45,7 +45,7 @@ export function friendPage(session: Session, id: string): View {
   }
 
   async function remove(name: string): Promise<void> {
-    const sure = await confirmed(page, { title: `Remove ${name}?`, words: "You two can no longer see each other's lists or find a match together. To connect again, one of you needs the other's invite link.", action: `Remove ${name}` });
+    const sure = await confirmed(page, { title: `Remove ${name}?`, words: "You two can no longer see each other's lists or find a match together. Whoever still has the other's invite link can connect you again. To prevent that, press Replace link on the Friends page.", action: `Remove ${name}` });
     if (!sure) return;
     put(errors);
     try {

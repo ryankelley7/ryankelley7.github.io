@@ -1,6 +1,6 @@
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
-import { find, go, hurry, lacks, press, reads, shows, titles, type, useBrowser } from "./browser";
+import { count, find, go, hurry, lacks, press, reads, shows, titles, type, useBrowser } from "./browser";
 import { DOWN, NO_MOVIE_DATA } from "./fake-api";
 
 const app = useBrowser();
@@ -230,6 +230,10 @@ describe("the lists", () => {
     // The focus goes to the first of the new rows.
     expect(await page.evaluate(() => document.activeElement?.closest("li")?.querySelector("h3")?.textContent)).toBe("Movie 10");
     await lacks(page, "more");
+    // It starts from the top again after another list.
+    await list(page, "Seen");
+    await list(page, "Want");
+    await reads(page, "Show 10 more");
   });
 
   it("R16: keeps the focus near when a movie leaves the list", async () => {
@@ -271,6 +275,28 @@ describe("the search", () => {
     await type(page, SEARCH, "movie 04", "searchbox");
     await isPressed(page, "Movie 04", "Not interested");
     expect(await pressed(page, "Movie 04", "Want")).toBe("false");
+  });
+
+  it("R8: shows in parts what it finds for a few letters, and says how to find the rest", async () => {
+    const { page } = await listing();
+    const HINT = "Is your movie not here? Type more of its title.";
+    await type(page, SEARCH, "movie", "searchbox");
+    await reads(page, HINT);
+    expect(await titles(page, "Movies found")).toHaveLength(30);
+    await press(page, "Show 10 more");
+    expect(await titles(page, "Movies found")).toHaveLength(40);
+    expect(await page.evaluate(() => document.activeElement?.closest("li")?.querySelector("h3")?.textContent)).toBe("Movie 31");
+    // A mark leaves all of them there.
+    await button(page, "Movie 35", "Seen").click();
+    await isPressed(page, "Movie 35", "Seen");
+    expect(await titles(page, "Movies found")).toHaveLength(40);
+    await type(page, SEARCH, "movie 2", "searchbox");
+    await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Movies found"] li').length === 10);
+    await lacks(page, HINT);
+    await type(page, SEARCH, "movi", "searchbox");
+    await reads(page, HINT);
+    expect(await titles(page, "Movies found")).toHaveLength(30);
+    expect(await count(page, "button", "Show 10 more")).toBe(1);
   });
 
   it("says when it finds nothing", async () => {

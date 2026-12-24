@@ -86,9 +86,10 @@ func (t *tmdb) popular(ctx context.Context, genre, page int) (tmdbList, error) {
 	return list, err
 }
 
-func (t *tmdb) search(ctx context.Context, text string) (tmdbList, error) {
+// search returns one page of the movies that TMDB finds for this text.
+func (t *tmdb) search(ctx context.Context, text string, page int) (tmdbList, error) {
 	var list tmdbList
-	err := t.get(ctx, "/search/movie", url.Values{"query": {text}, "include_adult": {"false"}}, &list)
+	err := t.get(ctx, "/search/movie", url.Values{"query": {text}, "include_adult": {"false"}, "page": {strconv.Itoa(page)}}, &list)
 	return list, err
 }
 
@@ -138,6 +139,11 @@ func (t *tmdb) get(ctx context.Context, path string, query url.Values, into any)
 	request.Header.Set("Accept", "application/json")
 	response, err := t.http.Do(request)
 	if err != nil {
+		// This error names the whole address, and with it what someone searched for.
+		var failed *url.Error
+		if errors.As(err, &failed) {
+			err = failed.Err
+		}
 		return fmt.Errorf("%w: %s: %v", errTMDB, path, err)
 	}
 	defer response.Body.Close()
