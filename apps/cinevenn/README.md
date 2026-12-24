@@ -71,7 +71,9 @@ gcloud run deploy cinevenn-api --source apps/cinevenn/api --region us-east1 --ma
   --set-env-vars "FIREBASE_PROJECT_ID=$PROJECT,OWNER_EMAIL=$OWNER" --set-secrets TMDB_TOKEN=tmdb-token:latest
 ```
 
-A new account can take a minute to be known everywhere. When a line says that one doesn't exist, wait a moment, then run that line and the ones after it again.
+A new account can take a minute to be known everywhere. When a line says that one doesn't exist, wait a moment, then run that line and the ones after it again. If the last line asks whether to create a repository in Artifact Registry, answer Y: the built server is kept there.
+
+A deploy ends with the API's address, the "Service URL". To see that the API works, open that address in a browser with `/api/me` at its end. It answers `{"error":"sign-in"}`.
 
 "Unauthenticated" is about Google Cloud's own accounts, which friends don't have. The API itself asks for a sign-in on every request.
 
