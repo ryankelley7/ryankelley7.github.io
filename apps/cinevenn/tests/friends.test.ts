@@ -491,8 +491,8 @@ describe("a change that takes its time", () => {
     olive.invite = change.after[1];
     await go(page, "Swipe");
     await go(page, "Friends");
-    // The one request on its way is the change.
-    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 });
+    const shown = () => page.evaluate(() => [[...document.querySelectorAll(".people a")].map((name) => name.textContent?.toLowerCase()), document.querySelector<HTMLInputElement>("input[readonly]")?.value.split("/").at(-1)]);
+    await expect.poll(shown).toEqual(change.after);
     app.api.hold("GET /me");
     release();
     await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 });
