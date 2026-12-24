@@ -14,6 +14,7 @@ const TYPING = 300;
 
 /** A movie's row with its three buttons, which show its mark. */
 interface Row {
+  movie: Movie;
   element: HTMLElement;
   update: () => void;
 }
@@ -116,13 +117,15 @@ export function moviesPage(session: Session): View {
       element.classList.toggle("saving", saving.has(movie.id));
       for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.kind === mark));
     };
-    return { element, update };
+    return { movie, element, update };
   }
 
   /** Puts these movies in a list. A row that is there already stays the same element, and keeps its poster and its focus. */
   function rowsOf(movies: Movie[]): HTMLElement[] {
     return movies.map((movie) => {
-      const row = rows.get(movie.id) ?? rowFor(movie);
+      const known = rows.get(movie.id);
+      // One that was made without the movie's details gives way as soon as they are there.
+      const row = known && (known.movie.title || !movie.title) ? known : rowFor(movie);
       rows.set(movie.id, row);
       row.update();
       return row.element;

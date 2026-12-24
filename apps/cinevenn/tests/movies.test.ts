@@ -219,6 +219,20 @@ describe("the lists", () => {
     expect(app.api.requests.filter((request) => request === "GET /marks")).toHaveLength(2);
   });
 
+  it("E2: has the title again as soon as the search finds one of these movies", async () => {
+    const olive = app.api.join("Olive");
+    app.api.mark(olive, "want", 3);
+    app.api.unknown.add(3);
+    const page = await app.open({ as: olive, hash: "#/movies" });
+    await reads(page, "Title unavailable");
+    await type(page, SEARCH, "movie 03", "searchbox");
+    await reads(page, "1 movie found.");
+    expect(await titles(page, "Movies found")).toEqual(["Movie 03"]);
+    await emptySearch(page);
+    await find(page, "list", "Want").wait();
+    expect(await titles(page, "Want")).toEqual(["Movie 03"]);
+  });
+
   it("shows a long list in parts", async () => {
     const olive = app.api.join("Olive");
     app.api.mark(olive, "want", ...app.api.movies.map(({ id }) => id));
