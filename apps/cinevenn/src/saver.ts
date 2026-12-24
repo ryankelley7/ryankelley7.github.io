@@ -6,7 +6,7 @@ interface Job {
   reject: (error: unknown) => void;
 }
 
-/** Sends marks to the API one at a time, so that they are saved in the order they were made. */
+/** Sends changes to the API one at a time, so that they are saved in the order they were made. */
 export class Saver {
   /** How many changes the API has made. */
   saved = 0;
@@ -23,6 +23,14 @@ export class Saver {
     });
   }
 
+  /** The same for something that changes what `read` reads. */
+  change(run: () => Promise<void>): Promise<void> {
+    return this.run(async () => {
+      await run();
+      this.saved += 1;
+    });
+  }
+
   /** Sets or clears a mark. Resolves with the mark that was there before. */
   set(id: number, mark: Mark | null): Promise<Mark | null> {
     return this.run(() => this.send(id, mark));
@@ -35,7 +43,7 @@ export class Saver {
     return (answer as { before?: Mark | null } | undefined)?.before ?? null;
   }
 
-  /** Reads something that depends on the marks: after those made so far, and once more when another came in between. */
+  /** Reads something that depends on the changes: after those made so far, and once more when another came in between. */
   async read<T>(read: () => Promise<T>): Promise<T> {
     for (;;) {
       await this.idle();
@@ -45,7 +53,7 @@ export class Saver {
     }
   }
 
-  /** Resolves once every mark made so far is saved or has failed. */
+  /** Resolves once every change made so far is saved or has failed. */
   async idle(): Promise<void> {
     await this.run(async () => undefined).catch(() => undefined);
   }

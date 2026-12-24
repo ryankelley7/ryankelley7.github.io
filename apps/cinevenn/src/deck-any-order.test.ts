@@ -100,6 +100,8 @@ async function play(seed: number): Promise<void> {
   const skipped = new Set<number>();
   /** The movies that Undo brought back, with whatever mark they had before. */
   const undone = new Set<number>();
+  /** The movie that Undo has to bring back now. It is null when that is an older one, or can't be told. */
+  let latest: number | null = null;
   /** The movies with a failure that the page doesn't say any more, or that isn't the deck's to tell. */
   const letGo = new Set<number>();
   const wishOf = (id: number) => {
@@ -116,6 +118,7 @@ async function play(seed: number): Promise<void> {
       wishes.set(id, mark);
       undone.delete(id);
       letGo.delete(id);
+      latest = id;
       deck.mark(mark);
     },
     skip() {
@@ -126,6 +129,7 @@ async function play(seed: number): Promise<void> {
       if (wishes.has(id)) wishes.set(id, "before");
       if (lost.has(id)) letGo.add(id);
       skipped.add(id);
+      latest = id;
       deck.skip();
     },
     undo() {
@@ -133,17 +137,21 @@ async function play(seed: number): Promise<void> {
       deck.undo();
       const { id } = deck.card as Movie;
       log.push(`undo ${id}`);
+      // A mark that could not be saved is none to take back.
+      if (latest !== null && !troubles.of(latest) && !letGo.has(latest)) expect(id, say("Undo takes back something older")).toBe(latest);
+      latest = null;
       undone.add(id);
       if (!skipped.delete(id)) wishes.set(id, "before");
     },
     again() {
       log.push("try again");
-      for (const { movie, mark } of troubles.all) if (!mark) undone.add(movie.id);
+      for (const { about, mark } of troubles.all) if (!mark) undone.add(Number(about));
+      latest = null;
       troubles.retry();
     },
     dismiss() {
       log.push("dismiss");
-      for (const { movie } of troubles.all) letGo.add(movie.id);
+      for (const { about } of troubles.all) letGo.add(Number(about));
       troubles.clear();
     },
     renew() {
@@ -160,6 +168,7 @@ async function play(seed: number): Promise<void> {
       wishes.set(id, mark);
       undone.delete(id);
       foreign.delete(id);
+      if (latest === id) latest = null;
       away.set(id, (away.get(id) ?? 0) + 1);
       troubles.settle(id);
       const back = (now: Mark | null | "unsure") => {
@@ -209,9 +218,9 @@ async function play(seed: number): Promise<void> {
       if (!told(id) && !undone.has(id)) expect(wishOf(id), say(`movie ${id} is back after its mark`)).toBeNull();
     }
     // The page speaks only of the last thing that was done with a movie.
-    for (const { movie, mark } of troubles.all) if (wishOf(movie.id) !== "unsure") expect(mark, say(`what the page says of movie ${movie.id}`)).toBe(wishOf(movie.id));
+    for (const { about, mark } of troubles.all) if (wishOf(Number(about)) !== "unsure") expect(mark, say(`what the page says of movie ${about}`)).toBe(wishOf(Number(about)));
     if (open.length) return;
-    for (const { movie, mark } of troubles.all) if (!mark && !lost.has(movie.id) && !foreign.has(movie.id)) expect(marks.has(movie.id), say(`the page says that movie ${movie.id} still has a mark`)).toBe(true);
+    for (const { about, mark } of troubles.all) if (!mark && !lost.has(Number(about)) && !foreign.has(Number(about))) expect(marks.has(Number(about)), say(`the page says that movie ${about} still has a mark`)).toBe(true);
     for (const id of wishes.keys()) if (!told(id)) expect(marks.get(id) ?? null, say(`the API's mark of movie ${id}`)).toBe(wishOf(id));
   }
 

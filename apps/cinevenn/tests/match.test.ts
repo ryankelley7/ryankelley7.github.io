@@ -89,6 +89,9 @@ describe("the matches", () => {
     await go(page, "Match");
     await find(page, "region", "Matches").wait();
     expect(await find(page, "checkbox", "Ben").map((box) => (box as HTMLInputElement).checked).wait()).toBe(true);
+    // Once for each visit, because nobody has joined or gone.
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    expect(app.api.requests.filter((request) => request.startsWith("GET /matches"))).toHaveLength(2);
   });
 
   it("show only the last choice when an earlier answer comes late", async () => {

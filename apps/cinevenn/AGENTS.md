@@ -28,7 +28,7 @@ Run these from this folder. The emulators need Java 25, and the API needs Go.
 - Every request to TMDB goes through `api/tmdb.go`, and `api/library.go` decides how long an answer is used. TMDB's terms limit that, so the 30 days and the day in SPEC.md are upper limits.
 - Only `src/firebase.ts` imports Firebase, and `src/main.ts` loads it after the page is drawn. Google's window has to open straight from the tap, so nothing may come between the tap and `signIn`, not even an `await`.
 - The app's one localStorage key is `cinevenn-signed-in`, and only `src/remembered.ts` touches it. Firebase keeps the sign-in in its own IndexedDB databases, `firebaseLocalStorageDb` and `firebase-heartbeat-database`, whose names cannot be changed. The golf app uses the same two, and the app name `cinevenn` keeps them apart.
-- Marks are saved in the background, one after the other. Read whatever depends on them through `read` in `src/saver.ts`, which waits for those still on their way.
+- Marks, friends and the invite link are changed in the background, one change after the other, and the person can go on to another page meanwhile. Send every change through `src/saver.ts`, and read whatever depends on them through its `read`, which waits for those still on their way. What fails goes to `session.troubles`, which shows on top of every page.
 - Never send a request again as another person. A mark that was being saved when the sign-in expired is saved only if the same person signs in again.
 - Text from TMDB and names from people go into the page only through `el` in `src/dom.ts`, which never reads them as HTML.
 - The look comes from `shared/`. The colours this app adds are in `src/colors.css`, and a test fails if another file names one.

@@ -21,7 +21,7 @@ export interface Person extends Named {
 }
 
 /** Instead of the right answer: an error, or none at all. With `done` the API does what it is asked all the same. */
-type Failure = { status: number; error?: string; done?: true } | "silence";
+export type Failure = { status: number; error?: string; done?: true } | "silence";
 export const DOWN: Failure = { status: 500 };
 /** Only the answer gets lost. */
 export const LOST: Failure = { status: 500, done: true };

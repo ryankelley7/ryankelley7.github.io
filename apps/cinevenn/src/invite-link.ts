@@ -4,17 +4,17 @@ import type { Session } from "./session";
 
 export interface InviteBox {
   element: HTMLElement;
-  /** Shows the link that the session has now. */
+  /** Shows the link that the session has now, and says so when it is another one. */
   update: () => void;
-  /** Says something below the buttons. */
-  say: (words: string) => void;
+  /** Takes back what it said last. */
+  hush: () => void;
   buttons: HTMLElement;
 }
 
 /** The person's own invite link, with what they can do with it. */
 export function inviteBox(session: Session): InviteBox {
   const link = () => inviteLink(session.me.invite);
-  const field = el("input", { class: "field", id: newId("link"), readonly: true, onfocus: () => field.select() });
+  const field = el("input", { class: "field", id: newId("link"), readonly: true, value: link(), onfocus: () => field.select() });
   const says = el("p", { class: "small", role: "status" });
   const say = (words: string) => (says.textContent = words);
 
@@ -45,9 +45,12 @@ export function inviteBox(session: Session): InviteBox {
     canShare && el("button", { type: "button", class: "button button-main", onclick: () => void share() }, "Share link"),
     el("button", { type: "button", class: canShare ? "button" : "button button-main", onclick: () => void copy() }, "Copy link"),
   );
-  const update = () => (field.value = link());
-  update();
-  return { element: el("div", { class: "invite-link" }, el("label", { for: field.id }, "Your invite link"), field, buttons, says), update, say, buttons };
+  function update(): void {
+    if (field.value === link()) return;
+    field.value = link();
+    say("This is your new link. The old one no longer works.");
+  }
+  return { element: el("div", { class: "invite-link" }, el("label", { for: field.id }, "Your invite link"), field, buttons, says), update, hush: () => say(""), buttons };
 }
 
 /** Copies text. A browser without the clipboard, or that refuses it, copies what is selected in the field. */

@@ -22,6 +22,26 @@ export function put(element: Element, ...children: Child[]): void {
   element.replaceChildren(...children.filter((child) => typeof child === "string" || child instanceof Node));
 }
 
+/** The same for a part that is drawn again. A control that has the focus keeps it when its id is there again. */
+export function redraw(element: Element, ...children: Child[]): void {
+  const focused = document.activeElement?.id;
+  put(element, ...children);
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+}
+
+/** Does something that takes a while. Until then the button can't be pressed again, which shows on it. */
+export async function busy(button: HTMLButtonElement, work: () => Promise<unknown>): Promise<void> {
+  const focused = document.activeElement === button;
+  button.disabled = true;
+  try {
+    await work();
+  } finally {
+    button.disabled = false;
+    // It has lost the focus with that.
+    if (focused && document.activeElement === document.body) button.focus({ preventScroll: true });
+  }
+}
+
 /** Makes an element from markup in this app's own code. Never pass it text from anywhere else. */
 export function drawing(markup: string): Element {
   const template = document.createElement("template");

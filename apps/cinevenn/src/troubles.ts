@@ -1,37 +1,38 @@
-import type { Mark, Movie } from "./api";
+import type { Mark } from "./api";
 
-/** A change of a mark that could not be saved. */
+/** A change that could not be saved. */
 export interface Trouble {
-  movie: Movie;
-  /** The mark that was not saved, or null for one that could not be removed. */
-  mark: Mark | null;
+  /** What it changes: a movie by its number, a friend by their id, or the "link". */
+  about: number | string;
+  /** For a movie, the mark that was not saved, or null for one that could not be removed. */
+  mark?: Mark | null;
   /** What was not saved, and why. */
   words: string;
   retry: () => void;
 }
 
-/** What could not be saved. The page says so wherever the person is by then, not only where they made the mark. */
+/** What could not be saved. The page says so wherever the person is by then, not only where they made the change. */
 export class Troubles {
   /** Called after every change. */
   onChange: () => void = () => undefined;
-  private readonly found = new Map<number, Trouble>();
+  private readonly found = new Map<Trouble["about"], Trouble>();
 
   get all(): Trouble[] {
     return [...this.found.values()];
   }
 
-  of(id: number): Trouble | undefined {
-    return this.found.get(id);
+  of(about: Trouble["about"]): Trouble | undefined {
+    return this.found.get(about);
   }
 
   add(trouble: Trouble): void {
-    this.found.set(trouble.movie.id, trouble);
+    this.found.set(trouble.about, trouble);
     this.onChange();
   }
 
-  /** Forgets about this movie, because the person has done something else with it. */
-  settle(id: number): void {
-    if (this.found.delete(id)) this.onChange();
+  /** Forgets about this one, because the person has done something else with it. */
+  settle(about: Trouble["about"]): void {
+    if (this.found.delete(about)) this.onChange();
   }
 
   clear(): void {

@@ -183,6 +183,32 @@ describe("the lists", () => {
     expect(app.api.marksOf(olive)).toEqual({ 1: "no", 3: "want", 4: "seen", 5: "want", 8: "seen" });
   });
 
+  it("E1: say that they may be out of date when a mark was saved from somewhere else and they can't be read again", async () => {
+    const { page } = await listing();
+    await page.setViewport({ width: 375, height: 667 });
+    await go(page, "Swipe");
+    app.api.break("PUT /marks", DOWN);
+    await press(page, "Not interested");
+    await reads(page, "could not be marked as Not interested", '[role="alert"]');
+    await go(page, "My movies");
+    await reads(page, "Movie 04");
+    app.api.mend();
+    app.api.break("GET /marks", { status: 500, error: "server" });
+    await press(page, "Try again");
+    await reads(page, "This list may be out of date. Something went wrong at CineVenn.", '[role="alert"]');
+    // The list can be long, so it says that where the person sees it.
+    expect(await page.$eval('[role="alert"]', (notice) => notice.getBoundingClientRect().bottom < innerHeight / 2 + 100)).toBe(true);
+    expect(await chips(page)).toEqual(["Want3*", "Seen1", "Not interested0"]);
+    // Every list may be.
+    await list(page, "Seen");
+    await reads(page, "Movie 08");
+    await reads(page, "This list may be out of date.", '[role="alert"]');
+    app.api.mend();
+    await press(page, "Try again");
+    await expect.poll(() => chips(page)).toEqual(["Want3", "Seen1*", "Not interested1"]);
+    expect(await page.$('[role="alert"]')).toBeNull();
+  });
+
   it("E2: shows a movie without saved details as unavailable, and can still clear it", async () => {
     const olive = app.api.join("Olive");
     app.api.mark(olive, "want", 3, 5);
@@ -311,6 +337,21 @@ describe("the search", () => {
     await reads(page, HINT);
     expect(await titles(page, "Movies found")).toHaveLength(30);
     expect(await count(page, "button", "Show 10 more")).toBe(1);
+  });
+
+  it("R16: keeps the focus in what it found when the lists come later", async () => {
+    const olive = app.api.join("Olive");
+    app.api.mark(olive, "want", 3);
+    const page = await app.open({ as: olive });
+    const release = app.api.hold("GET /marks");
+    await go(page, "My movies");
+    await type(page, SEARCH, "movie 1", "searchbox");
+    await button(page, "Movie 12", "Seen").map((element) => (element as HTMLElement).focus()).wait();
+    const lists = page.waitForResponse((response) => response.url().endsWith("/marks"));
+    release();
+    await (await lists).text();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(await page.evaluate(() => [document.activeElement?.textContent, document.activeElement?.closest("li")?.querySelector("h3")?.textContent])).toEqual(["Seen", "Movie 12"]);
   });
 
   it("says when it finds nothing", async () => {

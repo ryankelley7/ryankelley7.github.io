@@ -1,7 +1,7 @@
 import type { Found, Lists, Mark, Movie } from "../api";
 import { el, newId, put } from "../dom";
 import { movieRow, STEP } from "../movie";
-import { fill, loading, MARK_NAMES, notSaved, problem, titleOf, wordsFor } from "../notices";
+import { fill, loading, MARK_NAMES, notSaved, outOfDate, problem, titleOf, wordsFor } from "../notices";
 import type { Session, View } from "../session";
 
 const LISTS: [Mark, string, string][] = [
@@ -48,6 +48,8 @@ export function moviesPage(session: Session): View {
   const { api, saver, deck, troubles } = session;
   let lists: Lists = { want: [], seen: [], no: [] };
   let loaded = false;
+  /** Says that the lists may be out of date, for as long as they may be. */
+  let stale: HTMLElement | null = null;
   /** What the search found, or null while the lists are showing. */
   let found: Found[] | null = null;
   /** The movies whose marks are being saved, each with the button that was pressed last. */
@@ -102,7 +104,7 @@ export function moviesPage(session: Session): View {
       found = found && found.map((other) => (other.id === movie.id ? { ...other, mark } : other));
       says.textContent = mark ? `${titleOf(movie)} is marked as ${MARK_NAMES[mark]}.` : `The mark on ${titleOf(movie)} is removed.`;
     } catch (error) {
-      troubles.add({ movie, mark, words: notSaved(movie, mark, error), retry: () => void save(movie, mark, button) });
+      troubles.add({ about: movie.id, mark, words: notSaved(movie, mark, error), retry: () => void save(movie, mark, button) });
     }
     // Another button may have been pressed meanwhile, which is saved next.
     if (saving.get(movie.id) === mine) saving.delete(movie.id);
@@ -154,7 +156,7 @@ export function moviesPage(session: Session): View {
     list.setAttribute("aria-label", name);
     // While a search is showing, its results have the rows.
     put(list, ...(found ? [] : rowsOf(marked.part(all))));
-    put(listed, tabs, all.length ? list : el("p", { class: "empty-list" }, empty), more);
+    put(listed, tabs, stale, all.length ? list : el("p", { class: "empty-list" }, empty), more);
 
     // Moving a row takes the focus from it. When it left the list, the row now in its place goes on.
     if (place < 0 || !(at instanceof HTMLElement)) return;
@@ -170,14 +172,18 @@ export function moviesPage(session: Session): View {
   function show(data: Lists): void {
     lists = data;
     loaded = true;
-    // Rows made before their details were there are made again.
-    rows.clear();
+    stale = null;
     draw();
   }
 
   /** Reads again what is showing, which stays until then. */
   function update(): void {
-    load().then(show, () => undefined);
+    stale = null;
+    draw();
+    load().then(show, (error: unknown) => {
+      stale = outOfDate(error, update);
+      draw();
+    });
     if (found) void look(search.value.trim(), typed);
   }
 

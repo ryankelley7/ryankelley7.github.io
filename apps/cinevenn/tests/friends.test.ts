@@ -1,7 +1,7 @@
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
 import { count, find, go, lacks, press, reads, shows, textOf, titles, useBrowser } from "./browser";
-import { DOWN, LOST, type Person } from "./fake-api";
+import { DOWN, type Failure, LOST, type Person } from "./fake-api";
 
 const app = useBrowser();
 const LINK = "Your invite link";
@@ -69,6 +69,15 @@ describe("the invite link", () => {
     await page.locator('dialog button[value="yes"]').click();
     await reads(page, "Your link could not be replaced.", '[role="alert"]');
     expect(await link(page)).toBe(old);
+    app.api.mend();
+    await press(page, "Try again");
+    await reads(page, "This is your new link.");
+    // The next one fails too, so nothing says any more that there is a new one.
+    app.api.break("POST /me/invite", DOWN);
+    await press(page, "Replace link");
+    await page.locator('dialog button[value="yes"]').click();
+    await reads(page, "Your link could not be replaced.", '[role="alert"]');
+    await lacks(page, "This is your new link.");
   });
 
   it("R9: is the new one also when only the answer about that got lost", async () => {
@@ -205,6 +214,12 @@ describe("a friend", () => {
     await press(page, "Remove Ben");
     await page.locator('dialog button[value="yes"]').click();
     await reads(page, "Ben could not be removed.", '[role="alert"]');
+    // The same button does it again just as well.
+    app.api.mend();
+    await press(page, "Remove Ben");
+    await page.locator('dialog button[value="yes"]').click();
+    await reads(page, "No friends yet.");
+    expect(await page.$('[role="alert"]')).toBeNull();
   });
 
   it("R12: who has removed the person is gone from the page", async () => {
@@ -215,8 +230,51 @@ describe("a friend", () => {
     olive.friends.clear();
     await go(page, "Ben");
     await reads(page, "Ben is no longer one of your friends.");
+    app.api.hold("GET /me");
     await go(page, "All friends");
     await reads(page, "No friends yet.");
+  });
+
+  it("R10: is missing from a list that says it may be out of date, until that can be read again", async () => {
+    const { olive } = two();
+    const page = await app.open({ as: olive });
+    app.api.join("Cleo", olive);
+    app.api.break("GET /me", { status: 500, error: "server" });
+    await go(page, "Friends");
+    await reads(page, "This list may be out of date. Something went wrong at CineVenn.", '[role="alert"]');
+    await reads(page, "Ben");
+    await press(page, "Try again");
+    await reads(page, "This list may be out of date.", '[role="alert"]');
+    expect(await page.$$('[role="alert"]')).toHaveLength(1);
+    expect(await textOf(page)).not.toContain("Cleo");
+    app.api.mend();
+    await press(page, "Try again");
+    await reads(page, "Cleo");
+    expect(await page.$('[role="alert"]')).toBeNull();
+  });
+
+  it("R11: has a page that stays when there is news of somebody else", async () => {
+    const { olive } = two();
+    const page = await app.open({ as: olive });
+    app.api.join("Cleo", olive);
+    const release = app.api.hold("GET /me");
+    await go(page, "Friends");
+    await go(page, "Ben");
+    await reads(page, "Movie 04");
+    release();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    expect(await titles(page, "Want")).toEqual(["Movie 04", "Movie 03"]);
+  });
+
+  it("R10: is one on every page once theirs has been opened", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive });
+    app.api.join("Ben", olive);
+    app.api.hold("GET /me");
+    await page.evaluate(() => (location.hash = "#/friends/ben"));
+    await find(page, "heading", "Ben").wait();
+    await go(page, "Match");
+    await find(page, "checkbox", "Ben").wait();
   });
 
   it("R10: stays when an answer from before they were one comes after that", async () => {
@@ -267,6 +325,28 @@ describe("the deck", () => {
     await go(page, "Swipe");
     await shows(page, "Movie 01");
   });
+
+  it("R7: is dealt anew when there are other friends, and only then", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben", olive);
+    app.api.mark(ben, "want", 5);
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 05");
+    const deals = () => app.api.requests.filter((request) => request.startsWith("GET /deck")).length;
+    await go(page, "Friends");
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    await go(page, "Swipe");
+    await shows(page, "Movie 05");
+    expect(deals()).toBe(1);
+    // One goes and another one comes, so there are as many as before.
+    ben.friends.clear();
+    olive.friends.clear();
+    app.api.mark(app.api.join("Cleo", olive), "want", 9);
+    await go(page, "Friends");
+    await reads(page, "Cleo");
+    await go(page, "Swipe");
+    await shows(page, "Movie 09");
+  });
 });
 
 // The person has gone to Swipe before the answer comes. It leaves them there, with a card that works.
@@ -298,6 +378,164 @@ describe("an answer that comes late", () => {
     await press(page, "Seen");
     await shows(page, olive.friends.has("cleo") ? "Movie 09" : "Movie 02");
     await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen" });
+  });
+});
+
+// The person has gone on before the API has done it.
+describe("a change that takes its time", () => {
+  interface Change {
+    what: string;
+    request: string;
+    hash: string;
+    press: string;
+    /** Whether the page asks before it does this. */
+    asks: boolean;
+    failed: string;
+    /** Olive's friends and her link after it. */
+    after: [string[], string];
+  }
+  const removal: Change = { what: "a removal", request: "DELETE /friends", hash: "#/friends/ben", press: "Remove Ben", asks: true, failed: "Ben could not be removed.", after: [[], "LINK-1"] };
+  const connection: Change = { what: "a connection", request: "POST /invites", hash: "#/invite/LINK-3", press: "Connect", asks: false, failed: "You and Cleo could not be connected.", after: [["ben", "cleo"], "LINK-1"] };
+  const replacement: Change = { what: "a new link", request: "POST /me/invite", hash: "#/friends", press: "Replace link", asks: true, failed: "Your link could not be replaced.", after: [["ben"], "LINK-4"] };
+  const CHANGES = [removal, connection, replacement];
+  /** Olive, who has Ben as a friend and not Cleo, begins a change. */
+  async function begin({ request, hash, press: name, asks }: Change, failure?: Failure) {
+    const olive = app.api.join("Olive");
+    app.api.mark(app.api.join("Ben", olive), "want", 9);
+    app.api.mark(app.api.join("Cleo"), "want", 9);
+    const page = await app.open({ as: olive, hash });
+    const release = app.api.hold(request);
+    if (failure) app.api.break(request, failure);
+    await press(page, name);
+    if (asks) await page.locator('dialog button[value="yes"]').click();
+    return { olive, page, release, state: () => [[...olive.friends], olive.invite] };
+  }
+
+  it.each(CHANGES)("R16: is on its way for as long as the button of $what can't be pressed", async (change) => {
+    const { page, release } = await begin(change, DOWN);
+    const button = () => page.$eval(`::-p-aria([name="${change.press}"][role="button"])`, (button) => [(button as HTMLButtonElement).disabled, document.activeElement === button]);
+    expect(await button()).toEqual([true, false]);
+    release();
+    await reads(page, change.failed, '[role="alert"]');
+    // Whoever uses the keyboard goes on from there.
+    await expect.poll(button).toEqual([false, true]);
+  });
+
+  it("R16: leaves the focus where the person has gone on to meanwhile", async () => {
+    const { page, release } = await begin(replacement);
+    await page.focus('::-p-aria([name="Copy link"][role="button"])');
+    release();
+    await reads(page, "This is your new link.");
+    await page.waitForFunction(() => !document.querySelector("button:disabled"));
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Copy link");
+  });
+
+  it.each(CHANGES)("says on every page that $what didn't work, and tries again", async (change) => {
+    const { page, release, state } = await begin(change, DOWN);
+    const before = state();
+    await go(page, "Swipe");
+    await find(page, "button", "Seen").wait();
+    release();
+    await reads(page, `${change.failed} CineVenn can't be reached right now.`, '[role="alert"]');
+    expect(state()).toEqual(before);
+    app.api.mend();
+    await press(page, "Try again");
+    await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
+    await expect.poll(state).toEqual(change.after);
+    expect(await page.evaluate(() => location.hash)).toBe("#/swipe");
+  });
+
+  it.each(CHANGES)("says nothing of the kind when only the answer about $what got lost", async (change) => {
+    const { page, release, state } = await begin(change, LOST);
+    await go(page, "Match");
+    await reads(page, "Who is watching with you?");
+    release();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
+    expect(state()).toEqual(change.after);
+  });
+
+  it.each(CHANGES)("keeps the person signed in until $what is done", async (change) => {
+    const { page, release, state } = await begin(change);
+    await page.evaluate(() => (location.hash = "#/friends"));
+    await press(page, "Sign out");
+    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 });
+    expect(await count(page, "button", "Sign out")).toBe(1);
+    release();
+    await find(page, "region", "How it works").wait();
+    expect(state()).toEqual(change.after);
+  });
+
+  it.each(CHANGES)("keeps the person signed in when $what didn't work", async (change) => {
+    const { page, release, state } = await begin(change, DOWN);
+    await page.evaluate(() => (location.hash = "#/friends"));
+    await press(page, "Sign out");
+    release();
+    await reads(page, "You are still signed in, because a change could not be saved.");
+    await reads(page, change.failed, '[role="alert"]');
+    app.api.mend();
+    await press(page, "Try again");
+    await lacks(page, "You are still signed in");
+    expect(state()).toEqual(change.after);
+  });
+
+  it.each([
+    { name: "Friends", words: "No friends yet." },
+    { name: "Match", words: "you need a friend on CineVenn" },
+  ])("R12: takes a friend who is removed off the page $name", async ({ name, words }) => {
+    const { page, release } = await begin(removal);
+    await go(page, name);
+    await reads(page, "Ben");
+    release();
+    await reads(page, words);
+    await lacks(page, "Ben");
+  });
+
+  it("R10: adds a new friend to the page Match, and leaves what was picked there", async () => {
+    const { page, release } = await begin(connection);
+    await go(page, "Match");
+    await find(page, "checkbox", "Ben").click();
+    release();
+    await find(page, "checkbox", "Cleo").wait();
+    expect(await page.$$eval("input[type=checkbox]", (all) => all.map((box) => [(box as HTMLInputElement).checked, box === document.activeElement]))).toEqual([[true, true], [false, false]]);
+  });
+
+  it("R9: reaches the page Friends, which shows the new link", async () => {
+    const { olive, page, release } = await begin(replacement);
+    const old = await link(page);
+    await go(page, "Swipe");
+    await go(page, "Friends");
+    expect(await link(page)).toBe(old);
+    expect(await textOf(page)).not.toContain("This is your new link");
+    release();
+    await reads(page, "This is your new link. The old one no longer works.");
+    expect(await link(page)).toContain(olive.invite);
+  });
+
+  it("R10: goes on to the friend's page also when the invite says that they are none yet", async () => {
+    const { page, release } = await begin(connection);
+    await go(page, "Swipe");
+    await shows(page, "Movie 09");
+    const late = app.api.hold("GET /invites");
+    await page.goBack();
+    await reads(page, "Loading…");
+    await expect.poll(() => app.api.requests.filter((request) => request.startsWith("GET /invites")).length).toBe(2);
+    release();
+    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 });
+    late();
+    await at(page, "#/friends/cleo");
+  });
+
+  it("R12: is done before the friend's page shows anything once more", async () => {
+    const { page, release } = await begin(removal);
+    await go(page, "Friends");
+    await go(page, "Ben");
+    // The one request on its way is the removal.
+    await page.waitForNetworkIdle({ idleTime: 200, concurrency: 1 });
+    await reads(page, "Loading…", ".view");
+    release();
+    await reads(page, "Ben is no longer one of your friends.");
+    expect(await count(page, "button", "Remove Ben")).toBe(0);
   });
 });
 
@@ -394,7 +632,7 @@ describe("signing out", () => {
     await press(page, "Sign out");
     release();
     await reads(page, "“Movie 01” could not be marked as Want to watch.", '[role="alert"]');
-    await reads(page, "You are still signed in, because a mark could not be saved.");
+    await reads(page, "You are still signed in, because a change could not be saved.");
     app.api.mend();
     await press(page, "Try again");
     await lacks(page, "You are still signed in");

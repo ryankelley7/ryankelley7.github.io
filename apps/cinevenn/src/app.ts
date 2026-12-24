@@ -80,12 +80,18 @@ export function startApp(main: HTMLElement, env: Env): void {
   /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
   let turn = 0;
 
-  function show(name: string, title: string, ...content: Child[]): void {
+  /** The page that shows lets go of what it shares with the others, such as the deck. */
+  function leave(): void {
     page?.leave?.();
     page = null;
+  }
+
+  function show(name: string, title: string, ...content: Child[]): void {
+    leave();
     app.dataset.page = name;
     document.title = title ? `${title} – CineVenn` : "CineVenn";
     put(view, ...content);
+    scrollTo(0, 0);
   }
 
   function showTroubles(): void {
@@ -235,7 +241,16 @@ export function startApp(main: HTMLElement, env: Env): void {
     const stale = () => mine !== turn || address !== location.hash;
     const route = readRoute(address);
     let from: Invite | null = null;
-    const options = { api, suggested: signIn?.person?.name ?? "", joined: (me: Me) => mine === turn && joined(me, from) };
+    /** Goes on with someone who has joined, unless they signed out since, or the form of another invite was quicker. */
+    const joined = (me: Me) => {
+      if (mine !== turn || !joining) return;
+      // An invite that has connected nobody still has to be asked about: this one, when they joined with
+      // another one in another tab, or one that they opened here meanwhile.
+      const used = !from || me.friends.some(({ id }) => id === from?.id);
+      if (used && address === location.hash) history.replaceState(null, "", "#/swipe");
+      begin(me);
+    };
+    const options = { api, suggested: signIn?.person?.name ?? "", joined };
     show("plain", "", plain(loading()));
     try {
       if (route.page === "invite") {
@@ -268,17 +283,12 @@ export function startApp(main: HTMLElement, env: Env): void {
     follow();
   }
 
-  function joined(me: Me, from: Invite | null): void {
-    // Someone who has joined with another invite, in another tab, still has to be asked about this one.
-    if (!from || me.friends.some(({ id }) => id === from.id)) history.replaceState(null, "", "#/swipe");
-    begin(me);
-  }
-
   function begin(me: Me): void {
     joining = false;
     session = createSession({ api: api as Api, me, email: signIn?.person?.email ?? "", signOut });
     session.troubles.onChange = showTroubles;
     const mine = turn;
+    session.onNews = () => mine === turn && page?.news?.();
     // The bar comes with the first page, once that has something to show.
     void open().finally(() => mine === turn && document.body.prepend(bar));
   }
@@ -288,6 +298,8 @@ export function startApp(main: HTMLElement, env: Env): void {
   async function open(): Promise<void> {
     if (!session) return;
     const route = readRoute(location.hash);
+    // Before the next one takes the same things, which can be the same page once more.
+    leave();
     const next = pageFor(route, session);
     show(route.page, next.title, ...next.content);
     page = next;
@@ -303,7 +315,6 @@ export function startApp(main: HTMLElement, env: Env): void {
   addEventListener("hashchange", () => {
     if (session) {
       void open();
-      scrollTo(0, 0);
       view.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
     } else if (joining) void newcomer();
     else if (uid === null && welcomed) {

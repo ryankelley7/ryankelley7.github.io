@@ -1,5 +1,5 @@
 import { codeOf, type Matches, type Movie, type Named, type Places } from "../api";
-import { type Child, el, put } from "../dom";
+import { type Child, el, put, redraw } from "../dom";
 import { inviteBox } from "../invite-link";
 import { longList, movieRow } from "../movie";
 import { fill } from "../notices";
@@ -21,7 +21,6 @@ export function matchPage(session: Session): View {
       put(result);
       return;
     }
-    const at = document.activeElement?.id;
     const boxes = friends.map(({ id, name }) => {
       const box = el("input", { type: "checkbox", id: `pick-${id}`, checked: picked.has(id) });
       box.addEventListener("change", () => {
@@ -31,8 +30,7 @@ export function matchPage(session: Session): View {
       });
       return el("label", { class: "chip pick" }, box, el("span", {}, name));
     });
-    put(who, el("fieldset", { class: "who" }, el("legend", {}, "Who is watching with you?"), el("div", { class: "chips" }, ...boxes)));
-    if (at) document.getElementById(at)?.focus({ preventScroll: true });
+    redraw(who, el("fieldset", { class: "who" }, el("legend", {}, "Who is watching with you?"), el("div", { class: "chips" }, ...boxes)));
   }
 
   // --- The matches ---
@@ -43,28 +41,23 @@ export function matchPage(session: Session): View {
     // Each answer goes into a part of its own, so a late one can't replace a newer one.
     const part = el("div", { class: "stack" });
     put(result, part);
-    await fill<Matches | null>(part, {
-      load: () => matches([...picked]),
-      show: (data) => put(part, ...(data ? found(data) : [nobody()])),
-      movies: (data) => (data ? [...data.matches, ...data.almost.map(({ movie }) => movie)] : []),
+    const ids = [...picked].join(",");
+    await fill<Matches>(part, {
+      load: () => matches(ids),
+      show: (data) => put(part, ...found(data)),
+      movies: ({ matches, almost }) => [...matches, ...almost.map(({ movie }) => movie)],
     });
   }
 
   const nobody = () => el("p", { class: "empty-list" }, "Pick at least one friend to see what you all want to watch.");
 
-  /** Null when nobody is left to match with. */
-  async function matches(ids: string[]): Promise<Matches | null> {
-    if (!ids.length) return null;
+  async function matches(ids: string): Promise<Matches> {
     try {
-      return await saver.read(() => api<Matches>("GET", `/matches?${new URLSearchParams({ with: ids.join(",") })}`));
+      return await saver.read(() => api<Matches>("GET", `/matches?${new URLSearchParams({ with: ids })}`));
     } catch (error) {
-      if (codeOf(error) !== "not-found") throw error;
-      // Somebody who was picked is no friend any more.
-      await session.refresh();
-      drawFriends();
-      const left = ids.filter((id) => picked.has(id));
-      if (left.length === ids.length) throw error;
-      return matches(left);
+      // Somebody who was picked is no friend any more. That is news, and then the page looks for matches anew.
+      if (codeOf(error) === "not-found") await session.refresh();
+      throw error;
     }
   }
 
@@ -136,14 +129,15 @@ export function matchPage(session: Session): View {
   drawFriends();
   const ready = find();
   // Somebody may have opened the invite link, or gone, since the page knew.
-  const before = JSON.stringify(session.me.friends);
-  session.refresh().then(
-    ({ friends }) => {
-      if (JSON.stringify(friends) === before || !who.isConnected) return;
+  session.refresh().catch(() => undefined);
+  return {
+    title: "Match",
+    content: [el("div", { class: "column page" }, el("h1", { tabindex: -1 }, "Match"), who, result)],
+    ready,
+    update: () => void find(),
+    news: () => {
       drawFriends();
       void find();
     },
-    () => undefined,
-  );
-  return { title: "Match", content: [el("div", { class: "column page" }, el("h1", { tabindex: -1 }, "Match"), who, result)], ready, update: () => void find() };
+  };
 }

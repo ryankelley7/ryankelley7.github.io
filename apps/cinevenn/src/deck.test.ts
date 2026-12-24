@@ -371,7 +371,7 @@ describe("Undo", () => {
     await settle();
     expect(deck.card?.id).toBe(2);
     expect(deck.canUndo).toBe(true);
-    expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
+    expect(troubles.all).toMatchObject([{ about: 1, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
     breakApi(null);
     if (button === "Undo") deck.undo();
     else troubles.retry();
@@ -379,6 +379,46 @@ describe("Undo", () => {
     expect(deck.card?.id).toBe(1);
     expect(marks.size).toBe(0);
     expect(troubles.all).toEqual([]);
+  });
+
+  it("R6: takes back the mark that was given last, also when an older Undo fails after that", async () => {
+    const { deck, marks, troubles, breakApi, pause, ids } = await deckOf(9);
+    const steps = [pause()];
+    breakApi("marks-full");
+    deck.mark("want");
+    deck.mark("seen");
+    deck.undo();
+    expect(ids().slice(0, 2)).toEqual([2, 3]);
+    // The first mark is refused, so its movie is back at the front, where it gets another one.
+    steps[0]?.();
+    steps.push(pause());
+    await settle();
+    expect(ids().slice(0, 2)).toEqual([1, 2]);
+    breakApi(null);
+    deck.mark("no");
+    steps[1]?.();
+    steps.push(pause());
+    await settle();
+    expect(marks.get(2)).toBe("seen");
+    // Now the older Undo fails, and its movie goes again.
+    breakApi("marks-full");
+    steps[2]?.();
+    steps.push(pause());
+    await settle();
+    breakApi(null);
+    steps[3]?.();
+    await settle();
+    expect(troubles.all).toMatchObject([{ about: 2, words: expect.stringContaining("could not be removed") }]);
+    expect(ids()[0]).toBe(3);
+    // It can be tried again without losing the way back to the other one.
+    troubles.retry();
+    await settle();
+    expect(ids().slice(0, 2)).toEqual([2, 3]);
+    deck.undo();
+    await settle();
+    expect(ids().slice(0, 3)).toEqual([1, 2, 3]);
+    expect(marks.size).toBe(0);
+    expect(deck.canUndo).toBe(false);
   });
 
   it("E1: when it can't be saved, says so too after another mark that wasn't saved either", async () => {
@@ -390,12 +430,12 @@ describe("Undo", () => {
     deck.mark("seen");
     await settle();
     expect(deck.card?.id).toBe(1);
-    expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("“Movie 1” could not be marked as Seen.") }]);
+    expect(troubles.all).toMatchObject([{ about: 1, words: expect.stringContaining("“Movie 1” could not be marked as Seen.") }]);
     // Skipping it settles that, but the first mark is still there.
     deck.skip();
     await settle();
     expect(marks.get(1)).toBe("want");
-    expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
+    expect(troubles.all).toMatchObject([{ about: 1, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
     breakApi(null);
     troubles.retry();
     await settle();
@@ -413,7 +453,7 @@ describe("Undo", () => {
     deck.skip();
     release();
     await settle();
-    expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
+    expect(troubles.all).toMatchObject([{ about: 1, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
     // Trying again takes the mark away. The movie was skipped, so it doesn't come back.
     breakApi(null);
     troubles.retry();
@@ -461,7 +501,7 @@ describe("a lost answer", () => {
     // To the person the movie has no mark, so it stays.
     expect(ids().filter((id) => id === 1)).toHaveLength(1);
     expect(deck.card?.id).toBe(1);
-    expect(troubles.all).toMatchObject([{ movie: { id: 1 }, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
+    expect(troubles.all).toMatchObject([{ about: 1, words: expect.stringContaining("The mark on “Movie 1” could not be removed.") }]);
     // Skipping it changes nothing about that.
     deck.skip();
     expect(troubles.all).toHaveLength(1);
@@ -594,7 +634,7 @@ describe("a mark that can't be saved", () => {
     release();
     await settle();
     expect(ids().slice(0, 3)).toEqual([1, 2, 3]);
-    expect(troubles.all.map(({ movie }) => movie.id)).toEqual([1]);
+    expect(troubles.all.map(({ about }) => about)).toEqual([1]);
     expect(changes()).toEqual(["PUT /marks/1 want", "PUT /marks/1 want"]);
   });
 

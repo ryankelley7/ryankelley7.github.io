@@ -226,13 +226,13 @@ export class Deck {
     this.returned.push(movie);
     const back = new Set(this.returned.map(({ id }) => id));
     this.cards = [...this.returned, ...this.cards.filter(({ id }) => !back.has(id))];
-    this.troubles.add({ movie, mark, words: notSaved(movie, mark, error), retry: () => this.save(movie, mark) });
+    this.troubles.add({ about: movie.id, mark, words: notSaved(movie, mark, error), retry: () => this.save(movie, mark) });
     this.onChange?.();
   }
 
   private takeBack(step: Step): void {
     const { movie, mark } = step;
-    this.last = null;
+    if (this.last === step) this.last = null;
     this.remove(movie.id);
     this.skipped.delete(movie.id);
     this.cards = [movie, ...this.cards];
@@ -268,9 +268,10 @@ export class Deck {
       const goes = step && there && this.has(id);
       if (goes) {
         this.remove(id);
-        this.last = step;
+        // It can be taken back once more, unless the person has done something else since.
+        this.last ??= step;
       }
-      this.troubles.add({ movie, mark: before, words: notSaved(movie, before, error), retry: () => (goes ? this.takeBack(step) : this.restore(movie, step)) });
+      this.troubles.add({ about: movie.id, mark: before, words: notSaved(movie, before, error), retry: () => (goes ? this.takeBack(step) : this.restore(movie, step)) });
       this.onChange?.();
     });
   }

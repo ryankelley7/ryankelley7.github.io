@@ -107,6 +107,34 @@ describe("signing in", () => {
     expect(await page.evaluate(() => location.hash)).toBe(`#/invite/${olive.invite}`);
   });
 
+  it("R10: asks about another invite that was opened in the same tab while joining was on its way", async () => {
+    const olive = app.api.join("Olive");
+    const cara = app.api.join("Cara");
+    const page = await app.open({ hash: `#/invite/${olive.invite}` });
+    await signIn(page, "new@example.com");
+    await reads(page, "Olive invited you");
+    const release = app.api.hold("POST /me");
+    await press(page, "Join CineVenn");
+    await page.evaluate((code) => (location.hash = `#/invite/${code}`), cara.invite);
+    await reads(page, "Cara invited you");
+    // Pressed here too, although they have joined by the time this gets there. They are in only once.
+    await press(page, "Join CineVenn");
+    const late = app.api.hold("GET /me");
+    release();
+    await reads(page, "Connect with Cara?");
+    await go(page, "Not now");
+    await shows(page, "Movie 01");
+    await press(page, "Skip");
+    await shows(page, "Movie 02");
+    late();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    expect(await card(page)).toBe("Movie 02");
+    await page.goBack();
+    await press(page, "Connect");
+    await page.waitForFunction(() => location.hash === "#/friends/cara");
+    expect([...(app.api.people.at(-1)?.friends ?? [])]).toEqual(["olive", "cara"]);
+  });
+
   it("R2: lets someone without an invite sign out again, to pick another account", async () => {
     const olive = app.api.join("Olive");
     const page = await app.open();
@@ -343,6 +371,23 @@ describe("the four pages", () => {
     expect(await current()).toEqual(["Friends true"]);
   });
 
+  it("R5: can be opened from themselves, as Swipe is at the app's plain address", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    await go(page, "Swipe");
+    await page.waitForFunction(() => location.hash === "#/swipe");
+    await press(page, "Want to watch");
+    await shows(page, "Movie 02");
+    await page.goBack();
+    await page.waitForFunction(() => location.hash === "");
+    await press(page, "Not interested");
+    await shows(page, "Movie 03");
+    await press(page, "Undo");
+    await shows(page, "Movie 02");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "want" });
+  });
+
   it("start at their top", async () => {
     const olive = app.api.join("Olive");
     app.api.mark(olive, "want", ...app.api.movies.map(({ id }) => id));
@@ -351,6 +396,16 @@ describe("the four pages", () => {
     await page.evaluate(() => scrollTo(0, 2000));
     await go(page, "Friends");
     await page.waitForFunction(() => scrollY === 0 && document.title.startsWith("Friends"));
+  });
+
+  it("start at their top also after signing out, which is far down on a phone", async () => {
+    const olive = app.api.join("Olive");
+    for (const name of ["Ben", "Cleo", "Dan"]) app.api.join(name, olive);
+    const page = await app.open({ as: olive, hash: "#/friends", width: 375, height: 667 });
+    await reads(page, "Dan");
+    await press(page, "Sign out");
+    await find(page, "region", "How it works").wait();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
   });
 
   it("R18: are at the top of a computer's screen", async () => {

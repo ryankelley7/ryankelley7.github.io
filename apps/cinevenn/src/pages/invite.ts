@@ -1,5 +1,5 @@
 import { codeOf, type Invite, type Named } from "../api";
-import { el, put } from "../dom";
+import { busy, el, put } from "../dom";
 import { inviteBox } from "../invite-link";
 import { loading, problem, wordsFor } from "../notices";
 import { friendAddress } from "../route";
@@ -10,15 +10,11 @@ export function invitePage(session: Session, code: string): View {
   const path = `/invites/${encodeURIComponent(code)}`;
   const title = el("h1", { tabindex: -1 }, "Invite");
   const part = el("div", { class: "stack" }, loading());
-  /** Unless the person has gone to another page meanwhile. */
-  const goTo = (id: string) => part.isConnected && location.replace(friendAddress(id));
+  /** Whose link it is, once the page knows. */
+  let from: Named | null = null;
   const say = (heading: string, ...content: HTMLElement[]) => {
     title.textContent = heading;
     put(part, ...content);
-  };
-  const failed = (error: unknown, again: () => void) => {
-    if (codeOf(error) === "invite-invalid") say("This invite link no longer works", el("p", {}, "Ask your friend to send you their link once more."), el("div", { class: "buttons" }, el("a", { class: "button", href: "#/friends" }, "Your friends")));
-    else put(part, problem(wordsFor(error), again));
   };
 
   async function load(): Promise<void> {
@@ -26,18 +22,25 @@ export function invitePage(session: Session, code: string): View {
     try {
       show(await session.api<Invite>("GET", path));
     } catch (error) {
-      failed(error, () => void load());
+      if (codeOf(error) === "invite-invalid") say("This invite link no longer works", el("p", {}, "Ask your friend to send you their link once more."), el("div", { class: "buttons" }, el("a", { class: "button", href: "#/friends" }, "Your friends")));
+      else put(part, problem(wordsFor(error), () => void load()));
     }
   }
 
-  function show({ id, name, relation }: Invite): void {
-    if (relation === "friend") {
-      // They can have been connected in another tab, or by the other person.
-      if (!session.me.friends.some((friend) => friend.id === id)) session.befriend({ id, name });
-      goTo(id);
-    } else if (relation === "self") say("This is your own invite link", el("p", {}, "Send it to a friend. When they open it, you two are connected."), inviteBox(session).element);
+  /** Goes on to the friend's page as soon as they are one, unless the person has left this one. */
+  function goOn(): void {
+    if (from && session.isFriend(from.id) && part.isConnected) location.replace(friendAddress(from.id));
+  }
+
+  function show(invite: Invite): void {
+    const { id, name, relation } = invite;
+    from = invite;
+    // They can have been connected in another tab, or by the other person.
+    if (relation === "friend") session.befriend(invite);
+    if (session.isFriend(id)) goOn();
+    else if (relation === "self") say("This is your own invite link", el("p", {}, "Send it to a friend. When they open it, you two are connected."), inviteBox(session).element);
     else {
-      const connect = el("button", { type: "button", class: "button button-main", onclick: () => void accept(connect) }, "Connect");
+      const connect = el("button", { type: "button", class: "button button-main", onclick: () => void busy(connect, () => session.connect(code, invite)) }, "Connect");
       say(
         `Connect with ${name}?`,
         el("p", {}, `You and ${name} will see each other's Want and Seen lists, and you can find movies that both of you want to watch. What you are not interested in stays private.`),
@@ -46,16 +49,5 @@ export function invitePage(session: Session, code: string): View {
     }
   }
 
-  async function accept(button: HTMLButtonElement): Promise<void> {
-    button.disabled = true;
-    try {
-      const friend = await session.api<Named>("POST", `${path}/accept`);
-      session.befriend(friend);
-      goTo(friend.id);
-    } catch (error) {
-      failed(error, () => void load());
-    }
-  }
-
-  return { title: "Invite", content: [el("div", { class: "column page" }, title, part)], ready: load() };
+  return { title: "Invite", content: [el("div", { class: "column page" }, title, part)], ready: load(), news: goOn };
 }

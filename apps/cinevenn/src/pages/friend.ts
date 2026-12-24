@@ -1,8 +1,8 @@
 import { codeOf, type Friend, type Movie } from "../api";
 import { confirmed } from "../dialog";
-import { el, put } from "../dom";
+import { busy, el, put } from "../dom";
 import { longList, movieRow } from "../movie";
-import { fill, problem, wordsFor } from "../notices";
+import { fill } from "../notices";
 import type { Session, View } from "../session";
 
 type List = "want" | "seen" | "bothSeen";
@@ -11,9 +11,10 @@ export function friendPage(session: Session, id: string): View {
   const known = session.me.friends.find((friend) => friend.id === id);
   const title = el("h1", { tabindex: -1 }, known?.name ?? "Friend");
   const part = el("div", { class: "stack" });
-  const errors = el("div");
   const page = el("div", { class: "column page" }, el("a", { href: "#/friends", class: "back" }, "All friends"), title, part);
   let list: List = "want";
+  /** Whether the person has asked here to remove this friend. */
+  let removing = false;
 
   function show(friend: Friend): void {
     const { name } = friend;
@@ -35,27 +36,18 @@ export function friendPage(session: Session, id: string): View {
       put(listed, ...(movies.length ? longList(movies, (movie) => movieRow(movie), label) : [el("p", { class: "empty-list" }, empty)]));
     }
     choose(list);
-    put(
-      part,
-      el("div", { class: "chips", role: "group", "aria-label": `${name}'s lists` }, ...chips),
-      listed,
-      el("div", { class: "buttons end" }, el("button", { type: "button", class: "button", onclick: () => void remove(name) }, `Remove ${name}`)),
-      errors,
-    );
+    const button = el("button", { type: "button", class: "button", onclick: () => void remove() }, `Remove ${name}`);
+    async function remove(): Promise<void> {
+      const sure = await confirmed(page, { title: `Remove ${name}?`, words: "You two can no longer see each other's lists or find a match together. Whoever still has the other's invite link can connect you again. To prevent that, press Replace link on the Friends page.", action: `Remove ${name}` });
+      if (!sure) return;
+      removing = true;
+      await busy(button, () => session.remove(friend));
+    }
+    put(part, el("div", { class: "chips", role: "group", "aria-label": `${name}'s lists` }, ...chips), listed, el("div", { class: "buttons end" }, button));
   }
 
-  async function remove(name: string): Promise<void> {
-    const sure = await confirmed(page, { title: `Remove ${name}?`, words: "You two can no longer see each other's lists or find a match together. Whoever still has the other's invite link can connect you again. To prevent that, press Replace link on the Friends page.", action: `Remove ${name}` });
-    if (!sure) return;
-    put(errors);
-    try {
-      await session.api("DELETE", `/friends/${encodeURIComponent(id)}`);
-      session.unfriend(id);
-      // Unless the person has gone to another page meanwhile.
-      if (page.isConnected) location.replace("#/friends");
-    } catch (error) {
-      put(errors, problem(`${name} could not be removed. ${wordsFor(error)}`));
-    }
+  function gone(): void {
+    put(part, el("p", {}, known ? `${known.name} is no longer one of your friends.` : "This is not one of your friends."));
   }
 
   const load = () =>
@@ -69,11 +61,26 @@ export function friendPage(session: Session, id: string): View {
             throw error;
           }),
       show: (friend) => {
-        if (friend) return show(friend);
-        if (known) session.unfriend(id);
-        put(part, el("p", {}, known ? `${known.name} is no longer one of your friends.` : "This is not one of your friends."));
+        if (friend) {
+          // They can have been connected in another tab, or by the other person.
+          session.befriend(friend);
+          show(friend);
+        } else {
+          session.unfriend(id);
+          gone();
+        }
       },
       movies: (friend) => (friend ? [...friend.want, ...friend.seen] : []),
     });
-  return { title: known?.name ?? "Friend", content: [page], ready: load(), update: () => void load() };
+  return {
+    title: known?.name ?? "Friend",
+    content: [page],
+    ready: load(),
+    update: () => void load(),
+    news: () => {
+      if (session.isFriend(id)) return;
+      if (removing) location.replace("#/friends");
+      else gone();
+    },
+  };
 }

@@ -9,6 +9,7 @@ export const MARK_NAMES: Record<Mark, string> = { want: "Want to watch", seen: "
 const WORDS: Record<string, string> = {
   unreachable: "CineVenn can't be reached right now. Check your connection, then try again.",
   "movie-data": "Movie data is unavailable right now. Try again in a few minutes.",
+  "invite-invalid": "This invite link no longer works. Ask your friend to send you their link once more.",
   "marks-full": "You have marked 10,000 movies, which is the most CineVenn keeps. Clear some in My movies first.",
 };
 const OTHER = "Something went wrong at CineVenn. Try again in a moment.";
@@ -36,6 +37,9 @@ export function problem(words: string, retry?: () => void, action = "Try again")
     retry && el("button", { type: "button", class: "button", onclick: retry }, action),
   );
 }
+
+/** Goes above a list that stays as it is because it can't be read again. */
+export const outOfDate = (error: unknown, retry: () => void) => problem(`This list may be out of date. ${wordsFor(error)}`, retry);
 
 interface Filling<T> {
   load: () => Promise<T>;

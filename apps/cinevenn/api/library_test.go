@@ -278,7 +278,8 @@ func TestDetailsGiveUpSoonWhileTMDBIsDown(t *testing.T) {
 	w := newWorld(t, 1000)
 	w.tmdb.down = true
 	w.titles(from(1, 500)...)
-	if asked := len(w.tmdb.requests()); asked > 20 {
+	// Three failures, and the ten that can be on their way by then.
+	if asked := len(w.tmdb.requests()); asked > 13 {
 		t.Errorf("asked TMDB %d times", asked)
 	}
 }
