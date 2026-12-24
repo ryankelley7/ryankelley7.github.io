@@ -21,7 +21,7 @@ export function invitePage(session: Session, code: string): View {
     put(part, loading());
     try {
       // Whether they are a friend can depend on a change that is still on its way.
-      show(await session.saver.read(() => session.api<Invite>("GET", path)));
+      await show(await session.saver.read(() => session.api<Invite>("GET", path)));
     } catch (error) {
       if (codeOf(error) === "invite-invalid") say("This invite link no longer works", el("p", {}, "Ask your friend to send you their link once more."), el("div", { class: "buttons" }, el("a", { class: "button", href: "#/friends" }, "Your friends")));
       else put(part, problem(wordsFor(error), () => void load()));
@@ -33,13 +33,13 @@ export function invitePage(session: Session, code: string): View {
     if (from && session.isFriend(from.id) && part.isConnected) location.replace(friendAddress(from.id));
   }
 
-  function show(invite: Invite): void {
+  async function show(invite: Invite): Promise<void> {
     const { id, name, relation } = invite;
     from = invite;
-    // They can have been connected in another tab, or by the other person, who can also have ended that.
-    if (relation === "friend") session.befriend(invite);
-    else session.unfriend(id);
-    if (relation === "friend") goOn();
+    // They can have been connected in another tab, or by the other person, who can also have ended that. But this
+    // answer can be out of date too, when it comes late.
+    if ((relation === "friend") !== session.isFriend(id)) await session.refresh();
+    if (session.isFriend(id)) goOn();
     else if (relation === "self") say("This is your own invite link", el("p", {}, "Send it to a friend. When they open it, you two are connected."), inviteBox(session).element);
     else {
       const connect = el("button", { type: "button", class: "button button-main", onclick: () => void busy(connect, () => session.connect(code, invite)) }, "Connect");

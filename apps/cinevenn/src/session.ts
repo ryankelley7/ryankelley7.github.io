@@ -73,8 +73,9 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
     try {
       await saver.change(run);
     } catch (error) {
+      // Perhaps only the answer got lost. The page can know that already, and otherwise it asks.
+      if (done()) return;
       troubles.add({ about, words: `${failed} ${wordsFor(error)}`, retry: () => void change(about, failed, run, done), done });
-      // To see whether only the answer got lost.
       session.refresh().catch(() => undefined);
     }
   }

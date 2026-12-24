@@ -484,6 +484,21 @@ describe("a change that takes its time", () => {
     expect(state()).toEqual(change.after);
   });
 
+  it.each(CHANGES)("doesn't say so when the page knows already that $what was made", async (change) => {
+    const { olive, page, release } = await begin(change, DOWN);
+    // The API has made it, and the page sees that on Friends. Only the answer never comes.
+    olive.friends = new Set(change.after[0]);
+    olive.invite = change.after[1];
+    await go(page, "Swipe");
+    await go(page, "Friends");
+    // The one request on its way is the change.
+    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 });
+    app.api.hold("GET /me");
+    release();
+    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 });
+    expect(await page.$('[role="alert"]')).toBeNull();
+  });
+
   it.each(CHANGES)("keeps the person signed in until $what is done", async (change) => {
     const { page, release, state } = await begin(change);
     await page.evaluate(() => (location.hash = "#/friends"));
@@ -624,11 +639,31 @@ describe("an opened invite link", () => {
     const page = await app.open({ as: olive });
     ben.friends.clear();
     olive.friends.clear();
+    // The page has to ask whether that is so, and can't at first.
+    app.api.break("GET /me", { status: 500, error: "server" });
     await open(page, `#/invite/${ben.invite}`);
+    await reads(page, "Something went wrong at CineVenn.", '[role="alert"]');
+    app.api.mend();
+    await press(page, "Try again");
     await press(page, "Connect");
     await at(page, "#/friends/ben");
     await find(page, "button", "Remove Ben").wait();
     expect([...olive.friends]).toEqual(["ben"]);
+  });
+
+  it("R10: leaves someone a friend when its answer is from before they were one", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben");
+    const page = await app.open({ as: olive });
+    const release = app.api.hold("GET /invites");
+    await open(page, `#/invite/${ben.invite}`);
+    await expect.poll(() => app.api.requests).toContain(`GET /invites/${ben.invite}`);
+    app.api.connect(olive, ben);
+    await go(page, "Friends");
+    await reads(page, "Ben", ".people");
+    release();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    expect(await textOf(page, ".view")).toContain("Ben");
   });
 
   it("E4: says so when it is the person's own", async () => {
