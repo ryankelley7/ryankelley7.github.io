@@ -119,6 +119,8 @@ export function useBrowser() {
       if (!request.url().startsWith(origin) && !request.url().startsWith("data:")) errors.push(`The page asked for ${request.url()}`);
     });
     await page.setViewport({ width, height, isMobile: phone, hasTouch: phone });
+    // Because of its cache, Chrome doesn't ask the same twice until the first answer is there. Other browsers do.
+    await page.setCacheEnabled(false);
     await page.goto(`${origin}/empty`);
     if (as) await page.evaluate((email) => localStorage.setItem("cinevenn-test-person", email), as.email);
     if (first) await page.evaluateOnNewDocument(first);

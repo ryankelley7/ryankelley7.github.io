@@ -1,12 +1,14 @@
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
 import { count, find, go, lacks, press, reads, shows, textOf, titles, useBrowser } from "./browser";
-import { DOWN, type Failure, LOST, type Person } from "./fake-api";
+import { DOWN, type Failure, LOST, NO_MOVIE_DATA, type Person } from "./fake-api";
 
 const app = useBrowser();
 const LINK = "Your invite link";
 const link = (page: Page) => find(page, "textbox", LINK).map((field) => (field as HTMLInputElement).value).wait();
 const at = (page: Page, hash: string) => page.waitForFunction((wanted) => location.hash === wanted, {}, hash);
+/** Follows a link that somebody sent, in the same tab. */
+const open = (page: Page, hash: string) => page.evaluate((hash) => void (location.hash = hash), hash);
 
 describe("the invite link", () => {
   it("R9: is copied", async () => {
@@ -421,6 +423,17 @@ describe("a change that takes its time", () => {
     await expect.poll(button).toEqual([false, true]);
   });
 
+  // Safari doesn't give it to a button that is tapped, and neither does this.
+  it("R16: leaves the focus alone when the button didn't have it", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive, hash: `#/invite/${app.api.join("Cleo").invite}` });
+    app.api.break("POST /invites", DOWN);
+    await find(page, "button", "Connect").map((button) => (button as HTMLButtonElement).click()).wait();
+    await reads(page, "You and Cleo could not be connected.", '[role="alert"]');
+    await page.waitForFunction(() => !document.querySelector("button:disabled"));
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  });
+
   it("R16: leaves the focus where the person has gone on to meanwhile", async () => {
     const { page, release } = await begin(replacement);
     await page.focus('::-p-aria([name="Copy link"][role="button"])');
@@ -451,6 +464,22 @@ describe("a change that takes its time", () => {
     await reads(page, "Who is watching with you?");
     release();
     await page.waitForNetworkIdle({ idleTime: 100 });
+    await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
+    expect(state()).toEqual(change.after);
+  });
+
+  it.each(CHANGES)("says so no more once the page learns that $what was made all the same", async (change) => {
+    const { page, release, state } = await begin(change, LOST);
+    app.api.break("GET /me", NO_MOVIE_DATA);
+    release();
+    await reads(page, change.failed, '[role="alert"]');
+    await go(page, "Swipe");
+    await go(page, "Friends");
+    await reads(page, "This list may be out of date.");
+    await reads(page, change.failed, '[role="alert"]');
+    app.api.mend();
+    await go(page, "Swipe");
+    await go(page, "Friends");
     await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
     expect(state()).toEqual(change.after);
   });
@@ -512,18 +541,32 @@ describe("a change that takes its time", () => {
     expect(await link(page)).toContain(olive.invite);
   });
 
-  it("R10: goes on to the friend's page also when the invite says that they are none yet", async () => {
-    const { page, release } = await begin(connection);
+  it.each([
+    { change: connection, invite: "LINK-3", then: "Remove Cleo" },
+    { change: removal, invite: "LINK-2", then: "Connect" },
+  ])("R10: is done before their link asks anything: $change.what", async ({ change, invite, then }) => {
+    const { page, release } = await begin(change);
     await go(page, "Swipe");
     await shows(page, "Movie 09");
-    const late = app.api.hold("GET /invites");
-    await page.goBack();
-    await reads(page, "Loading…");
-    await expect.poll(() => app.api.requests.filter((request) => request.startsWith("GET /invites")).length).toBe(2);
+    await open(page, `#/invite/${invite}`);
+    // The one request on its way is the change.
+    await page.waitForNetworkIdle({ idleTime: 200, concurrency: 1 });
+    await reads(page, "Loading…", ".view");
     release();
-    await page.waitForNetworkIdle({ idleTime: 100, concurrency: 1 });
-    late();
-    await at(page, "#/friends/cleo");
+    await find(page, "button", then).wait();
+  });
+
+  it("R12: takes away somebody else's page once the page learns that they are no friend any more", async () => {
+    const { olive, page, release } = await begin(removal, DOWN);
+    app.api.connect(olive, app.api.people[2] as Person);
+    release();
+    await reads(page, "Ben could not be removed.");
+    await open(page, "#/friends/cleo");
+    await find(page, "button", "Remove Cleo").wait();
+    olive.friends.delete("cleo");
+    // This fails too, so the page asks who is left.
+    await press(page, "Try again");
+    await reads(page, "Cleo is no longer one of your friends.");
   });
 
   it("R12: is done before the friend's page shows anything once more", async () => {
@@ -563,6 +606,29 @@ describe("an opened invite link", () => {
     const page = await app.open({ as: app.api.join("Ben"), hash: "#/invite/OLD" });
     await reads(page, "This invite link no longer works");
     expect(await count(page, "button", "Connect")).toBe(0);
+  });
+
+  it("E4: says so also when it was replaced just before Connect", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: app.api.join("Ben"), hash: `#/invite/${olive.invite}` });
+    await reads(page, "Connect with Olive?");
+    olive.invite = "NEW";
+    await press(page, "Connect");
+    await reads(page, "You and Olive could not be connected. This invite link no longer works. Ask your friend to send you their link once more.", '[role="alert"]');
+    expect(olive.friends.size).toBe(0);
+  });
+
+  it("R10: connects the person again with a friend who has removed them", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben", olive);
+    const page = await app.open({ as: olive });
+    ben.friends.clear();
+    olive.friends.clear();
+    await open(page, `#/invite/${ben.invite}`);
+    await press(page, "Connect");
+    await at(page, "#/friends/ben");
+    await find(page, "button", "Remove Ben").wait();
+    expect([...olive.friends]).toEqual(["ben"]);
   });
 
   it("E4: says so when it is the person's own", async () => {

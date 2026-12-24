@@ -16,7 +16,7 @@ import { welcomePage } from "./pages/welcome";
 import { isRemembered, remember } from "./remembered";
 import { readRoute, type Route } from "./route";
 import { createSession, type Session, type View } from "./session";
-import { SignInError, type SignIn } from "./signin";
+import { type Person, SignInError, type SignIn } from "./signin";
 import { signInControl } from "./signin-control";
 
 export interface Env {
@@ -69,8 +69,8 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   const loaded = env.setup && env.loadSignIn(env.setup);
   let signIn: SignIn | null = null;
-  /** The account the page is for, which is the one that signed in last. */
-  let uid: string | null = null;
+  /** Whose page this is: whoever signed in last, also once that has expired. */
+  let who: Person | null = null;
   let api: Api | null = null;
   let session: Session | null = null;
   /** Whether the person is being asked to join. */
@@ -79,6 +79,8 @@ export function startApp(main: HTMLElement, env: Env): void {
   let page: View | null = null;
   /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
   let turn = 0;
+  /** Goes up whenever a try to let the person in begins or is over, so that its late answers can be told apart. */
+  let attempt = 0;
 
   /** The page that shows lets go of what it shares with the others, such as the deck. */
   function leave(): void {
@@ -116,16 +118,16 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   /** Follows who is signed in: after a sign-in on this page, and after a change in another tab. */
   function follow(): void {
-    const now = signIn?.person?.uid ?? null;
+    const now = signIn?.person ?? null;
     if (now === null) {
       // Signed out on purpose, in this tab or another one. Otherwise the sign-in has expired.
-      if (uid === null || !isRemembered()) welcome();
+      if (!who || !isRemembered()) welcome();
       else askAgain();
       return;
     }
     remember(true);
-    if (now === uid) return openGate();
-    uid = now;
+    if (now.uid === who?.uid) return openGate();
+    who = now;
     startOver();
     void enter();
   }
@@ -133,6 +135,7 @@ export function startApp(main: HTMLElement, env: Env): void {
   /** Forgets everything about whoever was signed in before. */
   function startOver(): void {
     turn += 1;
+    attempt += 1;
     api = null;
     session = null;
     joining = false;
@@ -146,8 +149,8 @@ export function startApp(main: HTMLElement, env: Env): void {
   let welcomed: HTMLElement | null = null;
   function welcome(): void {
     // It stays when it is showing already, with whatever was typed into it.
-    if (uid === null && welcomed?.isConnected) return;
-    uid = null;
+    if (!who && welcomed?.isConnected) return;
+    who = null;
     startOver();
     welcomed = welcomePage({ invited: readRoute(location.hash).page === "invite", control: control() });
     show("welcome", "", welcomed);
@@ -218,15 +221,22 @@ export function startApp(main: HTMLElement, env: Env): void {
     });
   }
 
+  /** Begins to let the person in, in place of any try before. What this returns says whether that is over. */
+  function tryAnew(): () => boolean {
+    const mine = (attempt += 1);
+    return () => mine !== attempt;
+  }
+
   async function enter(): Promise<void> {
-    const mine = turn;
+    const over = tryAnew();
+    joining = false;
     api = connect();
     show("plain", "", plain(loading()));
     try {
       const me = await api<Me>("GET", "/me");
-      if (mine === turn) begin(me);
+      if (!over()) begin(me);
     } catch (error) {
-      if (mine !== turn) return;
+      if (over()) return;
       if (codeOf(error) === "invite-needed") await newcomer();
       else show("plain", "", plain(problem(wordsFor(error), () => void enter())));
     }
@@ -235,34 +245,36 @@ export function startApp(main: HTMLElement, env: Env): void {
   /** Whoever is signed in has no account yet. */
   async function newcomer(): Promise<void> {
     if (!api) return;
+    const over = tryAnew();
     joining = true;
     const mine = turn;
     const address = location.hash;
-    const stale = () => mine !== turn || address !== location.hash;
     const route = readRoute(address);
     let from: Invite | null = null;
-    /** Goes on with someone who has joined, unless they signed out since, or the form of another invite was quicker. */
+    /** Goes on with someone who has joined, unless they signed out since, or are in already. */
     const joined = (me: Me) => {
-      if (mine !== turn || !joining) return;
+      if (mine !== turn || session) return;
       // An invite that has connected nobody still has to be asked about: this one, when they joined with
       // another one in another tab, or one that they opened here meanwhile.
       const used = !from || me.friends.some(({ id }) => id === from?.id);
       if (used && address === location.hash) history.replaceState(null, "", "#/swipe");
       begin(me);
     };
-    const options = { api, suggested: signIn?.person?.name ?? "", joined };
+    const options = { api, suggested: who?.name ?? "", joined };
     show("plain", "", plain(loading()));
     try {
       if (route.page === "invite") {
         from = await api<Invite>("GET", `/invites/${encodeURIComponent(route.code)}`);
-        if (!stale()) show("plain", "Join", joinPage({ ...options, invite: { code: route.code, from } }), account());
+        if (!over()) show("plain", "Join", joinPage({ ...options, invite: { code: route.code, from } }), account());
         return;
       }
       // The API answers an empty name with "bad-name" only when this person may join without an invite.
       await api("POST", "/me", { name: "" });
     } catch (error) {
-      if (stale()) return;
+      if (over()) return;
       const code = codeOf(error);
+      // They have joined in another tab.
+      if (code === "already-joined") return enter();
       if (code === "bad-name") show("plain", "Join", joinPage({ ...options, invite: null }), account());
       else if (code === "invite-needed" || code === "invite-invalid") {
         const title = code === "invite-invalid" ? "This invite link no longer works" : "You need an invite link";
@@ -274,7 +286,7 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   /** Says who is signed in, for someone who picked the wrong Google account. */
   function account(): HTMLElement {
-    return el("div", { class: "column account" }, el("p", { class: "small" }, `Signed in as ${signIn?.person?.email ?? ""}`), el("button", { type: "button", class: "button", onclick: () => void signOut() }, "Sign out"));
+    return el("div", { class: "column account" }, el("p", { class: "small" }, `Signed in as ${who?.email ?? ""}`), el("button", { type: "button", class: "button", onclick: () => void signOut() }, "Sign out"));
   }
 
   async function signOut(): Promise<void> {
@@ -284,8 +296,9 @@ export function startApp(main: HTMLElement, env: Env): void {
   }
 
   function begin(me: Me): void {
+    attempt += 1;
     joining = false;
-    session = createSession({ api: api as Api, me, email: signIn?.person?.email ?? "", signOut });
+    session = createSession({ api: api as Api, me, email: who?.email ?? "", signOut });
     session.troubles.onChange = showTroubles;
     const mine = turn;
     session.onNews = () => mine === turn && page?.news?.();
@@ -317,7 +330,7 @@ export function startApp(main: HTMLElement, env: Env): void {
       void open();
       view.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
     } else if (joining) void newcomer();
-    else if (uid === null && welcomed) {
+    else if (!who && welcomed) {
       welcomed = null;
       welcome();
     }

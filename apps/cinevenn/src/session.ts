@@ -63,22 +63,19 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
     for (const id of session.picked) if (!isFriend(id)) session.picked.delete(id);
     // What friends want comes first in the deck, so other friends make another deck.
     if (before.friends.length !== me.friends.length || !before.friends.every(({ id }) => isFriend(id))) deck.renew();
+    troubles.tidy();
     if (JSON.stringify(before) !== JSON.stringify(me)) session.onNews();
   }
 
-  /** Changes something about the person, after the marks made before that. `done` says whether it is so by now. */
+  /** Changes something about the person, after the marks made before that. */
   async function change(about: string, failed: string, run: () => Promise<void>, done: () => boolean): Promise<void> {
     troubles.settle(about);
     try {
       await saver.change(run);
     } catch (error) {
-      const trouble = { about, words: `${failed} ${wordsFor(error)}`, retry: () => void change(about, failed, run, done) };
-      troubles.add(trouble);
-      // It is done all the same when only the answer got lost.
-      session.refresh().then(
-        () => done() && troubles.of(about) === trouble && troubles.settle(about),
-        () => undefined,
-      );
+      troubles.add({ about, words: `${failed} ${wordsFor(error)}`, retry: () => void change(about, failed, run, done), done });
+      // To see whether only the answer got lost.
+      session.refresh().catch(() => undefined);
     }
   }
 

@@ -49,7 +49,7 @@ export class FakeApi {
   /** Every request that came in, such as "PUT /marks/7 want". */
   readonly requests: string[] = [];
   private readonly failures = new Map<string, Failure>();
-  private readonly waits = new Map<string, Promise<void>>();
+  private readonly waits = new Map<string, { until: Promise<void>; once: boolean }>();
   private invites = 0;
 
   constructor(origin: string, count = 40) {
@@ -108,14 +108,18 @@ export class FakeApi {
    * Keeps back the answers to every request that starts with this. Call what it returns to let them go. What
    * is read was read when it was asked for, so a late answer can be out of date. A change is made only then.
    */
-  hold(start: string): () => void {
+  hold(start: string, once = false): () => void {
     let release = () => undefined as void;
-    this.waits.set(start, new Promise((resolve) => (release = resolve)));
+    const wait = { until: new Promise<void>((resolve) => (release = resolve)), once };
+    this.waits.set(start, wait);
     return () => {
-      this.waits.delete(start);
+      if (this.waits.get(start) === wait) this.waits.delete(start);
       release();
     };
   }
+
+  /** The same for only the next one of these requests. Those after it are answered at once. */
+  holdNext = (start: string): (() => void) => this.hold(start, true);
 
   async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     let text = "";
@@ -124,7 +128,7 @@ export class FakeApi {
     const url = new URL(request.url ?? "/", "http://api.test");
     const [method, path] = [request.method ?? "GET", url.pathname.replace("/api", "")];
     this.requests.push([method, path + url.search, body.mark].filter(Boolean).join(" "));
-    const matching = <T>(all: Map<string, T>) => [...all].find(([start]) => `${method} ${path}`.startsWith(start))?.[1];
+    const matching = <T>(all: Map<string, T>) => [...all].find(([start]) => `${method} ${path}`.startsWith(start)) ?? [];
     const work = (): [status: number, answer?: unknown] => {
       try {
         const answer = this.answer(method, path.split("/").slice(1).map(decodeURIComponent), url.searchParams, request.headers.authorization?.replace("Bearer ", "") ?? "", body);
@@ -135,8 +139,10 @@ export class FakeApi {
       }
     };
     const early = method === "GET" && work();
-    await matching(this.waits);
-    const failure = matching(this.failures);
+    const [held, wait] = matching(this.waits);
+    if (held && wait?.once) this.waits.delete(held);
+    await wait?.until;
+    const [, failure] = matching(this.failures);
     if (failure === "silence") return;
     if (failure?.done) work();
     const [status, answer] = failure ? [failure.status, failure.error && { error: failure.error }] : early || work();

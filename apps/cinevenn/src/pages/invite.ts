@@ -20,7 +20,8 @@ export function invitePage(session: Session, code: string): View {
   async function load(): Promise<void> {
     put(part, loading());
     try {
-      show(await session.api<Invite>("GET", path));
+      // Whether they are a friend can depend on a change that is still on its way.
+      show(await session.saver.read(() => session.api<Invite>("GET", path)));
     } catch (error) {
       if (codeOf(error) === "invite-invalid") say("This invite link no longer works", el("p", {}, "Ask your friend to send you their link once more."), el("div", { class: "buttons" }, el("a", { class: "button", href: "#/friends" }, "Your friends")));
       else put(part, problem(wordsFor(error), () => void load()));
@@ -35,9 +36,10 @@ export function invitePage(session: Session, code: string): View {
   function show(invite: Invite): void {
     const { id, name, relation } = invite;
     from = invite;
-    // They can have been connected in another tab, or by the other person.
+    // They can have been connected in another tab, or by the other person, who can also have ended that.
     if (relation === "friend") session.befriend(invite);
-    if (session.isFriend(id)) goOn();
+    else session.unfriend(id);
+    if (relation === "friend") goOn();
     else if (relation === "self") say("This is your own invite link", el("p", {}, "Send it to a friend. When they open it, you two are connected."), inviteBox(session).element);
     else {
       const connect = el("button", { type: "button", class: "button button-main", onclick: () => void busy(connect, () => session.connect(code, invite)) }, "Connect");

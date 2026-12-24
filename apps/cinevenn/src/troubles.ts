@@ -9,6 +9,8 @@ export interface Trouble {
   /** What was not saved, and why. */
   words: string;
   retry: () => void;
+  /** Whether it is so all the same, as far as the page knows by now. */
+  done?: () => boolean;
 }
 
 /** What could not be saved. The page says so wherever the person is by then, not only where they made the change. */
@@ -33,6 +35,11 @@ export class Troubles {
   /** Forgets about this one, because the person has done something else with it. */
   settle(about: Trouble["about"]): void {
     if (this.found.delete(about)) this.onChange();
+  }
+
+  /** Forgets about those that are done all the same, because only the answer got lost. */
+  tidy(): void {
+    for (const { about, done } of this.all) if (done?.()) this.settle(about);
   }
 
   clear(): void {

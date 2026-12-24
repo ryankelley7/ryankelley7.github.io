@@ -2,7 +2,7 @@ import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
 import { card, count, find, go, hurry, press, reads, shows, textOf, titles, type, useBrowser } from "./browser";
 import type { SignInProblem } from "../src/signin";
-import { NO_MOVIE_DATA } from "./fake-api";
+import { NO_MOVIE_DATA, type Person } from "./fake-api";
 
 const app = useBrowser();
 const EMAIL = "Test account email";
@@ -20,6 +20,10 @@ async function signIn(page: Page, email: string) {
   await type(page, EMAIL, email);
   await press(page, "Sign in");
 }
+/** Follows a link that somebody sent, in the same tab. */
+const open = (page: Page, hash: string) => page.evaluate((hash) => void (location.hash = hash), hash);
+/** Whoever signs in as new@example.com has joined, without this page knowing. */
+const joined = (name: string, ...friends: Person[]) => Object.assign(app.api.join(name, ...friends), { email: "new@example.com" });
 
 describe("signing in", () => {
   it("R18: opens Google's window straight from the tap", async () => {
@@ -133,6 +137,73 @@ describe("signing in", () => {
     await press(page, "Connect");
     await page.waitForFunction(() => location.hash === "#/friends/cara");
     expect([...(app.api.people.at(-1)?.friends ?? [])]).toEqual(["olive", "cara"]);
+  });
+
+  // They opened CineVenn without a link first, then joined with a link that opened in a new tab.
+  it("R3: gets in also in a tab that was open before they joined in another one", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open();
+    await signIn(page, "new@example.com");
+    await reads(page, "You need an invite link");
+    joined("New", olive);
+    await open(page, "#/friends");
+    await find(page, "button", "Replace link").wait();
+    await reads(page, "Olive");
+  });
+
+  it("R10: isn't asked to join by an answer that comes once they are in", async () => {
+    const olive = app.api.join("Olive");
+    const cara = app.api.join("Cara");
+    const page = await app.open({ hash: `#/invite/${olive.invite}` });
+    await signIn(page, "new@example.com");
+    const join = app.api.hold("POST /me");
+    await press(page, "Join CineVenn");
+    const late = app.api.holdNext("GET /invites");
+    await open(page, `#/invite/${cara.invite}`);
+    await expect.poll(() => app.api.requests.at(-1)).toBe(`GET /invites/${cara.invite}`);
+    join();
+    await reads(page, "Connect with Cara?");
+    late();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    expect(await textOf(page)).toContain("Connect with Cara?");
+  });
+
+  it("R3: stays in when an older question about who they are fails after that", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ hash: `#/invite/${olive.invite}` });
+    await signIn(page, "new@example.com");
+    // The API lets them join, and its answer is late.
+    const join = app.api.holdNext("POST /me");
+    await press(page, "Join CineVenn");
+    await expect.poll(() => app.api.requests.at(-1)).toBe("POST /me");
+    joined("New", olive);
+    const late = app.api.holdNext("GET /me");
+    await open(page, "#/friends");
+    await expect.poll(() => app.api.requests.at(-1)).toBe("GET /me");
+    join();
+    await find(page, "button", "Replace link").wait();
+    app.api.break("GET /me", NO_MOVIE_DATA);
+    late();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    await find(page, "button", "Replace link").wait();
+  });
+
+  it("R3: keeps the name that was typed when the link's owner is answered twice", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open();
+    await signIn(page, "new@example.com");
+    const late = app.api.holdNext("GET /invites");
+    await open(page, `#/invite/${olive.invite}`);
+    await expect.poll(() => app.api.requests.at(-1)).toBe(`GET /invites/${olive.invite}`);
+    await open(page, "#/swipe");
+    await reads(page, "You need an invite link");
+    await open(page, `#/invite/${olive.invite}`);
+    await type(page, "Your name", "Nora");
+    late();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    await press(page, "Join CineVenn");
+    await shows(page, "Movie 01");
+    expect(app.api.people.at(-1)?.name).toBe("Nora");
   });
 
   it("R2: lets someone without an invite sign out again, to pick another account", async () => {
@@ -258,6 +329,31 @@ describe("a sign-in that expires", () => {
     expect(await page.$(ALERT)).toBeNull();
   });
 
+  it("E9: still knows whose page it is when that happens while they get in", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ hash: `#/invite/${olive.invite}` });
+    const signsIn = () => signIn(page, "new@example.com");
+    const expiresDuring = async (request: string, begin: () => Promise<void>) => {
+      const release = app.api.hold(request);
+      await begin();
+      await expect.poll(() => app.api.requests.at(-1)).toContain(request);
+      await page.evaluate(() => window.signInTest.expire());
+      await reads(page, "Sign in again");
+      release();
+      await page.waitForNetworkIdle({ idleTime: 100 });
+    };
+    await expiresDuring("GET /me", signsIn);
+    await expiresDuring("GET /invites", signsIn);
+    await signsIn();
+    await reads(page, "Signed in as new@example.com");
+    expect(await find(page, "textbox", "Your name").map((field) => (field as HTMLInputElement).value).wait()).toBe("new");
+    await expiresDuring("POST /me", () => press(page, "Join CineVenn"));
+    await signsIn();
+    await go(page, "Friends");
+    await reads(page, "Your friends see you as new.");
+    await reads(page, "Signed in as new@example.com");
+  });
+
   it("E9: starts over when somebody else signs in, and never marks anything in their name", async () => {
     const olive = app.api.join("Olive");
     const ben = app.api.join("Ben");
@@ -349,6 +445,25 @@ describe("signing out", () => {
     await other.bringToFront();
     await find(other, "region", "How it works").wait();
     expect(await textOf(other)).not.toContain("Sign in again");
+  });
+});
+
+describe("a page that is still loading", () => {
+  it("R2: stays signed out when that was done in another tab meanwhile", async () => {
+    const olive = app.api.join("Olive");
+    const other = await app.open({ as: olive, hash: "#/friends" });
+    const late = app.api.holdNext("GET /me");
+    const page = await app.openTab(other);
+    await expect.poll(() => app.api.requests.at(-1)).toBe("GET /me");
+    await reads(page, "Loading…");
+    await other.bringToFront();
+    await press(other, "Sign out");
+    await page.bringToFront();
+    await find(page, "region", "How it works").wait();
+    late();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    expect(await count(page, "region", "How it works")).toBe(1);
+    expect(await page.$(".bar")).toBeNull();
   });
 });
 
