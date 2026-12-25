@@ -40,15 +40,19 @@ interface Options {
   loaded: Promise<SignIn>;
   /** What the field for the link starts with. */
   email: string;
+  /** Why the last link didn't work, or an empty string. */
+  trouble: string;
   signedIn: () => void;
   /** Loads the whole page again, for when Firebase could not be loaded. */
   reload: () => void;
 }
 
-export function signInControl({ loaded, email, signedIn, reload }: Options): HTMLElement {
+export function signInControl({ loaded, email, trouble, signedIn, reload }: Options): HTMLElement {
   const button = el("button", { type: __EMULATORS__ ? "submit" : "button", class: "button button-main", disabled: true }, __EMULATORS__ ? "Sign in" : "Continue with Google");
   const send = el("button", { type: "submit", class: "button", disabled: true }, "Email me a link");
   const waiting = el("p", { class: "small", role: "status" });
+  /** Above both ways, because it is about how the person came here. */
+  const before = el("div", {}, trouble && problem(trouble));
   const message = el("div");
   let signIn: SignIn | null = null;
 
@@ -109,6 +113,7 @@ export function signInControl({ loaded, email, signedIn, reload }: Options): HTM
     // Someone who has signed in with Google meanwhile needs it no more.
     if (signIn.person) return;
     rememberSentTo(to);
+    put(before);
     sent.textContent = `We sent a sign-in link to ${to}. Open it to go on. If it doesn't come in a few minutes, look in your spam folder.`;
     sent.scrollIntoView({ block: "nearest" });
   }
@@ -144,8 +149,8 @@ export function signInControl({ loaded, email, signedIn, reload }: Options): HTM
       account,
       button,
     );
-    return el("div", { class: "sign-in" }, form, waiting, message, ...link);
+    return el("div", { class: "sign-in" }, before, form, waiting, message, ...link);
   }
   button.addEventListener("click", () => void attempt());
-  return el("div", { class: "sign-in" }, button, waiting, message, ...link);
+  return el("div", { class: "sign-in" }, before, button, waiting, message, ...link);
 }

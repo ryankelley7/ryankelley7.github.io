@@ -14,5 +14,6 @@
   --ink-red: #8a2a28;
   --ink-pink: #fdebec;
 
+  --veil: color-mix(in srgb, var(--card) 80%, transparent); /* over a poster, so that the guide can be read on it */
   --shade: light-dark(#00000066, #000000a6); /* what a window over the page darkens */
 }

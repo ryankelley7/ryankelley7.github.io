@@ -153,8 +153,8 @@ export function startApp(main: HTMLElement, env: Env): void {
     openGate(new SignInError("failed"));
   }
 
-  /** The ways to sign in. `email` is what the field for a link starts with. */
-  const control = (email = "") => (loaded ? signInControl({ loaded, email: email || sentTo(), signedIn: follow, reload: env.reload }) : el("p", { class: "notice notice-warning" }, "CineVenn isn't open yet."));
+  /** The ways to sign in. `email` is what the field for a link starts with, and `trouble` says why the last link didn't work. */
+  const control = (email = "", trouble = "") => (loaded ? signInControl({ loaded, email: email || sentTo(), trouble, signedIn: follow, reload: env.reload }) : el("p", { class: "notice notice-warning" }, "CineVenn isn't open yet."));
 
   let welcomed: HTMLElement | null = null;
   /** `trouble` says why a sign-in link didn't work, and `email` is the address that was typed for it. */
@@ -163,7 +163,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     if (!who && welcomed?.isConnected) return;
     who = null;
     startOver();
-    welcomed = welcomePage({ invited: readRoute(location.hash).page === "invite", trouble: trouble && problem(trouble), control: control(email) });
+    welcomed = welcomePage({ invited: readRoute(location.hash).page === "invite", control: control(email, trouble) });
     show("welcome", "", welcomed);
   }
 

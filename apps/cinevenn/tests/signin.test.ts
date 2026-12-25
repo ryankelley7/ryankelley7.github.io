@@ -175,6 +175,7 @@ describe("opening a link", () => {
     expect(await valueOf(page, FIELD)).toBe(NEW);
     await press(page, "Email me a link");
     await reads(page, `We sent a sign-in link to ${NEW}.`);
+    expect(await page.$(ALERT)).toBeNull();
     expect(await linkFrom(page)).toContain(`?invite=${olive.invite}&`);
     // Loading the page again doesn't try the old one again.
     await page.reload();

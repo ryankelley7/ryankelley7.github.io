@@ -59,7 +59,7 @@ describe("with the live addresses", () => {
     expect(asked.filter((url) => !url.startsWith(`${origin}/cinevenn/`))).toEqual([]);
   });
 
-  it.each(["", "#/invite/some-code"])("R21: has both ways to sign in on a small phone without scrolling, at /cinevenn/%s", async (hash) => {
+  it.each(["", "#/invite/some-code", "?invite=some-code&apiKey=key&mode=signIn"])("R21: has both ways to sign in on a small phone without scrolling, at /cinevenn/%s", async (hash) => {
     const { page } = await open(live, hash, { width: 375, height: 667 });
     const place = (role: string, name: string) => find(page, role, name).map((element) => element.getBoundingClientRect().toJSON() as DOMRect).wait();
     const google = await place("button", "Continue with Google");
