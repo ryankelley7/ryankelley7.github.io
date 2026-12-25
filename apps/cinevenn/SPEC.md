@@ -150,7 +150,7 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 - **E10**: Two tabs or devices mark different movies at the same time: both marks are kept. For the same movie the later one wins.
 - **E11**: Titles, names and descriptions containing HTML show as plain text.
 - **E12**: Where to watch can't be loaded: the matches stay on the screen, and each one says that this is unavailable right now. No `alert` is shown for it.
-- **E13**: A sign-in link that has expired, was used already or is incomplete: the page says so and offers to send a new one. An invite that came with it is kept.
+- **E13**: A sign-in link that has expired, was used already, is incomplete or isn't the newest one sent to that address: the page says so and offers to send a new one. An invite that came with it is kept.
 - **E14**: The address typed for a link isn't the one it was sent to: the page says so, and the link still works with the right address.
 - **E15**: Someone who is signed in opens a sign-in link, such as an old one from their inbox: they stay signed in as they are and CineVenn opens, with the question about the invite if the link has one.
 - **E16**: The email can't be sent, because the address isn't one, there is no connection, or Firebase's limit is reached: the page says which, keeps what was typed, and for the limit suggests Google.

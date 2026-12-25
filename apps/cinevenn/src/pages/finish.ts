@@ -5,7 +5,7 @@ import { problem } from "../notices";
 import { SignInError, type SignInProblem } from "../signin";
 import { emailField, NOT_AN_ADDRESS } from "../signin-control";
 
-export const DEAD_LINK = "This sign-in link no longer works. It has expired, was used already or is incomplete. Get a new one by email below, or continue with Google.";
+export const DEAD_LINK = "This sign-in link no longer works. It has expired, was used already, is incomplete or isn't the newest one. Get a new one below, or continue with Google.";
 
 /** Says why a link that can be tried again didn't sign this person in. */
 export function wordsForLink(error: unknown, email: string): string {
