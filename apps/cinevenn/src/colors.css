@@ -1,0 +1,18 @@
+/* The colours this app adds to the shared ones, each written once for both themes, as in
+   shared/base.css. Nothing else in the app writes a colour out, apart from its icon in public/ and
+   TMDB's own logo. */
+
+:root {
+  --clear: transparent; /* no colour, where a poster fades into its card */
+
+  /* What the posters on the welcome page are drawn in. A poster looks the same in both themes, so the
+     shared colours don't fit. */
+  --ink-green: #1d5c3f;
+  --ink-white: #ffffff;
+  --ink-cream: #fbf3db;
+  --ink-brown: #5c4400;
+  --ink-red: #8a2a28;
+  --ink-pink: #fdebec;
+
+  --shade: light-dark(#00000066, #000000a6); /* what a window over the page darkens */
+}

@@ -1,0 +1,36 @@
+# AGENTS.md: cinevenn
+
+CineVenn, the movie matching app for friends, served at `/cinevenn/`. The page is Vite and TypeScript, in `src/`, and the API is Go, in `api/`.
+
+## Commands
+
+Run these from this folder. The emulators need Java 25, and the API needs Go.
+
+- Install: `npm ci`
+- Run it: `npm run emulators` for the API with made-up movies, and `npm run dev` in another terminal. Sign in as `owner@example.com`, who needs no invite.
+- Run one test: `npx vitest run src/deck.test.ts -t "NAME"` for the page, `go -C api test ./... -run NAME` for the API. A name that matches nothing runs no tests and still exits 0, so check that the summary says `1 passed`, or add `-v` for Go.
+- Test on the emulators: `npm run test:acceptance` runs the acceptance tests of SPEC.md, and `npm run test:emulators` the build's own. Each starts the emulators itself, so stop `npm run emulators` first. `npx vitest run` leaves both out.
+- Typecheck: `npx tsc --noEmit -p tsconfig.json && npx tsc --noEmit -p tsconfig.node.json && npx tsc --noEmit -p tests/tsconfig.json` for the page, `go -C api vet ./...` for the API
+- Lint: `npx eslint .` for the page, `gofmt -l api` for the API, which must print nothing
+- Build: `npm run build`
+- Verify (all tests, typecheck, lint, format and build): `./scripts/verify`
+
+## Known gotchas
+
+- The tests in `tests/` need Google Chrome. Set `CHROME_PATH` if it is not in the usual place. Never change `tests/acceptance/`.
+- The TMDB token is a real secret. It exists only on the server as `TMDB_TOKEN`: never in the page, a test, a log or the repo.
+- Cloud sessions can't reach `api.themoviedb.org`, and tests must not use the live service anyway. Test against the made-up TMDB in `tests/acceptance/tmdb.ts`.
+- CineVenn has its own Firebase project. Never connect it to the golf app's project, `nyc-public-golf`.
+- Merging deploys only the page. I deploy the API and publish `firestore.rules` by hand, as README.md says, so never run `gcloud run deploy` or `firebase deploy`. Say in the pull request when `api/` or `firestore.rules` changes. The API goes live first and people keep pages open for days, so a new API has to work with the page before it too.
+- Only a production build may use the live addresses, which are in `src/live.ts` and public by design. While one is empty, it offers no sign-in. `__EMULATORS__`, set in `vite.config.ts`, is what tells it from every other copy, and the build drops what is behind it, such as the form that stands in for Google's window. Don't sign in on a production build you serve yourself.
+- Friends never learn what someone turned down. Nothing that the API sends about another person may hold or count their `no` marks, not even as a reason why a movie is missing.
+- Everything saved is read and written in `api/store.go`, whose comment says what is where. The marks of one person are one document, so change them in a transaction, as `setMark` does.
+- Every request to TMDB goes through `api/tmdb.go`, and `api/library.go` decides how long an answer is used. TMDB's terms limit that, so the 30 days and the day in SPEC.md are upper limits.
+- Only `src/firebase.ts` imports Firebase, and `src/main.ts` loads it after the page is drawn. Google's window has to open straight from the tap, so nothing may come between the tap and `signIn`, not even an `await`.
+- The app's one localStorage key is `cinevenn-signed-in`, and only `src/remembered.ts` touches it. Firebase keeps the sign-in in its own IndexedDB databases, `firebaseLocalStorageDb` and `firebase-heartbeat-database`, whose names cannot be changed. The golf app uses the same two, and the app name `cinevenn` keeps them apart.
+- Marks, friends and the invite link are changed in the background, one change after the other, and the person can go on to another page meanwhile. Send every change through `src/saver.ts`, and read whatever depends on them through its `read`, which waits for those still on their way. What fails goes to `session.troubles`, which shows on top of every page.
+- Never send a request again as another person. A mark that was being saved when the sign-in expired is saved only if the same person signs in again.
+- Text from TMDB and names from people go into the page only through `el` in `src/dom.ts`, which never reads them as HTML.
+- The look comes from `shared/`. The colours this app adds are in `src/colors.css`, and a test fails if another file names one.
+- The tests in `tests/*.test.ts` drive the built page in Chrome with `tests/fake-api.ts` and `tests/fake-firebase.ts` in place of the API and Firebase. When the contract in SPEC.md changes, change the fake API too. A test there fails if the page asks another computer for anything or reports an error.
+- `package.json` overrides the undici version inside firebase-tools, as in `apps/nyc-golf`, whose AGENTS.md says why and until when.

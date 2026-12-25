@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The app's mark: two circles that overlap, as in a Venn diagram. The colours are accent, warning-text
+       and bg from shared/base.css. A browser tab follows the device, not the page's switch. -->
+  <style>
+    .one { fill: #1d5c3f }
+    .two { fill: #5c4400 }
+    .both { fill: #fbfaf8 }
+    @media (prefers-color-scheme: dark) {
+      .one { fill: #7cc49c }
+      .two { fill: #ebcf8b }
+      .both { fill: #141413 }
+    }
+  </style>
+  <circle class="one" cx="22" cy="32" r="20"/>
+  <circle class="two" cx="42" cy="32" r="20"/>
+  <path class="both" d="M32 14.680a20 20 0 0 1 0 34.640a20 20 0 0 1 0-34.640z"/>
+</svg>

@@ -29,6 +29,7 @@ app() {
 
 app toastsite /
 app nyc-golf /nyc-golf/
+app cinevenn /cinevenn/
 
 # Every site needs a home page. Without one, an app line above has the wrong path.
 if [ ! -f _site/index.html ]; then

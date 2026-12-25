@@ -1,0 +1,91 @@
+// The real sign-in: Firebase Authentication with a Google account. main.ts loads this file only after
+// the page has been drawn, because it brings all of Firebase with it. Nothing else imports Firebase.
+
+import { FirebaseError, initializeApp } from "firebase/app";
+import {
+  GoogleAuthProvider,
+  browserPopupRedirectResolver,
+  connectAuthEmulator,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  onAuthStateChanged,
+  signInWithCredential,
+  signInWithPopup,
+  signOut,
+} from "firebase/auth";
+import type { Setup } from "./config";
+import { SignInError, type SignIn, type SignInProblem } from "./signin";
+
+const PROBLEMS: Record<string, SignInProblem> = {
+  "auth/network-request-failed": "offline",
+  "auth/timeout": "offline",
+  "auth/popup-blocked": "blocked",
+  "auth/popup-closed-by-user": "closed",
+  "auth/user-cancelled": "closed",
+  "auth/cancelled-popup-request": "closed",
+  // The account was signed out everywhere, disabled or deleted since this browser signed in.
+  "auth/user-token-expired": "expired",
+  "auth/user-disabled": "expired",
+  "auth/user-not-found": "expired",
+  "auth/invalid-user-token": "expired",
+  "auth/invalid-refresh-token": "expired",
+};
+
+function problem(error: unknown): SignInError {
+  const known = error instanceof FirebaseError ? PROBLEMS[error.code] : undefined;
+  return new SignInError(known ?? "failed", { cause: error });
+}
+
+/** Resolves once Firebase knows who is signed in and Google's window can open straight from a tap. */
+export async function createSignIn({ firebase, authEmulator }: Setup): Promise<SignIn> {
+  // The name keeps this app's sign-in apart from other apps' on the same address.
+  const auth = initializeAuth(initializeApp(firebase, "cinevenn"), {
+    // IndexedDB only. Firebase's localStorage option would save keys that do not start with cinevenn-.
+    persistence: indexedDBLocalPersistence,
+    // On a phone, Firebase gets Google's window ready as soon as it knows about this.
+    ...(authEmulator ? {} : { popupRedirectResolver: browserPopupRedirectResolver }),
+  });
+  if (authEmulator) connectAuthEmulator(auth, authEmulator, { disableWarnings: true });
+  await auth.authStateReady();
+
+  return {
+    get person() {
+      const user = auth.currentUser;
+      return user && { uid: user.uid, name: user.displayName ?? "", email: user.email ?? "" };
+    },
+
+    onChange(listener) {
+      onAuthStateChanged(auth, () => listener());
+    },
+
+    async signIn(email) {
+      try {
+        if (__EMULATORS__ && email) {
+          // The emulator takes these words in place of a token from Google.
+          const account = { sub: email, email, email_verified: true, name: email.split("@")[0] };
+          await signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify(account)));
+          return;
+        }
+        const google = new GoogleAuthProvider();
+        // Always ask which account, so that someone else can sign in on this phone.
+        google.setCustomParameters({ prompt: "select_account" });
+        await signInWithPopup(auth, google);
+      } catch (error) {
+        throw problem(error);
+      }
+    },
+
+    async signOut() {
+      await signOut(auth);
+    },
+
+    async token() {
+      if (!auth.currentUser) throw new SignInError("expired");
+      try {
+        return await auth.currentUser.getIdToken();
+      } catch (error) {
+        throw problem(error);
+      }
+    },
+  };
+}

@@ -1,0 +1,53 @@
+#!/bin/sh
+# The single definition of "done" for cinevenn. The root scripts/verify runs it for agents, CI and me.
+# It runs the format, typecheck and lint commands of the page and the API, the tests of each, the tests
+# on the Firebase emulators, the acceptance tests of SPEC.md, and the production build.
+# Keep `set -eu` so any failing command fails the script.
+set -eu
+cd "$(dirname "$0")/.."
+
+if [ ! -d node_modules ]; then
+  echo "verify: node_modules is missing. Run 'npm ci' first." >&2
+  exit 1
+fi
+PATH="$(pwd)/node_modules/.bin:$PATH"
+
+# The Firestore emulator is a Java program. macOS has a `java` command even with no Java installed, so
+# check the version it reports.
+java_version=$(java -version 2>&1 | sed -n 's/.* version "\([0-9]*\).*/\1/p' | head -n 1)
+if [ "${java_version:-0}" -lt 25 ]; then
+  echo "verify: Java 25 is missing. The Firestore emulator needs it. Install it, for example from https://adoptium.net, then run this again." >&2
+  exit 1
+fi
+
+# Any Go since 1.21 fetches the version that api/go.mod asks for by itself.
+if ! go -C api version >/dev/null; then
+  echo "verify: Go is missing or too old. The API is written in it. Install it, for example from https://go.dev/dl, then run this again." >&2
+  exit 1
+fi
+
+# Each tool is pointed at its config explicitly, so no other config file can change what is checked.
+echo "==> format of the API"
+unformatted=$("$(go -C api env GOROOT)/bin/gofmt" -l api)
+if [ -n "$unformatted" ]; then
+  printf 'verify: run gofmt -w on these files:\n%s\n' "$unformatted" >&2
+  exit 1
+fi
+echo "==> typecheck"
+tsc --noEmit -p tsconfig.json
+tsc --noEmit -p tsconfig.node.json
+tsc --noEmit -p tests/tsconfig.json
+go -C api vet ./...
+echo "==> lint"
+eslint --config eslint.config.js .
+echo "==> test the API"
+go -C api test ./...
+echo "==> test the page"
+vitest run --config vite.config.ts
+echo "==> test what needs the emulators"
+npm run --silent test:emulators
+echo "==> acceptance tests"
+npm run --silent test:acceptance
+echo "==> build"
+vite build --config vite.config.ts --logLevel warn
+echo "verify: all checks passed."

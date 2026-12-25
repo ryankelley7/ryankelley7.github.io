@@ -37,6 +37,9 @@ dist/
 # Throwaway site copies the toastsite tests build
 .test-builds/
 
+# The server that `go build` leaves in apps/cinevenn/api/, named after its Go module
+/apps/cinevenn/api/cinevenn
+
 # Vitest coverage reports and Vite's local env files
 coverage/
 *.local

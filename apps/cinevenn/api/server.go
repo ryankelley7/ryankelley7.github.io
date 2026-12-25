@@ -1,0 +1,205 @@
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"firebase.google.com/go/v4/auth"
+)
+
+// refusal is an answer that isn't what was asked for. SPEC.md lists the codes, which the page knows.
+type refusal struct {
+	status int
+	code   string
+}
+
+func (r refusal) Error() string { return r.code }
+
+var (
+	errSignIn        = refusal{http.StatusUnauthorized, "sign-in"}
+	errInviteNeeded  = refusal{http.StatusForbidden, "invite-needed"}
+	errInviteInvalid = refusal{http.StatusNotFound, "invite-invalid"}
+	errAlreadyJoined = refusal{http.StatusConflict, "already-joined"}
+	errOwnInvite     = refusal{http.StatusConflict, "own-invite"}
+	errBadName       = refusal{http.StatusBadRequest, "bad-name"}
+	errBadMark       = refusal{http.StatusBadRequest, "bad-mark"}
+	errBadRequest    = refusal{http.StatusBadRequest, "bad-request"}
+	errNoFriends     = refusal{http.StatusBadRequest, "no-friends"}
+	errNotFound      = refusal{http.StatusNotFound, "not-found"}
+	errMarksFull     = refusal{http.StatusConflict, "marks-full"}
+	errMovieData     = refusal{http.StatusServiceUnavailable, "movie-data"}
+	errServer        = refusal{http.StatusInternalServerError, "server"}
+)
+
+type server struct {
+	settings
+	auth    *auth.Client
+	store   *store
+	library *library
+}
+
+// account is who sent a request, as their verified ID token says.
+type account struct {
+	uid   string
+	owner bool
+}
+
+func (s *server) handler() http.Handler {
+	mux := http.NewServeMux()
+	// Someone who hasn't joined yet can ask only these.
+	mux.HandleFunc("GET /api/invites/{code}", s.signedIn(s.getInvite))
+	mux.HandleFunc("POST /api/me", s.signedIn(s.join))
+
+	mux.HandleFunc("GET /api/me", s.joined(s.getMe))
+	mux.HandleFunc("POST /api/me/invite", s.joined(s.newInvite))
+	mux.HandleFunc("POST /api/invites/{code}/accept", s.joined(s.acceptInvite))
+	mux.HandleFunc("GET /api/friends/{id}", s.joined(s.getFriend))
+	mux.HandleFunc("DELETE /api/friends/{id}", s.joined(s.deleteFriend))
+	mux.HandleFunc("GET /api/genres", s.joined(s.getGenres))
+	mux.HandleFunc("GET /api/deck", s.joined(s.getDeck))
+	mux.HandleFunc("GET /api/search", s.joined(s.getSearch))
+	mux.HandleFunc("GET /api/marks", s.joined(s.getMarks))
+	mux.HandleFunc("PUT /api/marks/{movie}", s.joined(s.putMark))
+	mux.HandleFunc("DELETE /api/marks/{movie}", s.joined(s.deleteMark))
+	mux.HandleFunc("GET /api/matches", s.joined(s.getMatches))
+	mux.HandleFunc("GET /api/movies/{movie}/where", s.joined(s.getPlaces))
+
+	mux.HandleFunc("/", s.signedIn(func(http.ResponseWriter, *http.Request, account) error { return errNotFound }))
+	return s.allowPages(mux)
+}
+
+// allowPages lets a page from an allowed address read the answers, errors included. The browser keeps
+// them from every other page.
+func (s *server) allowPages(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		header.Add("Vary", "Origin")
+		if origin := r.Header.Get("Origin"); slices.Contains(s.origins, origin) {
+			header.Set("Access-Control-Allow-Origin", origin)
+			header.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
+			header.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			header.Set("Access-Control-Max-Age", "7200")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// signedIn passes on a request with a valid ID token. Every other route goes through it too.
+func (s *server) signedIn(next func(http.ResponseWriter, *http.Request, account) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		who, err := s.whoIs(r)
+		if err == nil {
+			err = next(w, r, who)
+		}
+		if err != nil {
+			refuse(w, r, err)
+		}
+	}
+}
+
+// joined passes on a request from someone who has an account.
+func (s *server) joined(next func(http.ResponseWriter, *http.Request, person) error) http.HandlerFunc {
+	return s.signedIn(func(w http.ResponseWriter, r *http.Request, who account) error {
+		me, err := s.store.person(r.Context(), who.uid)
+		if err != nil {
+			return err
+		}
+		return next(w, r, me)
+	})
+}
+
+func (s *server) whoIs(r *http.Request) (account, error) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return account{}, errSignIn
+	}
+	verified, err := s.auth.VerifyIDToken(r.Context(), token)
+	if err != nil {
+		// Google's keys could not be fetched. The token may be fine, so asking to sign in again would not help.
+		if auth.IsCertificateFetchFailed(err) {
+			return account{}, err
+		}
+		return account{}, errSignIn
+	}
+	email, _ := verified.Claims["email"].(string)
+	checked, _ := verified.Claims["email_verified"].(bool)
+	return account{uid: verified.UID, owner: checked && strings.EqualFold(email, s.owner)}, nil
+}
+
+// refuse sends the error's code. An error without one is this server's own, so only the log says what it is.
+func refuse(w http.ResponseWriter, r *http.Request, err error) {
+	var known refusal
+	switch {
+	case errors.As(err, &known):
+	case errors.Is(err, errNoMovie):
+		known = errNotFound
+	case errors.Is(err, errTMDB):
+		log.Printf("%s: %v", r.Pattern, err)
+		known = errMovieData
+	default:
+		if r.Context().Err() == nil {
+			log.Printf("%s: %v", r.Pattern, err)
+		}
+		known = errServer
+	}
+	_ = reply(w, r, known.status, map[string]string{"error": known.code})
+}
+
+// reply sends a JSON answer, compressed when it is long enough for that to matter.
+func reply(w http.ResponseWriter, r *http.Request, status int, answer any) error {
+	body, err := json.Marshal(answer)
+	if err != nil {
+		return err
+	}
+	header := w.Header()
+	header.Set("Content-Type", "application/json")
+	header.Set("X-Content-Type-Options", "nosniff")
+	// Every answer is about one person.
+	header.Set("Cache-Control", "no-store")
+	if len(body) > 1400 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		var short bytes.Buffer
+		writer := gzip.NewWriter(&short)
+		_, _ = writer.Write(body)
+		_ = writer.Close()
+		header.Set("Content-Encoding", "gzip")
+		body = short.Bytes()
+	}
+	header.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+	return nil
+}
+
+func done(w http.ResponseWriter) error {
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// read reads a small JSON body. Whatever can't be read stays empty, and the check of its values refuses it.
+func read(w http.ResponseWriter, r *http.Request, into any) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err == nil {
+		_ = json.Unmarshal(body, into)
+	}
+}
+
+// movieID reads a movie's id from the address.
+func movieID(r *http.Request) (int, error) {
+	id, err := strconv.ParseInt(r.PathValue("movie"), 10, 32)
+	if err != nil || id < 1 {
+		return 0, errNotFound
+	}
+	return int(id), nil
+}

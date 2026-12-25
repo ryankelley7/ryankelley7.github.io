@@ -48,3 +48,10 @@ In `apps/nyc-golf/`:
 - Authentication and authorization code: `firestore.rules`, and `src/auth/` and `src/group.ts`, where signing in and joining with the invite code are
 - Deploy configuration: `vite.config.ts` (its `base` must match the app's path in the root `scripts/build-site`), `firebase.json`, `.firebaserc`, `firestore.indexes.json`
 - Data migrations: `src/record.ts`, `src/merge.ts` and `src/sync.ts`, where saved records are converted or combined, and any other code that reads, converts or replaces them (import, format upgrades)
+
+In `apps/cinevenn/`:
+
+- Authentication and authorization code: in `api/`, `server.go` (who is asking), `people.go` (who gets in), `friends.go` (who sees whose lists) and `store.go` (who is a friend of whom). In the page, `src/firebase.ts`, `src/signin-control.ts`, `src/session.ts` and the parts of `src/app.ts` for signing in and out. `firestore.rules` keeps browsers out of the database.
+- Privacy: any code that reads `no` marks. Only the person who made them may ever learn of them, so no answer about someone else may hold or count them.
+- Deploy configuration: `vite.config.ts` (its `base` must match the app's path in the root `scripts/build-site`, and it decides which build may use the live addresses), `src/config.ts` and `src/live.ts` (those addresses), `api/settings.go` (the server's variables), `api/go.mod`, `firebase.json`, and the deploy steps in the app's `README.md`
+- Data migrations: `api/store.go`, where people, marks and movie details are saved, read and changed

@@ -4,6 +4,7 @@ Ryan Kelley's personal site and the apps it links to, all served from https://ry
 
 - `apps/toastsite/`: the personal site and project hub, served at `/`.
 - `apps/nyc-golf/`: NYC Public Golf, served at `/nyc-golf/`.
+- `apps/cinevenn/`: CineVenn, which finds a movie that a group of friends all want to watch, served at `/cinevenn/`. Its API, in Go, runs on Google Cloud Run.
 
 Their common look, with its light and dark themes, is in `shared/`. `shared/README.md` describes it.
 
@@ -13,11 +14,11 @@ Their common look, with its light and dark themes, is in `shared/`. `shared/READ
 ./scripts/verify
 ```
 
-Runs the checks of each app the current branch changes, or of every app when a change is outside `apps/`, then builds the whole site as a deploy would. CI runs the same script on every pull request, and on every push to main, where it checks every app. The checks of `apps/nyc-golf/` need Java 25 as well as Node.
+Runs the checks of each app the current branch changes, or of every app when a change is outside `apps/`, then builds the whole site as a deploy would. CI runs the same script on every pull request, and on every push to main, where it checks every app. The checks need Google Chrome as well as Node, those of `apps/nyc-golf/` and `apps/cinevenn/` also Java 25, and those of `apps/cinevenn/` also Go.
 
 ## Deploy
 
-Every push to main runs `.github/workflows/deploy.yml`, which builds every app with `scripts/build-site` and publishes the assembled `_site/` to GitHub Pages. `scripts/build-site` is the only place that says which path serves each app. Run it to see locally exactly what a deploy would serve.
+Every push to main runs `.github/workflows/deploy.yml`, which builds every app with `scripts/build-site` and publishes the assembled `_site/` to GitHub Pages. `scripts/build-site` is the only place that says which path serves each app. Run it to see locally exactly what a deploy would serve. A merge doesn't deploy the API of `apps/cinevenn/` or any app's `firestore.rules`: Ryan does that by hand, as each app's README says.
 
 Pages has to be enabled once, with "GitHub Actions" as the source: repository Settings, then Pages, then Source.
 

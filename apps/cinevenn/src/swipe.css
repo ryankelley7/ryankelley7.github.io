@@ -1,0 +1,333 @@
+/* The Swipe page. On a phone the card takes what the header, the genres, the buttons and the bar leave
+   of one screen, so nothing has to scroll. A finger on the card moves the card, so the page could not
+   scroll there either. On a phone on its side the buttons go beside the card. */
+
+.app[data-page='swipe'] {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--header-h) - var(--bar-h) - var(--safe-bottom));
+  height: calc(100svh - var(--header-h) - var(--bar-h) - var(--safe-bottom));
+  min-height: 26rem;
+}
+
+.app[data-page='swipe'] .view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.swipe {
+  --gutter: 1rem;
+
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-block: 0.5rem;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  container: stage / size;
+}
+
+.movie-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  background: var(--card);
+  cursor: grab;
+  /* The finger moves the card, never the page. */
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.movie-card.held {
+  cursor: grabbing;
+}
+
+.next-card,
+.leaving {
+  pointer-events: none;
+}
+
+.poster-card {
+  position: absolute;
+  inset: 0;
+  align-items: start;
+  padding-top: 15%;
+}
+
+.poster-card img {
+  object-position: top;
+}
+
+/* The poster fades into the card's own colour before the words start. */
+.card-text {
+  position: relative;
+  padding: 4rem 1rem 0.75rem;
+  background: linear-gradient(var(--clear), var(--card) 3.5rem);
+}
+
+.card-text h2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.overview-box {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  margin-top: 0.375rem;
+}
+
+.overview {
+  display: -webkit-box;
+  flex: 1;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.more {
+  min-width: 44px;
+  min-height: 44px;
+  margin-bottom: -0.625rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+/* A tap anywhere on the description opens it. */
+.more::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+/* What could not be saved takes a part of the screen, and then the card has less. */
+@media (height >= 30rem) {
+  @container stage (height < 14rem) {
+    .card-text {
+      padding-top: 2rem;
+      background: linear-gradient(var(--clear), var(--card) 1.75rem);
+    }
+
+    .overview {
+      -webkit-line-clamp: 1;
+    }
+  }
+}
+
+.stamp {
+  position: absolute;
+  top: 1rem;
+  padding: 0.25rem 0.75rem;
+  border: 3px solid;
+  border-radius: 10px;
+  background: var(--card);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stamp[data-mark='want'] {
+  left: 1rem;
+  color: var(--accent);
+  transform: rotate(-8deg);
+}
+
+.stamp[data-mark='no'] {
+  right: 1rem;
+  color: var(--error-text);
+  transform: rotate(8deg);
+}
+
+.stamp[data-mark='seen'] {
+  left: 50%;
+  color: var(--warning-text);
+  transform: translateX(-50%);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) repeat(3, minmax(44px, 1.35fr)) minmax(44px, 1fr);
+  gap: clamp(0.25rem, 1.6vw, 0.375rem);
+}
+
+.action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  min-width: 44px;
+  min-height: 4.25rem;
+  padding: 0.25rem 0;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  font-size: clamp(0.6875rem, 3.2vw, 0.75rem);
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.action-undo,
+.action-skip {
+  border-color: var(--clear);
+  background: none;
+  color: var(--muted);
+}
+
+.action-no .icon {
+  color: var(--error-text);
+}
+
+.action-seen .icon {
+  color: var(--warning-text);
+}
+
+.action-want {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.action[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.keys-hint {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .movie-card:not(.held) {
+    transition: transform 0.2s ease-out;
+  }
+
+  .movie-card:not(.held) .stamp {
+    transition: opacity 0.2s;
+  }
+
+  .action:not([aria-disabled='true']):active {
+    transform: scale(0.96);
+  }
+}
+
+@media (height < 30rem) and (width >= 35rem) {
+  .app[data-page='swipe'] {
+    min-height: 13rem;
+  }
+
+  .swipe {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .stage {
+    grid-row: 1 / 3;
+    grid-column: 1;
+  }
+
+  .genre {
+    grid-column: 2;
+  }
+
+  .actions {
+    grid-column: 2;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .action {
+    grid-column: span 2;
+    min-height: 44px;
+  }
+
+  .action-undo,
+  .action-skip {
+    grid-row: 2;
+    grid-column: span 3;
+  }
+
+  .movie-card {
+    flex-direction: row;
+    justify-content: flex-start;
+  }
+
+  .poster-card {
+    position: relative;
+    flex: none;
+    aspect-ratio: 2 / 3;
+  }
+
+  .card-text {
+    flex: 1;
+    align-self: center;
+    min-width: 0;
+    padding: 0.75rem 1rem;
+    background: none;
+  }
+}
+
+@media (width >= 48rem) and (height >= 30rem) {
+  .app[data-page='swipe'] {
+    height: auto;
+    min-height: 0;
+  }
+
+  .swipe {
+    max-width: 26rem;
+    padding-block: 1.5rem;
+  }
+
+  .stage {
+    flex: none;
+    height: clamp(20rem, 100svh - 20rem, 36rem);
+  }
+
+}
+
+/* Only a device with a mouse is likely to have a keyboard. */
+@media (width >= 48rem) and (height >= 30rem) and (hover: hover) {
+  .keys-hint {
+    display: block;
+    font-size: 0.8125rem;
+    text-align: center;
+  }
+}
