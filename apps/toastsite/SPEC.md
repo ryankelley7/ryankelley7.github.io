@@ -4,7 +4,7 @@
 
 Ryan Kelley gets a live personal website at `https://ryankelley7.github.io/` that is the front door to everything he builds. It is a personal site first and a resume for recruiters second: a visitor (friend, collaborator or recruiter) should leave curious about Ryan and interested in working with him. Adding a project later means adding one file, not changing code.
 
-Since milestone one, NYC Public Golf runs at its own path on this site, `https://ryankelley7.github.io/nyc-golf/`, deployed from `apps/nyc-golf/` in this repo, and its row in the Projects section links to it. Ryan checked the live app on his phone before asking for the link, on 2026-12-17.
+Since milestone one, NYC Public Golf runs at its own path on this site, `https://ryankelley7.github.io/nyc-golf/`, deployed from `apps/nyc-golf/` in this repo, and its row in the Projects section links to it. Ryan checked the live app on his phone before asking for the link, on 2026-12-17. CineVenn runs at `https://ryankelley7.github.io/cinevenn/`, deployed from `apps/cinevenn/`, and has a row of its own. Ryan tried the live app with a second person before asking for that, on 2026-12-25.
 
 ## Requirements
 
@@ -27,7 +27,12 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 - Fields: `title`, `pitch` (one line), `builtBecause` (one line), `status` (`planned`, `in-progress`, `live` or `retired`), `links.site` (optional URL), `links.repo` (optional URL), `tech` (list), `started` (year and month), `image` (optional, with required `alt` when present).
 - A project row shows title, pitch, the built-because line, status, start year and tech.
 - A row links to `links.site` if present, otherwise `links.repo`. With neither, the row is plain text.
-- The site has exactly one entry, `nyc-golf.md`:
+- The site has exactly two entries. `cinevenn.md`:
+  - title: CineVenn
+  - pitch: "Friends swipe through movies, and it finds the ones they all want to watch."
+  - builtBecause: "I wanted a quick way for my friends and me to agree on a movie that none of us has seen."
+  - status: `live`; links.site: `https://ryankelley7.github.io/cinevenn/`; tech: Go, TypeScript, Cloud Run, Firestore; started: 2026-12
+- And `nyc-golf.md`:
   - title: NYC Public Golf
   - pitch: "The top 50 public golf courses within two hours of Greenpoint, and which ones I've played."
   - builtBecause: "I want to play every public golf course near me in New York, and this is the best way I've found to keep track."
@@ -82,7 +87,7 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 - A separate workflow builds the site and deploys it to GitHub Pages on every push to main. Ryan approved automatic deploys on merge on 2026-12-12. Manual check: after a merge, the deploy run in the repo's Actions tab succeeds.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request.
 - Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
-- This app builds nothing at `/nyc-golf/`. That path belongs to `apps/nyc-golf/`, which the root `scripts/build-site` places there.
+- This app builds nothing at `/nyc-golf/` or `/cinevenn/`. Those paths belong to `apps/nyc-golf/` and `apps/cinevenn/`, which the root `scripts/build-site` places there.
 
 ## Edge cases
 
@@ -98,13 +103,13 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 - A link to another site with a path, such as `https://zebra.example.com/app`: shows `zebra.example.com →`.
 - A link to this site written with `www.`, or with a doubled trailing slash, such as `https://www.ryankelley7.github.io/tool//`: shows `ryankelley7.github.io/tool →`. The label already drops `www.`, and once the custom domain in the backlog lands, its bare and `www.` forms both serve this site.
 - A link to this site's home page: shows `ryankelley7.github.io →`.
-- The app at `/nyc-golf/` is down or mid-deploy: this site still builds, and its link is unchanged. Nothing here loads anything from the app, not even from the same origin.
+- The app at `/nyc-golf/` or `/cinevenn/` is down or mid-deploy: this site still builds, and its link is unchanged. Nothing here loads anything from an app, not even from the same origin.
 
 ## Out of scope
 
-- Placeholder projects. nyc-golf is the only entry.
-- Improving or deploying nyc-golf. That happens in `apps/nyc-golf/`; this site only links to it.
-- Listing `/nyc-golf/` in this site's sitemap, which covers only the pages this app builds.
+- Placeholder projects. nyc-golf and CineVenn are the only entries.
+- Improving or deploying nyc-golf or CineVenn. That happens in `apps/nyc-golf/` and `apps/cinevenn/`; this site only links to them.
+- Listing `/nyc-golf/` or `/cinevenn/` in this site's sitemap, which covers only the pages this app builds.
 - Reusing code from the old `Personal-Website` repo. This is a fresh start.
 - Anything taken from ummerr.com (layout, copy, tone, "living spec" framing, commit-count cards, project graph) or from Notion (logo, icons, illustrations, assets). The direction is inspired by Notion's feel only.
 - A contact form, analytics, comments or a CMS.
@@ -127,4 +132,5 @@ Backlog, each with the trigger that brings it in:
 - [x] The diff has been reviewed against this spec in a fresh context.
 - [x] After merge, checked by Ryan: Pages is enabled, the site is live at `https://ryankelley7.github.io/` and the resume downloads from it.
 - [x] After the nyc-golf link merges, checked by Ryan: the NYC Public Golf row on `https://ryankelley7.github.io/` links to the app and reads `ryankelley7.github.io/nyc-golf →` on hover.
+- [ ] After the CineVenn link merges, checked by Ryan: the CineVenn row on `https://ryankelley7.github.io/` links to the app and reads `ryankelley7.github.io/cinevenn →` on hover.
 - [ ] After the shared style merges, checked by Ryan: both themes and the switch look right on his phone and his computer.
