@@ -1,6 +1,8 @@
 # Spec: CineVenn, first version
 
-Status: agreed. On 2026-12-23 Ryan agreed to this spec and its acceptance tests, as they are in commit `f46afa8`. Earlier that day Ryan chose Cloud Run for the API, and swiping, friends and matches for this version. The acceptance tests in `tests/acceptance/` belong to this spec. The app was called Flix until Ryan chose the name CineVenn that day, because an App Store app already has that name.
+Status: agreed, and the first version is live since 2026-12-25. On 2026-12-23 Ryan agreed to this spec and its acceptance tests, as they are in commit `f46afa8`. Earlier that day Ryan chose Cloud Run for the API, and swiping, friends and matches for this version. The acceptance tests in `tests/acceptance/` belong to this spec. The app was called Flix until Ryan chose the name CineVenn that day, because an App Store app already has that name.
+
+On 2026-12-25, after testing the matching between two users on the live app, Ryan asked for two additions: signing in by email (R21, E13 to E17), and a guide that shows how to swipe (R22, E18). Ryan agreed to them that day, as they are in commit `7bcd4cd`. The agreed acceptance tests stay as they are, and the build's own tests cover both additions.
 
 ## Goal
 
@@ -19,7 +21,14 @@ Signing in and getting in
   - Someone who opened an invite link also reads that a friend invited them and that signing in is the next step. It doesn't say who, because the API answers only people who are signed in.
   - The page asks the API and TMDB for nothing, so it shows at once even while the API is starting.
 - **R2**: Only invited people get in. A new person needs a friend's invite link. The one exception is the owner, whose verified email address is set on the server. Someone who signs in without either sees that they need an invite link, and no account is created.
-- **R3**: On first entry a person confirms the name friends will see, 1 to 30 characters, filled in from their Google name.
+- **R3**: On first entry a person confirms the name friends will see, 1 to 30 characters, filled in from their Google name. Someone who signed in by email types it, because there is no name to start from.
+- **R21**: People sign in with a Google account or with a link sent to their email address. There are no passwords.
+  - Google comes first, and the email field stands below it. Both are in view on a 375×667 screen without scrolling, on the welcome page and where the page asks to sign in again.
+  - Once a link is sent, the page says which address it went to, and to look in the spam folder if it doesn't come. The field stays, to send it again or correct the address.
+  - Opened in the browser that asked for it, the link signs the person in at once, and the tab that asked goes on too. Opened in another browser or on another device, the page first asks for the address the link was sent to.
+  - A link signs in once.
+  - The same address is the same person, with Google or a link, the owner included. Everything after signing in is the same.
+  - When Google's window is blocked or closes early, the page also suggests the email link, because Google refuses to sign people in inside some apps, such as chat apps.
 
 Marking movies
 - **R4**: Each movie has at most one mark per person: `want` (want to watch), `seen` or `no` (not interested). A new mark replaces the old one, and a mark can be removed.
@@ -27,6 +36,11 @@ Marking movies
 - **R6**: Undo takes back the last mark or skip and brings that movie back, with the mark it had before. It goes one step back.
 - **R7**: The deck never shows a movie the person has marked. Movies that a friend wants come first, then popular ones. A genre filter narrows both.
 - **R8**: The My movies page lists the person's movies under Want, Seen and Not interested, newest mark first. Search finds any movie by title, and each result can be marked, changed or cleared there.
+- **R22**: The Swipe page shows someone new how to swipe. A guide on top of the card's poster names the three ways with arrows, right for "Want to watch", left for "Not interested" and up for "Seen", and a drawn hand makes the movement.
+  - It never stands in the way. While it shows, the card can be swiped, the buttons and keys work, and the movie's title stays readable.
+  - It goes with the first mark or skip. It comes back at the next visit to the page until the person has swiped a card or used an arrow key once, or pressed "Got it". Each browser remembers that for itself.
+  - On a computer it says to drag the card or use the arrow keys.
+  - With reduced motion set, the hand stands still.
 
 Friends
 - **R9**: Each person has one invite link, which they can copy or replace. Replacing it stops the old link from working and keeps existing friends.
@@ -56,6 +70,11 @@ Look
 
 - Two parts in this folder: the page (Vite and TypeScript, as in `apps/nyc-golf`, served by GitHub Pages at `/cinevenn/`) and the API (Go, in `api/`, on Cloud Run). The API uses the standard library's HTTP router. Its only direct dependencies are the Firebase Admin and Firestore clients.
 - The page uses Firebase only to sign in. Every list goes through the API, which checks the person's ID token on every request. `firestore.rules` denies all access from browsers.
+- Email sign-in is Firebase's own, as in `apps/nyc-golf`, so only the page changes. The API reads the verified address from the ID token and doesn't care how the person signed in. Nothing has to be deployed by hand.
+- A sign-in link leads back to the address the page is open at. It carries the invite code as a query parameter, because the link may be opened in another browser. The page then puts the invite back after the `#` and removes what the link added. The link never holds the email address: typing it is what protects someone who opens a link that another person asked for.
+- The page keeps two more things in the browser's localStorage: the address a link was sent to, as `cinevenn-email`, until someone is signed in, and that the guide is no longer needed, as `cinevenn-guide`.
+- Firebase offers email links only with password sign-in switched on. The page never uses passwords, but someone could make a password account through Firebase itself, even for another person's address. Such an account needs an invite like any other. It never counts as the owner's, because its address isn't verified. Firebase's guide says it removes that password once the address's real owner signs in.
+- If Firebase refuses Google for an address that signs in by email, the page says to use a link.
 - CineVenn has its own Firebase project, because Cloud Run moves a project to the paid Blaze plan and the golf app must stay on Spark. The service runs with at most one instance, to limit cost.
 - The API accepts pages only from `https://ryankelley7.github.io` and, outside production, localhost.
 - The TMDB token exists only on the server, as the variable `TMDB_TOKEN`. The API is the only thing that calls TMDB. Posters load from TMDB's image address.
@@ -75,6 +94,7 @@ Running the tests
 - `npm run test:acceptance` runs `vitest run --config tests/acceptance/vitest.config.ts` inside `firebase emulators:exec --project demo-cinevenn --only auth,firestore`, with Auth on 127.0.0.1:9099 and Firestore on 127.0.0.1:8080. The app's `scripts/verify` runs it. It needs `vitest`, `puppeteer-core`, `firebase-tools` and Google Chrome.
 - `go build .` in `api/` makes the server. These variables set it up: `PORT`, `TMDB_TOKEN`, `TMDB_BASE_URL` (default `https://api.themoviedb.org/3`), `OWNER_EMAIL`, `FIREBASE_PROJECT_ID`, `ALLOWED_ORIGINS` (separated by commas), and the emulators' own `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST`.
 - `npm run build` runs `vite build`. In the mode `emulators` the page takes the API's address from `VITE_API_URL` and the Auth emulator's from `VITE_AUTH_EMULATOR_URL`. There, and in `npm run dev`, a form with the field "Test account email" and the button "Sign in" stands in for Google's window, which needs Google. It signs in to the emulator as a Google account with that address, named after the part before the @. A production build does not contain this form.
+- Signing in by email works in the mode `emulators` as on the live site, except that the Auth emulator sends nothing. It prints each link, and lists them at `/emulator/v1/projects/demo-cinevenn/oobCodes`.
 - The API uses only these parts of TMDB: `/movie/popular`, `/discover/movie`, `/search/movie`, `/movie/{id}`, `/movie/{id}/watch/providers` and `/genre/movie/list`, with the token as a Bearer header.
 
 The API answers in JSON. Every request carries the ID token as `Authorization: Bearer TOKEN`. An error is `{ "error": CODE }`.
@@ -107,8 +127,10 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 - Welcome page: regions named "Example" and "How it works". The second has the headings "Mark movies", "Connect with friends" and "Find a match". For an invite link it contains the words "friend invited you". It has no `article`, which is for real movies.
 - Navigation links: "Swipe", "My movies", "Friends", "Match", in a `nav` element.
 - Joining: the field "Your name" and the button "Join CineVenn".
+- Signing in by email: the field "Or get a sign-in link by email" and the button "Email me a link". For a link opened in another browser: the field "Email address" and the button "Finish signing in".
 - An invite, for someone who has joined: the button "Connect".
 - Swipe: the movie is an `article` with its title as a heading. Buttons: "Want to watch", "Not interested", "Seen", "Skip", "Undo". Right arrow, left arrow and up arrow do the first three.
+- The guide on the Swipe page: a `note` named "How to swipe", with the button "Got it" and no heading or other control of its own.
 - Friends: the read-only field "Your invite link".
 - Match: a checkbox per friend, with the friend's name, and regions named "Matches" and "Almost".
 - Each match is a list item in the region "Matches", which holds its title and where to watch it. With nowhere to watch, it contains the words "isn't on a streaming service".
@@ -120,14 +142,20 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 - **E2**: TMDB is down or refuses: Swipe and search say movie data is unavailable right now. Lists and matches still work from saved details, and a movie without saved details shows as "Title unavailable" and can still be cleared.
 - **E3**: The API is starting or unreachable: the page shows that it is loading, and after 10 seconds an error with a retry button.
 - **E4**: An invite link that was replaced or never existed says it no longer works. One's own link says so. A link from someone already connected opens that friend's page.
-- **E5**: The invite link survives signing in: someone who opens it signed out comes back to the same question.
+- **E5**: The invite link survives signing in: someone who opens it signed out comes back to the same question. With a sign-in link this holds in whichever browser the link is opened.
 - **E6**: No friends yet: Match explains that it needs a friend and shows the invite link. No matches: it says so and shows Almost, or suggests swiping if that is empty too.
 - **E7**: The deck runs out for a genre: the page says so and offers all genres.
 - **E8**: Asking the API for the lists of someone who is not a friend, or naming one in a match, is refused with the same answer as for a person who does not exist.
-- **E9**: The sign-in expires while the page is open: the page asks to sign in again and keeps its place.
+- **E9**: The sign-in expires while the page is open: the page asks to sign in again and keeps its place. With a sign-in link it goes on once the link is opened in the same browser.
 - **E10**: Two tabs or devices mark different movies at the same time: both marks are kept. For the same movie the later one wins.
 - **E11**: Titles, names and descriptions containing HTML show as plain text.
 - **E12**: Where to watch can't be loaded: the matches stay on the screen, and each one says that this is unavailable right now. No `alert` is shown for it.
+- **E13**: A sign-in link that has expired, was used already or is incomplete: the page says so and offers to send a new one. An invite that came with it is kept.
+- **E14**: The address typed for a link isn't the one it was sent to: the page says so, and the link still works with the right address.
+- **E15**: Someone who is signed in opens a sign-in link, such as an old one from their inbox: they stay signed in as they are and CineVenn opens, with the question about the invite if the link has one.
+- **E16**: The email can't be sent, because the address isn't one, there is no connection, or Firebase's limit is reached: the page says which, keeps what was typed, and for the limit suggests Google.
+- **E17**: Someone signs in with another address than the one they joined with: the pages that ask for an invite link or a name say which address is signed in and that an account belongs to the address it was made with, and offer to sign out.
+- **E18**: There is no card yet, because the deck is loading, empty or unavailable: the guide waits until there is one.
 
 ## Out of scope
 
@@ -137,6 +165,8 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 - TV shows, ratings, reviews and trailers.
 - Filtering by the streaming services someone has, and countries other than the US.
 - Notifications, a native app, and installing CineVenn on the home screen.
+- Passwords, and signing in with Apple or a phone number.
+- Sending the sign-in email from an address of our own or in our own words, which takes a domain and a mail service. Firebase sends it, from the project's `firebaseapp.com` address.
 - Deleting an account from the page. Ryan does it in the Firebase console on request.
 - Linking CineVenn from the home page, which is a separate change once the live app is checked.
 
@@ -163,6 +193,10 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 | E4 | Acceptance test for the API's answers, build test for what the page shows |
 | Movie details older than 30 days are fetched again | Build test with a clock it can set |
 | Production build without the live config | Build test: "CineVenn isn't open yet" and no sign-in |
+| R21, E5, E13 to E15 | Build tests on the Auth emulator: a link signs in once, in the browser that asked and in another one, keeps the invite, and gives the same account as Google |
+| R3, R21, E9, E13 to E17 | Build tests of what the page shows and says |
+| R21 | Look at both ways to sign in on a phone and a computer, in both themes. By hand on the live site with a phone, after the merge: get the email, open the link and sign in, once normally and once from an invite that is open inside a chat app |
+| R22, E18 | Build tests: the guide shows on the first visit, lets swipes, buttons and keys through, goes and comes back as described, and stands still with reduced motion. Look at it on a phone and a computer, in both themes |
 
 Ryan does these by hand before the merge, because they need accounts, a card or a secret:
 
@@ -170,9 +204,11 @@ Ryan does these by hand before the merge, because they need accounts, a card or 
 2. Create a TMDB account and API token.
 3. Deploy the API to Cloud Run with the token and the owner's email address, and publish `firestore.rules`.
 4. Send the build session the public web config and the API's address. Never the TMDB token.
+5. For signing in by email: in Firebase, under Authentication and Sign-in method, turn on Email/Password and in it "Email link (passwordless sign-in)".
 
 - [ ] Every requirement and edge case has a test or a stated manual check.
 - [ ] The built page and its assets load under `/cinevenn/`.
 - [ ] `bash scripts/check.sh` passes at the repo root and its output is shown.
 - [ ] The diff has been reviewed against this spec in a fresh context.
 - [ ] On a phone, in both themes, two people sign in, connect, swipe and see a match on the live site.
+- [ ] On the live site, an email link and Google lead to the same account.

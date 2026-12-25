@@ -21,6 +21,8 @@ npm run dev         # in a second terminal: the page at http://localhost:5173/ci
 
 Sign in as `owner@example.com`, who needs no invite. Any other address gets in with the invite link on that person's Friends page. Everything in the emulators is made up and is gone when they stop. They answer only on the same computer, so a phone on the same Wi-Fi can't sign in.
 
+To sign in with a link by email, type any made-up address and press "Email me a link". Nothing is sent: the first terminal prints the link. Open it in the same browser, or in another one to be asked for the address.
+
 For real movies, copy `env.example` to `.env` and put your TMDB token there.
 
 ## Verify
@@ -36,7 +38,7 @@ Runs the tests, typecheck, lint and format checks of the page and the API, then 
 Ryan does this once. CineVenn has a Firebase project of its own, `cinevenn-ffe1e`, because Cloud Run needs the paid Blaze plan and the golf app must stay on the free one. Blaze needs a card, but it keeps the free allowances, and a group of friends should use only a small part of them.
 
 1. In the [Firebase console](https://console.firebase.google.com), create a project and upgrade it to the Blaze plan. Set the budget alert it offers. An alert warns but does not stop charges.
-2. Under Authentication, turn on Google, and add `ryankelley7.github.io` to the authorized domains.
+2. Under Security > Authentication > Sign-in method, turn on Google. Turn on Email/Password too, and in it "Email link (passwordless sign-in)", then press Save: people can then sign in with a link by email. Under Settings, add `ryankelley7.github.io` to the authorized domains.
 3. Under Firestore, create the default database in production mode, in the location `us-east1`, with daily backups that are kept for 7 days. Then publish the access rules, as below.
 4. In the project settings, register a web app. Its config goes in `src/live.ts` and is public by design.
 5. At [TMDB](https://www.themoviedb.org/settings/api), ask for API access and copy the "API Read Access Token". It is a secret: it goes nowhere but the next step.
@@ -89,6 +91,7 @@ The page and the API go live separately, and people keep a page open for days. S
 All of this happens in the Firebase console:
 
 - To delete someone's account, copy their User UID under Authentication and delete them there. Then delete the documents with that id in both `people` and `marks` under Firestore. Their friends no longer see them from then on.
+- An account belongs to the email address it was made with. Google and a link by email lead to the same one. Someone who signs in with another address is new to CineVenn.
 - Whoever still has a friend's invite link can join again. That friend can press Replace link on the Friends page, or you can change the text field `invite` in the friend's `people` document.
 - If CineVenn is no longer used, delete the `movies` collection under Firestore. TMDB allows its details to be kept for six months at most, and the API throws old ones away only while it runs.
 

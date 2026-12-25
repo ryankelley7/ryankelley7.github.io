@@ -89,10 +89,15 @@ export function createApi({ base, token, expired, fetch }: ApiOptions): Api {
 
   /** Sends a request once. Rejects with an ApiError when the API says why, and with another error when it says nothing. */
   async function send(method: Method, path: string, body: unknown, signal: AbortSignal): Promise<unknown> {
-    const headers: Record<string, string> = { authorization: `Bearer ${await token()}` };
+    const used = await token();
+    const headers: Record<string, string> = { authorization: `Bearer ${used}` };
     if (body !== undefined) headers["content-type"] = "application/json";
     const answer = await fetch(`${base}/api${path}`, { method, headers, signal, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    if (answer.status === 401) throw new SignInError("expired");
+    if (answer.status === 401) {
+      // The person may have signed in again since this was sent. Then only the old sign-in was refused.
+      if ((await token()) !== used) return send(method, path, body, signal);
+      throw new SignInError("expired");
+    }
     const text = await answer.text();
     const read = (text ? JSON.parse(text) : undefined) as { error?: unknown } | undefined;
     if (answer.ok) return read;

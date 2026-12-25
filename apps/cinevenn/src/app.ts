@@ -3,8 +3,10 @@
 import { type Api, codeOf, createApi, type Invite, type Me, PATIENCE } from "./api";
 import type { Setup } from "./config";
 import { type Child, el, put } from "./dom";
+import { hasLink, isWhole, withInvite, withoutLink } from "./email-link";
 import { ICONS } from "./icons";
 import { loading, problem, wordsFor } from "./notices";
+import { DEAD_LINK, finishPage, wordsForLink } from "./pages/finish";
 import { friendPage } from "./pages/friend";
 import { friendsPage } from "./pages/friends";
 import { invitePage } from "./pages/invite";
@@ -13,7 +15,7 @@ import { matchPage } from "./pages/match";
 import { moviesPage } from "./pages/movies";
 import { swipePage } from "./pages/swipe";
 import { welcomePage } from "./pages/welcome";
-import { isRemembered, remember } from "./remembered";
+import { isRemembered, remember, rememberSentTo, sentTo } from "./remembered";
 import { readRoute, type Route } from "./route";
 import { createSession, type Session, type View } from "./session";
 import { type Person, SignInError, type SignIn } from "./signin";
@@ -77,6 +79,10 @@ export function startApp(main: HTMLElement, env: Env): void {
   let joining = false;
   /** The page of the app that shows. */
   let page: View | null = null;
+  /** The sign-in link that the page was opened with, until someone is signed in or it turns out not to work. */
+  let link: string | null = null;
+  /** Whether the page is signing in with it, or asks for the address it was sent to. */
+  let finishing = false;
   /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
   let turn = 0;
   /** Goes up whenever a try to let the person in begins or is over, so that its late answers can be told apart. */
@@ -121,11 +127,14 @@ export function startApp(main: HTMLElement, env: Env): void {
     const now = signIn?.person ?? null;
     if (now === null) {
       // Signed out on purpose, in this tab or another one. Otherwise the sign-in has expired.
-      if (!who || !isRemembered()) welcome();
-      else askAgain();
+      if (who && isRemembered()) askAgain();
+      else if (link) void finish(link);
+      else welcome();
       return;
     }
     remember(true);
+    rememberSentTo(null);
+    dropLink();
     if (now.uid === who?.uid) return openGate();
     who = now;
     startOver();
@@ -144,16 +153,61 @@ export function startApp(main: HTMLElement, env: Env): void {
     openGate(new SignInError("failed"));
   }
 
-  const control = () => (loaded ? signInControl({ loaded, signedIn: follow, reload: env.reload }) : el("p", { class: "notice notice-warning" }, "CineVenn isn't open yet."));
+  /** The ways to sign in. `email` is what the field for a link starts with, and `trouble` says why the last link didn't work. */
+  const control = (email = "", trouble = "") => (loaded ? signInControl({ loaded, email: email || sentTo(), trouble, signedIn: follow, reload: env.reload }) : el("p", { class: "notice notice-warning" }, "CineVenn isn't open yet."));
 
   let welcomed: HTMLElement | null = null;
-  function welcome(): void {
+  /** `trouble` says why a sign-in link didn't work, and `email` is the address that was typed for it. */
+  function welcome(trouble = "", email = ""): void {
     // It stays when it is showing already, with whatever was typed into it.
     if (!who && welcomed?.isConnected) return;
     who = null;
     startOver();
-    welcomed = welcomePage({ invited: readRoute(location.hash).page === "invite", control: control() });
+    welcomed = welcomePage({ invited: readRoute(location.hash).page === "invite", control: control(email, trouble) });
     show("welcome", "", welcomed);
+  }
+
+  // --- A sign-in link ---
+
+  /** Signs in with the link that the page was opened with. Another browser has to ask who it was sent to. */
+  async function finish(opened: string): Promise<void> {
+    if (finishing) return;
+    finishing = true;
+    if (!isWhole(opened)) return giveUp(DEAD_LINK);
+    const email = sentTo();
+    if (email) show("plain", "", plain(loading("Signing you in…")));
+    const trouble = email && (await signInWith(email));
+    if (link) show("plain", "Finish signing in", finishPage({ email: trouble ? email : "", trouble, finish: signInWith, otherWay: () => giveUp() }));
+  }
+
+  /** Resolves with what went wrong when the link can be tried again, and otherwise shows the next page. */
+  async function signInWith(email: string): Promise<string> {
+    if (!link) return "";
+    try {
+      await (signIn as SignIn).openLink(email, link);
+    } catch (error) {
+      // Someone has signed in meanwhile, in another way or another tab.
+      if (!link) return "";
+      if (!(error instanceof SignInError && error.problem === "dead-link")) return wordsForLink(error, email);
+      giveUp(DEAD_LINK, email);
+      return "";
+    }
+    follow();
+    return "";
+  }
+
+  /** Goes on without the link. */
+  function giveUp(trouble = "", email = ""): void {
+    dropLink();
+    welcome(trouble, email);
+  }
+
+  /** Takes the link out of the address, so that loading or sharing the page doesn't try it again. */
+  function dropLink(): void {
+    finishing = false;
+    if (!link) return;
+    link = null;
+    history.replaceState(history.state, "", withoutLink(location.href));
   }
 
   // --- The sign-in has expired ---
@@ -169,7 +223,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     for (const dialog of app.querySelectorAll("dialog")) dialog.close();
     focused = document.activeElement;
     const title = el("h1", { tabindex: -1 }, "Sign in again");
-    put(gate, plain(title, el("p", {}, "Your sign-in has expired. Sign in again to go on where you were."), control()));
+    put(gate, plain(title, el("p", {}, "Your sign-in has expired. Sign in again to go on where you were."), control(who?.email)));
     gate.hidden = false;
     app.hidden = true;
     bar.hidden = true;
@@ -194,6 +248,8 @@ export function startApp(main: HTMLElement, env: Env): void {
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
       askAgain();
+      // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab.
+      if (signIn?.person) signIn.signOut().catch(() => undefined);
     });
   }
 
@@ -284,9 +340,10 @@ export function startApp(main: HTMLElement, env: Env): void {
     }
   }
 
-  /** Says who is signed in, for someone who picked the wrong Google account. */
+  /** Says who is signed in, for someone who joined with another address or picked the wrong Google account. */
   function account(): HTMLElement {
-    return el("div", { class: "column account" }, el("p", { class: "small" }, `Signed in as ${who?.email ?? ""}`), el("button", { type: "button", class: "button", onclick: () => void signOut() }, "Sign out"));
+    const words = "An account belongs to the email address it was made with. If you joined with another one, sign out and use that.";
+    return el("div", { class: "column account" }, el("p", { class: "small" }, el("strong", {}, `Signed in as ${who?.email ?? ""}`), el("br"), words), el("button", { type: "button", class: "button", onclick: () => void signOut() }, "Sign out"));
   }
 
   async function signOut(): Promise<void> {
@@ -338,7 +395,10 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   // --- The start ---
 
-  if (loaded && isRemembered()) show("plain", "", plain(loading()));
+  const address = withInvite(location.href);
+  if (address !== location.href) history.replaceState(history.state, "", address);
+  if (loaded && hasLink(address)) link = address;
+  if (loaded && (link || isRemembered())) show("plain", "", plain(loading()));
   else welcome();
   if (!loaded) return;
   const slow = setTimeout(() => !welcomed && show("plain", "", plain(problem(wordsFor(null), env.reload, "Reload"))), PATIENCE);

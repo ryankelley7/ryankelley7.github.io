@@ -64,6 +64,32 @@
   display: none;
 }
 
+.sign-in .link-form {
+  margin-top: 0.5rem;
+}
+
+.sign-in .sent {
+  max-width: 32rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--card);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.finish {
+  max-width: 26rem;
+}
+
+.finish > div:empty {
+  display: none;
+}
+
+.finish .buttons {
+  margin-top: 0.5rem;
+}
+
 /* The example */
 
 .example {

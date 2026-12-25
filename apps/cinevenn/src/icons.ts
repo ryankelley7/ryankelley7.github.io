@@ -24,6 +24,12 @@ export const appMark = () =>
     '<svg class="app-mark" viewBox="0 0 64 44" aria-hidden="true"><circle class="app-mark-one" cx="22" cy="22" r="20"/><circle class="app-mark-two" cx="42" cy="22" r="20"/><path class="app-mark-both" d="M32 4.680a20 20 0 0 1 0 34.640a20 20 0 0 1 0-34.640z"/></svg>',
   );
 
+/** The hand that shows how to swipe. */
+export const hand = () =>
+  drawing(
+    '<svg class="hand" viewBox="0 0 24 24" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21.500c-1.600-1.700-3.200-4-4.300-6.200-.6-1.200 1-2.200 1.900-1.200L8.300 16V5.300a1.600 1.600 0 0 1 3.200 0V11l5.300 1c1.500.3 2.400 1.500 2.200 3l-.5 3.700c-.1 1-.5 1.900-1 2.800z"/></svg>',
+  );
+
 /** What stands in for a poster that TMDB doesn't have, or that hasn't loaded. */
 export const noPoster = () =>
   drawing('<svg class="no-poster" viewBox="0 0 64 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/><circle cx="42" cy="22" r="19"/></svg>');

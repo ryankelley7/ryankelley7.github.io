@@ -2,9 +2,11 @@ import type { Mark, Movie } from "../api";
 import { openDialog } from "../dialog";
 import { el, newId, put } from "../dom";
 import { draggable, type Drag } from "../drag";
+import { swipeGuide } from "../guide";
 import { ICONS } from "../icons";
 import { facts, poster } from "../movie";
 import { loading, MARK_NAMES, problem, titleOf, wordsFor } from "../notices";
+import { knowsSwiping, rememberSwiping } from "../remembered";
 import type { Session, View } from "../session";
 
 const KEYS: Record<string, Mark> = { ArrowRight: "want", ArrowLeft: "no", ArrowUp: "seen" };
@@ -53,6 +55,21 @@ export function swipePage(session: Session): View {
     return [poster(movie, "card"), el("div", { class: "card-text" }, el("h2", {}, titleOf(movie)), facts(movie), movie.overview !== "" && el("div", { class: "overview-box" }, words, more))];
   }
 
+  /** Shows how to swipe, on every card until the first mark or skip of this visit. */
+  let guide = knowsSwiping() ? null : swipeGuide(() => {
+    rememberSwiping();
+    endGuide();
+  });
+  function endGuide(): void {
+    const focused = guide?.contains(document.activeElement);
+    guide?.remove();
+    guide = null;
+    // The description may have more room now.
+    cutShort();
+    // The focus was on the guide's button. The keys go on from the top of the page.
+    if (focused) page.querySelector("h1")?.focus({ preventScroll: true });
+  }
+
   let shown: Movie | null = null;
   let card: HTMLElement | null = null;
   /** The card below it, so that its poster is there by the time it is its turn. */
@@ -75,6 +92,7 @@ export function swipePage(session: Session): View {
       if (movie !== shown || !card?.isConnected) {
         card = el("article", { class: "movie-card" }, ...(movie === coming ? next.childNodes : cardFor(movie)), el("p", { class: "stamp", "aria-hidden": "true" }));
         if (movie === coming) coming = undefined;
+        if (guide) card.querySelector(".card-text")?.before(guide);
         draggable(card, moved, released);
         put(stage, next, card);
         cutShort();
@@ -109,8 +127,15 @@ export function swipePage(session: Session): View {
     if (deck.card) leaveWith(mark, () => deck.mark(mark));
   }
 
+  /** The same after a swipe or an arrow key, which shows that the person knows how. */
+  function swipe(mark: Mark): void {
+    if (deck.card) rememberSwiping();
+    give(mark);
+  }
+
   /** Changes the deck, and sends a copy of the old card off over the new one. */
   function leaveWith(mark: Mark | null, change: () => void): void {
+    endGuide();
     const from = card;
     change();
     if (!from || from.isConnected || calm() || typeof from.animate !== "function") return;
@@ -140,7 +165,7 @@ export function swipePage(session: Session): View {
   function released(drag: Drag | null): void {
     if (!card) return;
     card.classList.remove("held");
-    if (drag?.mark) return give(drag.mark);
+    if (drag?.mark) return swipe(drag.mark);
     card.style.transform = "";
     const stamp = card.querySelector<HTMLElement>(".stamp");
     if (stamp) stamp.style.opacity = "0";
@@ -153,7 +178,7 @@ export function swipePage(session: Session): View {
     if (event.target instanceof Element && event.target.closest("input, select, textarea")) return;
     if (page.querySelector("dialog") || page.closest("[hidden]")) return;
     event.preventDefault();
-    give(mark);
+    swipe(mark);
   }
 
   page.append(

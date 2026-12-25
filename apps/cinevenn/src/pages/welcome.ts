@@ -18,7 +18,7 @@ export function welcomePage(options: { invited: boolean; control: Child }): HTML
       { class: "column welcome-top" },
       el("h1", { class: "brand", tabindex: -1 }, appMark(), "CineVenn"),
       el("p", { class: "lead" }, "Find a movie that you and your friends all want to watch, and none of you has seen."),
-      options.invited && el("p", { class: "invited" }, el("strong", {}, "A friend invited you."), " Sign in with Google to see who, and to connect with them."),
+      options.invited && el("p", { class: "invited" }, el("strong", {}, "A friend invited you."), " Sign in to see who, and to connect with them."),
       options.control,
       !options.invited && el("p", { class: "small" }, "CineVenn is by invitation. To join, open a friend's invite link."),
     ),

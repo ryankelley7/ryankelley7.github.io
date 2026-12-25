@@ -22,5 +22,7 @@ export function readRoute(hash: string): Route {
 
 export const friendAddress = (id: string) => `#/friends/${encodeURIComponent(id)}`;
 
+export const inviteAddress = (code: string) => `#/invite/${encodeURIComponent(code)}`;
+
 /** The full address of an invite link, on the site that this page is on. */
-export const inviteLink = (code: string) => `${location.origin}${location.pathname}#/invite/${encodeURIComponent(code)}`;
+export const inviteLink = (code: string) => `${location.origin}${location.pathname}${inviteAddress(code)}`;

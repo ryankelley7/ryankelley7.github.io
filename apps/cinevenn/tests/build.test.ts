@@ -25,13 +25,14 @@ afterAll(async () => {
 });
 
 /** Opens one of the builds, and notes everything it asks for. */
-async function open(build: Map<string, Buffer>): Promise<{ page: Page; asked: string[] }> {
+async function open(build: Map<string, Buffer>, hash = "", size?: { width: number; height: number }): Promise<{ page: Page; asked: string[] }> {
   files = build;
   const page = await (await browser.createBrowserContext()).newPage();
   page.setDefaultTimeout(5_000);
   const asked: string[] = [];
   page.on("request", (request) => asked.push(request.url()));
-  await page.goto(`${origin}/cinevenn/`, { waitUntil: "networkidle0" });
+  if (size) await page.setViewport(size);
+  await page.goto(`${origin}/cinevenn/${hash}`, { waitUntil: "networkidle0" });
   return { page, asked };
 }
 const text = (build: Map<string, Buffer>, ending: string) => [...build].filter(([name]) => name.endsWith(ending)).map(([, content]) => content.toString()).join("\n");
@@ -56,6 +57,16 @@ describe("with the live addresses", () => {
     expect(await count(page, "textbox", "Test account email")).toBe(0);
     expect(asked.some((url) => /firebase/.test(url))).toBe(true);
     expect(asked.filter((url) => !url.startsWith(`${origin}/cinevenn/`))).toEqual([]);
+  });
+
+  it.each(["", "#/invite/some-code", "?invite=some-code&apiKey=key&mode=signIn"])("R21: has both ways to sign in on a small phone without scrolling, at /cinevenn/%s", async (hash) => {
+    const { page } = await open(live, hash, { width: 375, height: 667 });
+    const place = (role: string, name: string) => find(page, role, name).map((element) => element.getBoundingClientRect().toJSON() as DOMRect).wait();
+    const google = await place("button", "Continue with Google");
+    const field = await place("textbox", "Or get a sign-in link by email");
+    const send = await place("button", "Email me a link");
+    expect(google.bottom).toBeLessThanOrEqual(field.top);
+    expect(send.bottom).toBeLessThanOrEqual(667);
   });
 });
 
