@@ -39,7 +39,7 @@ export type SignInProblem =
   | "off"
   /** The link was sent to another address. */
   | "other-address"
-  /** The link has expired, was used already or is incomplete. */
+  /** The link has expired, was used already, is incomplete or isn't the newest one. */
   | "dead-link"
   | "failed";
 

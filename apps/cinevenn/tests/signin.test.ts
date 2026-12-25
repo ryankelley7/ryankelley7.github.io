@@ -170,6 +170,7 @@ describe("opening a link", () => {
     const page = await app.open({ hash: linkFor("used", `${app.origin}/cinevenn/?invite=${olive.invite}`).replace(/^[^?]*/, "") });
     await finishAs(page, NEW);
     await reads(page, "This sign-in link no longer works.", ALERT);
+    await reads(page, "isn't the newest one", ALERT);
     await reads(page, "A friend invited you.");
     expect(await query(page)).toBe(`#/invite/${olive.invite}`);
     expect(await valueOf(page, FIELD)).toBe(NEW);
