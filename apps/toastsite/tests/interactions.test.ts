@@ -7,7 +7,7 @@ import { rgb, tokens } from './helpers/tokens.ts';
 
 let server: Site;
 // The fixture with several projects is long enough for the Projects and About headings to reach
-// the header on the short viewports used below. The real page, with one project, is not. About and
+// the header on the short viewports used below, however few projects the real page has. About and
 // Contact are short, so the About heading only gets there when the viewport is shorter than they are.
 let tall: Site;
 

@@ -64,23 +64,28 @@ describe('page structure', () => {
     expect(await texts(page, '#projects h3')).toEqual(['For myself', 'At work']);
   });
 
-  test('"For myself" shows the nyc-golf project and nothing else', async () => {
-    expect(await texts(page, '.project-title')).toEqual(['NYC Public Golf']);
-    const row = (await texts(page, '.project'))[0];
-    expect(row).toContain("The top 50 public golf courses within two hours of Greenpoint, and which ones I've played.");
-    expect(row).toContain("I want to play every public golf course near me in New York, and this is the best way I've found to keep track.");
-    expect(await texts(page, '.project dd')).toEqual(['live', '2026', 'TypeScript, Vite']);
-    // The page shows only the year, but the month decides the order once there are more projects.
-    const entry = await readFile(join(root, 'src/content/projects/nyc-golf.md'), 'utf8');
-    expect(entry).toMatch(/^started: "2026-10"$/m);
-    // It links to the app, and a page on this site shows its path as well as the host.
-    expect(await attributes(page, '.project a', 'href')).toEqual(['https://ryankelley7.github.io/nyc-golf/']);
-    expect(await texts(page, '.project-destination')).toEqual(['ryankelley7.github.io/nyc-golf →']);
+  // The page shows only the year, but the month decides the order.
+  test('"For myself" shows CineVenn and the nyc-golf project, newest first, and nothing else', async () => {
+    expect(await texts(page, '.project-title')).toEqual(['CineVenn', 'NYC Public Golf']);
+    const [cinevenn, golf] = await texts(page, '.project');
+    expect(cinevenn).toContain('Friends swipe through movies, and it finds the ones they all want to watch.');
+    expect(cinevenn).toContain('I wanted a quick way for my friends and me to agree on a movie that none of us has seen.');
+    expect(golf).toContain("The top 50 public golf courses within two hours of Greenpoint, and which ones I've played.");
+    expect(golf).toContain("I want to play every public golf course near me in New York, and this is the best way I've found to keep track.");
+    expect(await texts(page, '.project dd')).toEqual([
+      ...['live', '2026', 'Go, TypeScript, Cloud Run, Firestore'],
+      ...['live', '2026', 'TypeScript, Vite'],
+    ]);
+    const started = async (name: string) => /^started: "(.*)"$/m.exec(await readFile(join(root, `src/content/projects/${name}.md`), 'utf8'))?.[1];
+    expect([await started('cinevenn'), await started('nyc-golf')]).toEqual(['2026-12', '2026-10']);
+    // They link to the apps, and a page on this site shows its path as well as the host.
+    expect(await attributes(page, '.project a', 'href')).toEqual(['https://ryankelley7.github.io/cinevenn/', 'https://ryankelley7.github.io/nyc-golf/']);
+    expect(await texts(page, '.project-destination')).toEqual(['ryankelley7.github.io/cinevenn →', 'ryankelley7.github.io/nyc-golf →']);
   });
 
-  test('nothing is built at /nyc-golf/, which apps/nyc-golf fills', async () => {
+  test('nothing is built at /nyc-golf/ or /cinevenn/, which their own folders fill', async () => {
     const top = (file: string) => relative(dist, file).split(sep)[0];
-    expect((await filesUnder(dist)).filter((file) => /^nyc-golf(\.html)?$/.test(top(file)))).toEqual([]);
+    expect((await filesUnder(dist)).filter((file) => /^(nyc-golf|cinevenn)(\.html)?$/.test(top(file)))).toEqual([]);
   });
 
   test('"At work" is one sentence and a resume link, with no list', async () => {
@@ -137,7 +142,7 @@ describe('accessibility', () => {
     const levels = await page.$$eval('h1, h2, h3, h4, h5, h6', (headings) =>
       headings.map((heading) => Number(heading.tagName[1])),
     );
-    expect(levels).toEqual([1, 2, 3, 4, 3, 2, 2]);
+    expect(levels).toEqual([1, 2, 3, 4, 4, 3, 2, 2]);
   });
 
   test('the page declares its language', async () => {
@@ -307,7 +312,7 @@ describe('budgets that need no browser timing', () => {
     expect(requested.filter((url) => !url.startsWith(server.url + '/'))).toEqual([]);
   });
 
-  test('nothing on the page loads from the app at /nyc-golf/, which may be down or mid-deploy', async () => {
+  test('nothing on the page loads from the apps at /nyc-golf/ and /cinevenn/, which may be down or mid-deploy', async () => {
     const fresh = await server.open({ path: '/404-warm-up' });
     const requested: string[] = [];
     fresh.on('request', (request) => requested.push(new URL(request.url()).pathname));
@@ -317,8 +322,8 @@ describe('budgets that need no browser timing', () => {
       elements.flatMap((element) => ['src', 'srcset', 'data', 'href'].map((name) => element.getAttribute(name) ?? '')),
     );
     await fresh.close();
-    expect(requested.filter((path) => path.startsWith('/nyc-golf'))).toEqual([]);
-    expect(references.filter((reference) => reference.includes('/nyc-golf'))).toEqual([]);
+    expect(requested.filter((path) => /^\/(nyc-golf|cinevenn)/.test(path))).toEqual([]);
+    expect(references.filter((reference) => /\/(nyc-golf|cinevenn)/.test(reference))).toEqual([]);
   });
 
   test('nothing in the built page loads from another origin', () => {
