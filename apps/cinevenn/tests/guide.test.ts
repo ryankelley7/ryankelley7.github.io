@@ -173,15 +173,27 @@ describe("R22: the guide", () => {
     expect(hand).toBeGreaterThanOrEqual(24);
   });
 
-  it("still fits below a mark that could not be saved", async () => {
-    const { page } = await swiping({ width: 375, height: 667 });
+  it.each([
+    [375, 667, true],
+    [390, 844, true],
+    [320, 568, false],
+    [360, 560, false],
+    [600, 480, false],
+    [667, 331, false],
+  ])("fits below a mark that could not be saved, or waits until that has gone, on %i by %i", async (width, height, fits) => {
+    Object.assign(app.api.movies[0] as object, { title: "The Long and Winding Road Back to the Lighthouse", overview: LONG });
+    const { page } = await swiping({ width, height });
     app.api.break("PUT /marks", DOWN);
     await press(page, "Seen");
     await page.waitForSelector('[role="alert"]');
     await comeBack(page);
+    expect(await guides(page)).toBe(fits ? 1 : 0);
+    if (fits) {
+      const { outside, overlaps } = await layout(page);
+      expect({ outside, overlaps }).toEqual({ outside: [], overlaps: [] });
+    }
+    await press(page, "Dismiss");
     await guide(page);
-    const { outside, overlaps } = await layout(page);
-    expect({ outside, overlaps }).toEqual({ outside: [], overlaps: [] });
   });
 });
 

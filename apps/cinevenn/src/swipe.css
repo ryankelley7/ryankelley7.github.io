@@ -349,11 +349,17 @@
       -webkit-line-clamp: 1;
     }
 
-    /* Only the three ways and the button fit. */
+    /* There is no room for it beside the title. It shows again once there is. */
+    .guide {
+      display: none;
+    }
+  }
+
+  /* Only the three ways and the button fit, and the title. */
+  @container stage (height < 17rem) {
     .guide {
       grid-template-rows: auto auto;
       align-content: start;
-      margin-bottom: calc(0.5rem - 2rem);
     }
 
     .guide-seen {
@@ -369,15 +375,9 @@
     }
 
     .guide .hand,
-    .guide-foot p {
+    .guide-foot p,
+    .movie-card:has(.guide) .overview-box {
       display: none;
-    }
-  }
-
-  /* Too small to be told apart. */
-  @container stage (height < 17rem) {
-    .guide .hand {
-      visibility: hidden;
     }
   }
 
@@ -490,6 +490,12 @@
     padding: 0.125rem 0.375rem;
     font-size: 0.75rem;
     overflow-wrap: normal;
+  }
+
+  @container stage (height < 10rem) {
+    .guide {
+      display: none;
+    }
   }
 }
 

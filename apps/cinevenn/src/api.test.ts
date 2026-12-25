@@ -85,6 +85,23 @@ it("E9: asks to sign in again when the API refuses the token, then sends the sam
   expect(sent[1]?.init.body).toBe(sent[0]?.init.body);
 });
 
+it("E9: asks nobody again when the refusal comes after they have signed in again", async () => {
+  const expired = vi.fn(async () => undefined);
+  let signedIn = 1;
+  const used: string[] = [];
+  const fetch = async (_: unknown, init: RequestInit = {}) => {
+    const { authorization = "" } = init.headers as Record<string, string>;
+    used.push(authorization);
+    if (authorization !== "Bearer token-1") return json(200, { before: null });
+    signedIn = 2;
+    return json(401, { error: "sign-in" });
+  };
+  const api = createApi({ base: "", token: async () => `token-${signedIn}`, expired, fetch });
+  await expect(api("PUT", "/marks/7", { mark: "want" })).resolves.toEqual({ before: null });
+  expect(used).toEqual(["Bearer token-1", "Bearer token-2"]);
+  expect(expired).not.toHaveBeenCalled();
+});
+
 it("E9: does the same when Firebase has no token to give", async () => {
   const token = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new SignInError("expired")).mockResolvedValue("new");
   const expired = vi.fn(async () => undefined);

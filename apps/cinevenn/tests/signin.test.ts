@@ -227,12 +227,14 @@ describe("opening a link", () => {
 
 it("E9: goes on where the person was, once the link is opened in the same browser", async () => {
   const olive = app.api.join("Olive");
-  const page = await app.open({ as: olive });
+  const page = await app.open({ as: olive, width: 375, height: 667 });
   await shows(page, "Movie 01");
   app.api.break("PUT /marks", { status: 401, error: "sign-in" });
   await press(page, "Want to watch");
   await reads(page, "Sign in again");
-  // Both ways are there, and the address is known.
+  // Both ways are in view, and the address is known.
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  for (const name of ["Sign in", "Email me a link"]) expect(await find(page, "button", name).map((button) => button.getBoundingClientRect().bottom).wait()).toBeLessThanOrEqual(667);
   expect(await valueOf(page, FIELD)).toBe(olive.email);
   app.api.mend();
   await press(page, "Email me a link");

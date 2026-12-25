@@ -45,7 +45,7 @@ export function finishPage({ email, trouble, finish, otherWay }: Options): HTMLE
     "div",
     { class: "column page" },
     el("h1", { tabindex: -1 }, "Almost signed in"),
-    el("p", {}, "Type the email address that got the sign-in link. CineVenn asks because the link was opened in another browser than the one that asked for it."),
+    el("p", {}, `Type the email address that got the sign-in link.${trouble ? "" : " CineVenn asks because the link was opened in another browser than the one that asked for it."}`),
     el(
       "form",
       {
