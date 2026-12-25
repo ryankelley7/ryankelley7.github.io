@@ -1,8 +1,8 @@
 # Spec: CineVenn, first version
 
-Status: the first version is agreed, and live since 2026-12-25. On 2026-12-23 Ryan agreed to this spec and its acceptance tests, as they are in commit `f46afa8`. Earlier that day Ryan chose Cloud Run for the API, and swiping, friends and matches for this version. The acceptance tests in `tests/acceptance/` belong to this spec. The app was called Flix until Ryan chose the name CineVenn that day, because an App Store app already has that name.
+Status: agreed, and the first version is live since 2026-12-25. On 2026-12-23 Ryan agreed to this spec and its acceptance tests, as they are in commit `f46afa8`. Earlier that day Ryan chose Cloud Run for the API, and swiping, friends and matches for this version. The acceptance tests in `tests/acceptance/` belong to this spec. The app was called Flix until Ryan chose the name CineVenn that day, because an App Store app already has that name.
 
-Two additions wait for Ryan's agreement. Ryan asked for both on 2026-12-25: signing in by email (R21, E13 to E17), and a guide that shows how to swipe (R22, E18), after testing the matching between two users on the live app. The agreed acceptance tests stay as they are, and the build's own tests cover both additions.
+On 2026-12-25, after testing the matching between two users on the live app, Ryan asked for two additions: signing in by email (R21, E13 to E17), and a guide that shows how to swipe (R22, E18). Ryan agreed to them that day, as they are in commit `7bcd4cd`. The agreed acceptance tests stay as they are, and the build's own tests cover both additions.
 
 ## Goal
 
