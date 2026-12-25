@@ -6,6 +6,11 @@ import type { Setup } from "./config";
 //
 // While any of it is empty, a production build says that CineVenn isn't open yet and offers no sign-in.
 export const live: Setup = {
-  api: "",
-  firebase: { apiKey: "", authDomain: "", projectId: "", appId: "" },
+  api: "https://cinevenn-api-977005660300.us-east1.run.app",
+  firebase: {
+    apiKey: "AIzaSyAeYimItITYOLWP80LOJ7nm480bU2TXcDw",
+    authDomain: "cinevenn-ffe1e.firebaseapp.com",
+    projectId: "cinevenn-ffe1e",
+    appId: "1:977005660300:web:416c117a20ac58054f53a9",
+  },
 };
