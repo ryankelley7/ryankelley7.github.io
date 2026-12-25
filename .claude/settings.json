@@ -36,9 +36,6 @@
       "Bash(npx *firebase* firestore:*delete*)"
     ],
     "ask": [
-      "Bash(gh pr merge *)",
-      "Bash(gh api *pulls/*/merge*)",
-      "mcp__github__merge_pull_request",
       "Bash(gh api *DELETE*)",
       "Bash(gh api *PUT*rulesets*)",
       "Bash(gh api *rulesets*PUT*)"
