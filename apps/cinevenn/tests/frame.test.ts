@@ -54,7 +54,7 @@ describe("signing in", () => {
     await find(page, "region", "Example").wait();
     await reads(page, "Signing in could not be loaded.", ALERT);
     await find(page, "button", "Reload").wait();
-    expect(await page.$eval('main button[type="submit"]', (button) => (button as HTMLButtonElement).disabled)).toBe(true);
+    expect(await page.$$eval('main button[type="submit"]', (buttons) => buttons.map((button) => (button as HTMLButtonElement).disabled))).toEqual([true, true]);
   });
 
   it("R3: asks for a name of 1 to 30 characters", async () => {

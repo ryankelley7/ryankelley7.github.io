@@ -2,7 +2,7 @@
 
 export interface Person {
   uid: string;
-  /** The name on the Google account, or an empty string. */
+  /** The name on the Google account, or an empty string for someone who has only used links by email. */
   name: string;
   email: string;
 }
@@ -14,12 +14,34 @@ export interface SignIn {
   onChange(listener: () => void): void;
   /** Opens Google's window. Call it straight from a tap, or a phone blocks the window. On the emulators there is no window, and `email` says who signs in. */
   signIn(email?: string): Promise<void>;
+  /** Sends a sign-in link to this email address, which leads back to `back`. */
+  sendLink(email: string, back: string): Promise<void>;
+  /** Signs in with a link that the page was opened with. `email` has to be the address it was sent to. */
+  openLink(email: string, link: string): Promise<void>;
   signOut(): Promise<void>;
   /** A token that proves to the API who is asking. Rejects with a SignInError. */
   token(): Promise<string>;
 }
 
-export type SignInProblem = "expired" | "offline" | "blocked" | "closed" | "failed";
+export type SignInProblem =
+  | "expired"
+  | "offline"
+  /** Google's window could not open, or closed before the end. */
+  | "blocked"
+  | "closed"
+  /** Google is refused for this address, which signs in by email. */
+  | "use-link"
+  /** This is no email address. */
+  | "address"
+  /** Firebase sends no more emails for now. */
+  | "limit"
+  /** Links by email are switched off in the Firebase project. */
+  | "off"
+  /** The link was sent to another address. */
+  | "other-address"
+  /** The link has expired, was used already or is incomplete. */
+  | "dead-link"
+  | "failed";
 
 export class SignInError extends Error {
   constructor(

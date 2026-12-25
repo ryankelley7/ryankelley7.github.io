@@ -1,4 +1,4 @@
-// The real sign-in: Firebase Authentication with a Google account. main.ts loads this file only after
+// The real sign-in: Firebase Authentication with a Google account or a link by email. main.ts loads this file only after
 // the page has been drawn, because it brings all of Firebase with it. Nothing else imports Firebase.
 
 import { FirebaseError, initializeApp } from "firebase/app";
@@ -9,7 +9,9 @@ import {
   indexedDBLocalPersistence,
   initializeAuth,
   onAuthStateChanged,
+  sendSignInLinkToEmail,
   signInWithCredential,
+  signInWithEmailLink,
   signInWithPopup,
   signOut,
 } from "firebase/auth";
@@ -23,6 +25,16 @@ const PROBLEMS: Record<string, SignInProblem> = {
   "auth/popup-closed-by-user": "closed",
   "auth/user-cancelled": "closed",
   "auth/cancelled-popup-request": "closed",
+  "auth/account-exists-with-different-credential": "use-link",
+  "auth/email-already-in-use": "use-link",
+  "auth/invalid-email": "address",
+  "auth/missing-email": "address",
+  "auth/invalid-recipient-email": "address",
+  "auth/too-many-requests": "limit",
+  "auth/quota-exceeded": "limit",
+  "auth/operation-not-allowed": "off",
+  "auth/expired-action-code": "dead-link",
+  "auth/invalid-action-code": "dead-link",
   // The account was signed out everywhere, disabled or deleted since this browser signed in.
   "auth/user-token-expired": "expired",
   "auth/user-disabled": "expired",
@@ -72,6 +84,24 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
         await signInWithPopup(auth, google);
       } catch (error) {
         throw problem(error);
+      }
+    },
+
+    async sendLink(email, back) {
+      try {
+        await sendSignInLinkToEmail(auth, email, { url: back, handleCodeInApp: true });
+      } catch (error) {
+        throw problem(error);
+      }
+    },
+
+    async openLink(email, link) {
+      try {
+        await signInWithEmailLink(auth, email, link);
+      } catch (error) {
+        const known = problem(error);
+        // Here Firebase's "invalid email" means that the link was sent to another address.
+        throw known.problem === "address" ? new SignInError("other-address", { cause: error }) : known;
       }
     },
 

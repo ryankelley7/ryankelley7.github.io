@@ -4,6 +4,8 @@
 import { type Person, type SignIn, SignInError, type SignInProblem } from "../src/signin";
 
 const KEY = "cinevenn-test-person";
+/** Before the address of someone who signed in with a link, and so has no name. */
+const NAMELESS = "link:";
 
 declare global {
   interface Window {
@@ -11,10 +13,14 @@ declare global {
     signInTest: {
       /** The sign-in stops being valid, as when the account was signed out everywhere. */
       expire: () => void;
-      /** The next attempt to sign in fails this way. */
+      /** The next attempt to sign in or to send a link fails this way. */
       fail: (problem: SignInProblem) => void;
       /** For every attempt to sign in: whether it came straight from a tap, as phones ask for. */
       fromTap: boolean[];
+      /** Every link that was sent: to whom, and where it leads back to. See `linkFor` in signin.test.ts. */
+      sent: { email: string; back: string }[];
+      /** Keeps back every answer from now on, until what this returns is called. */
+      hold: () => () => void;
     };
   }
 }
@@ -22,9 +28,17 @@ declare global {
 export async function createSignIn(): Promise<SignIn> {
   const listeners: (() => void)[] = [];
   const changed = () => listeners.forEach((listener) => listener());
-  const read = () => localStorage.getItem(KEY);
+  const read = () => localStorage.getItem(KEY)?.replace(NAMELESS, "") ?? null;
   let failure: SignInProblem | null = null;
   const fromTap: boolean[] = [];
+  const sent: { email: string; back: string }[] = [];
+  let held: Promise<void> | undefined;
+  /** Fails when a test asked for that. */
+  const failing = () => {
+    const problem = failure;
+    failure = null;
+    if (problem) throw new SignInError(problem);
+  };
 
   window.signInTest = {
     expire: () => {
@@ -33,23 +47,42 @@ export async function createSignIn(): Promise<SignIn> {
     },
     fail: (problem) => (failure = problem),
     fromTap,
+    sent,
+    hold: () => {
+      let release = () => undefined as void;
+      held = new Promise<void>((resolve) => (release = resolve));
+      return release;
+    },
   };
   addEventListener("storage", ({ key }) => key === KEY && changed());
 
   return {
     get person(): Person | null {
       const email = read();
-      return email === null ? null : { uid: email, email, name: email.split("@")[0] ?? "" };
+      return email === null ? null : { uid: email, email, name: localStorage.getItem(KEY)?.startsWith(NAMELESS) ? "" : (email.split("@")[0] ?? "") };
     },
     onChange: (listener) => void listeners.push(listener),
     async signIn(email = "") {
       // Chrome counts a tap for seconds, and a phone doesn't. `window.event` is there only while the page
       // is still handling the tap itself, so it can't have waited for anything.
       fromTap.push(navigator.userActivation.isActive && window.event !== undefined);
-      const problem = failure;
-      failure = null;
-      if (problem) throw new SignInError(problem);
+      failing();
       localStorage.setItem(KEY, email);
+      changed();
+    },
+    async sendLink(email, back) {
+      await held;
+      failing();
+      sent.push({ email, back });
+    },
+    async openLink(email, link) {
+      await held;
+      failing();
+      // The code of a made-up link is the address it was sent to.
+      const code = new URL(link).searchParams.get("oobCode");
+      if (code === "used") throw new SignInError("dead-link");
+      if (code !== email) throw new SignInError("other-address");
+      localStorage.setItem(KEY, NAMELESS + email);
       changed();
     },
     async signOut() {

@@ -9,7 +9,7 @@ const STEPS = [
 ] as const;
 
 /** What someone who isn't signed in sees. It asks for no data, so it shows at once. */
-export function welcomePage(options: { invited: boolean; control: Child }): HTMLElement {
+export function welcomePage(options: { invited: boolean; trouble: Child; control: Child }): HTMLElement {
   return el(
     "div",
     { class: "welcome" },
@@ -18,7 +18,8 @@ export function welcomePage(options: { invited: boolean; control: Child }): HTML
       { class: "column welcome-top" },
       el("h1", { class: "brand", tabindex: -1 }, appMark(), "CineVenn"),
       el("p", { class: "lead" }, "Find a movie that you and your friends all want to watch, and none of you has seen."),
-      options.invited && el("p", { class: "invited" }, el("strong", {}, "A friend invited you."), " Sign in with Google to see who, and to connect with them."),
+      options.invited && el("p", { class: "invited" }, el("strong", {}, "A friend invited you."), " Sign in to see who, and to connect with them."),
+      options.trouble,
       options.control,
       !options.invited && el("p", { class: "small" }, "CineVenn is by invitation. To join, open a friend's invite link."),
     ),

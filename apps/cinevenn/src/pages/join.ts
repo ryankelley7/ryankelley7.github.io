@@ -6,7 +6,7 @@ const LONGEST = 30;
 
 interface Options {
   api: Api;
-  /** The name on the Google account. */
+  /** The name on the Google account, or an empty string without one. */
   suggested: string;
   invite: { code: string; from: Invite } | null;
   joined: (me: Me) => void;
