@@ -375,16 +375,15 @@
     }
 
     .guide .hand,
-    .guide-foot p,
-    .movie-card:has(.guide) .overview-box {
+    .guide-foot p {
       display: none;
     }
   }
 
-  /* On a small phone a long description leaves no room for the hand. */
+  /* On a small phone the guide needs the room of the description, which comes back when it goes. */
   @container stage (height < 22rem) {
-    .movie-card:has(.guide) .overview {
-      -webkit-line-clamp: 1;
+    .movie-card:has(.guide) .overview-box {
+      display: none;
     }
   }
 }
