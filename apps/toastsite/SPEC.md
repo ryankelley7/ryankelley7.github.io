@@ -4,7 +4,7 @@
 
 Ryan Kelley gets a live personal website at `https://ryankelley7.github.io/` that is the front door to everything he builds. It is a personal site first and a resume for recruiters second: a visitor (friend, collaborator or recruiter) should leave curious about Ryan and interested in working with him. Adding a project later means adding one file, not changing code.
 
-Since milestone one, NYC Public Golf runs at its own path on this site, `https://ryankelley7.github.io/nyc-golf/`, deployed from `apps/nyc-golf/` in this repo, and its row in the Projects section links to it. Ryan checked the live app on his phone before asking for the link, on 2026-12-17. CineVenn runs at `https://ryankelley7.github.io/cinevenn/`, deployed from `apps/cinevenn/`, and has a row of its own. Ryan tried the live app with a second person before asking for that, on 2026-12-25.
+Since milestone one, NYC Public Golf runs at its own path on this site, `https://ryankelley7.github.io/nyc-golf/`, deployed from `apps/nyc-golf/` in this repo, and its row in the Projects section links to it. Ryan checked the live app on his phone before asking for the link, on 2026-12-17. CineVenn runs at `https://ryankelley7.github.io/cinevenn/`, deployed from `apps/cinevenn/`, and has a row of its own. Ryan tested the matching between two users on the live app before asking for that, on 2026-12-25.
 
 ## Requirements
 
