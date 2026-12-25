@@ -8,8 +8,9 @@ import type { Session, View } from "../session";
 type List = "want" | "seen" | "bothSeen";
 
 export function friendPage(session: Session, id: string): View {
-  const known = session.me.friends.find((friend) => friend.id === id);
-  const title = el("h1", { tabindex: -1 }, known?.name ?? "Friend");
+  /** Their name, once the page knows it. */
+  let called = session.me.friends.find((friend) => friend.id === id)?.name;
+  const title = el("h1", { tabindex: -1 }, called ?? "Friend");
   const part = el("div", { class: "stack" });
   const page = el("div", { class: "column page" }, el("a", { href: "#/friends", class: "back" }, "All friends"), title, part);
   let list: List = "want";
@@ -18,6 +19,7 @@ export function friendPage(session: Session, id: string): View {
 
   function show(friend: Friend): void {
     const { name } = friend;
+    called = name;
     title.textContent = name;
     document.title = `${name} – CineVenn`;
     const lists: [List, string, string, Movie[]][] = [
@@ -47,7 +49,7 @@ export function friendPage(session: Session, id: string): View {
   }
 
   function gone(): void {
-    put(part, el("p", {}, known ? `${known.name} is no longer one of your friends.` : "This is not one of your friends."));
+    put(part, el("p", {}, called ? `${called} is no longer one of your friends.` : "This is not one of your friends."));
   }
 
   const load = () =>
@@ -73,7 +75,7 @@ export function friendPage(session: Session, id: string): View {
       movies: (friend) => (friend ? [...friend.want, ...friend.seen] : []),
     });
   return {
-    title: known?.name ?? "Friend",
+    title: called ?? "Friend",
     content: [page],
     ready: load(),
     update: () => void load(),

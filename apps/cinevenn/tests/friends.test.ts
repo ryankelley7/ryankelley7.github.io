@@ -584,6 +584,20 @@ describe("a change that takes its time", () => {
     await reads(page, "Cleo is no longer one of your friends.");
   });
 
+  it("R12: names them too when their page opened before the page knew them", async () => {
+    const { olive, page, release } = await begin(removal, DOWN);
+    app.api.connect(olive, app.api.people[2] as Person);
+    // Removing Ben fails, and the answer to who is left takes its time.
+    const answer = app.api.hold("GET /me");
+    release();
+    await reads(page, "Ben could not be removed.");
+    await open(page, "#/friends/cleo");
+    await find(page, "button", "Remove Cleo").wait();
+    olive.friends.delete("cleo");
+    answer();
+    await reads(page, "Cleo is no longer one of your friends.");
+  });
+
   it("R12: is done before the friend's page shows anything once more", async () => {
     const { page, release } = await begin(removal);
     await go(page, "Friends");
