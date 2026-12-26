@@ -57,8 +57,9 @@ describe("the built page", () => {
     expect(text(only(".css"))).not.toContain("@import");
   });
 
-  it("carries the font's licence beside the font", () => {
-    expect(text("assets/newsreader-OFL.txt")).toBe(readFileSync(`${root}../../shared/fonts/newsreader-OFL.txt`, "utf8"));
+  it("has the app's own title font and no other, with its licence beside it", () => {
+    expect(only(".woff2")).toMatch(/^assets\/barlow-condensed-/);
+    expect(text("assets/barlow-condensed-OFL.txt")).toBe(readFileSync(`${root}src/fonts/barlow-condensed-OFL.txt`, "utf8"));
   });
 
   it("adds at most 60 KB for the shared style and the landscape, compressed", () => {

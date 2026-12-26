@@ -313,7 +313,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       renderNotices();
       const viewing = group?.viewing ?? null;
       const totals = progress(COURSES, shown());
-      playedEl.innerHTML = `${totals.played} of ${totals.total} played <span class="percent">${totals.percent}% of the list</span>`;
+      playedEl.innerHTML = `<span class="plate">${totals.played}</span> <span>of ${totals.total} played</span> <span class="percent">${totals.percent}% of the list</span>`;
       for (const { course, item } of wall) item.classList.toggle("played", entryOf(shown(), course.id).played);
       const wallText = lookingAround ? TEXT.wallLooking : TEXT.wall;
       part("wall-note").textContent = viewing
@@ -468,7 +468,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       const label = `${region} ${played}/${inRegion.length}`;
       return chipHtml("region", region, label, state.region === region, REGION_COLORS[region]);
     });
-    return [chipHtml("region", "all", "All regions", state.region === "all", "--accent"), ...chips].join("");
+    return [chipHtml("region", "all", "All regions", state.region === "all", "--region-all"), ...chips].join("");
   }
 
   function toggleHtml(course: Course, entry: CourseEntry): string {
@@ -516,16 +516,16 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
 
   function tableHtml(list: Trip[], form: FormValues): string {
     const rows = list
-      .map((course) => {
+      .map((course, index) => {
         const entry = entryOf(shown(), course.id);
         const open = state.open === course.id;
-        const row = `<tr class="course">
+        const row = `<tr class="course${index % 2 ? " mown" : ""}">
           <td class="rank">${course.rank}</td>
           <th scope="row"><div class="cell-name">${logoSlot(course)}<div>${nameHtml(course, open)}<span class="town">${esc(course.town)} · ${esc(course.access)}</span>${friendsHtml(course)}</div></div></th>
-          <td><div class="cell-drive">${formatDrive(course.range)}</div></td>
-          <td>${costHtml(course)}</td>
-          <td>${dash(course.yards)}</td>
-          <td>${slopeHtml(course.slope)}</td>
+          <td class="figure"><div class="cell-drive">${formatDrive(course.range)}</div></td>
+          <td class="figure">${costHtml(course)}</td>
+          <td class="figure">${dash(course.yards)}</td>
+          <td class="figure">${slopeHtml(course.slope)}</td>
           <td><div class="cell-record"><span class="record">${esc(recordSummary(entry))}</span>${toggleHtml(course, entry)}</div></td>
         </tr>`;
         return open ? `${row}<tr class="detail"><td colspan="${SORT_KEYS.length}">${detailsHtml(course, entry, form)}</td></tr>` : row;
@@ -900,7 +900,7 @@ function shellHtml(): string {
     <div class="page column">
       <div data-part="notices"></div>
       <div data-part="viewing" hidden></div>
-      <section class="progress" aria-labelledby="played-heading">
+      <section class="progress board" aria-labelledby="played-heading">
         <h2 class="serif" id="played-heading" data-part="played"></h2>
         <ul class="wall" data-part="wall" aria-hidden="true"></ul>
         <p class="small" data-part="wall-note"></p>

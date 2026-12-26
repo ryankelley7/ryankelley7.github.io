@@ -180,7 +180,7 @@ describe("course list", () => {
       "Hudson Valley 0/9",
     ]);
     expect(all('[data-action="region"] .dot').map((dot) => dot.getAttribute("style"))).toEqual(
-      ["accent", "region-long-island", "region-new-jersey", "region-nyc", "region-connecticut", "region-hudson-valley"].map(
+      ["region-all", "region-long-island", "region-new-jersey", "region-nyc", "region-connecticut", "region-hudson-valley"].map(
         (name) => `background: var(--${name})`,
       ),
     );
