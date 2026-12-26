@@ -2,6 +2,8 @@
 
 The look every app on this site starts from: colours in a light and a dark theme, type, the header with the light and dark switch, and buttons, chips, fields, cards and notices. An app takes these in instead of keeping its own copy, so a change here changes every app. An app that needs none of it can leave it out.
 
+An app may have a look of its own on top of these parts, when Ryan asks for one: see "A look of its own" below. The home page has the look defined here. NYC Public Golf and CineVenn each have their own.
+
 It is plain CSS and JavaScript with no build step and no dependencies. `apps/toastsite/scripts/verify` tests, typechecks and lints it, and a change here makes the root `scripts/verify` check every app.
 
 | File | What it holds |
@@ -61,6 +63,20 @@ Use the variables, never the values. Each one has a light and a dark value, defi
 Text has a contrast of at least 4.5:1 on what is behind it in both themes, and control edges and focus rings at least 3:1. `apps/toastsite/tests/shared.test.ts` computes this from the values.
 
 Add a colour to an app only when none here fits. Define it once in the app's own stylesheet, as `--name: light-dark(#light, #dark)`. Test its contrast with `contrast()`, and that nothing else writes a colour out with `colorLiterals()`. If a second app needs it, move it here.
+
+## A look of its own
+
+An app with its own look still imports `base.css` and `controls.css`, so it keeps the header, the switch and the controls, how they behave and their sizes. In its own stylesheet, imported after these two, it:
+
+- gives the variables above its own values, still as `--name: light-dark(#light, #dark)`. Every rule here follows them. Its tests check the contrasts listed above for its own values, because the tests here only know the ones in `base.css`.
+- restyles a control by its class where a colour isn't enough.
+- declares its own title font, if it has one, and sets `--font-serif` to it. The font's file and licence go in the app's folder, and `vite.config.ts` names them, which also leaves Newsreader out of the build:
+
+```ts
+sharedStyle({ app: 'My App', font: { file: 'my-font', licence: new URL('./src/fonts/my-font-OFL.txt', import.meta.url) } })
+```
+
+`file` is how the name of the font's `woff2` file starts. That file is preloaded, so name the one the top of the page uses.
 
 ## Type and layout
 

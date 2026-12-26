@@ -2,6 +2,7 @@
 // header, the controls and the light and dark switch on a page made of nothing but those files.
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Page } from 'puppeteer-core';
 import { headerHtml, inlineScript } from 'shared/html.js';
 import { colorLiterals, contrast, parseColors } from 'shared/colors.js';
@@ -330,4 +331,40 @@ test('the Vite plugin puts the script in the head as a plain script, preloads th
   expect(tags[1]).toHaveProperty('attrs.href', '/example/assets/newsreader-a1b2.woff2');
   // The dev server has no bundle, and its page still has the script and the header.
   expect(plugin.transformIndexHtml(page, {}).tags).toHaveLength(1);
+});
+
+describe("an app's own title font", () => {
+  const font = { file: 'own-font', licence: new URL('fonts/newsreader-OFL.txt', sharedDirectory) };
+  const baseCss = fileURLToPath(new URL('base.css', sharedDirectory));
+  const css = sharedFile('base.css');
+
+  test('is preloaded in place of Newsreader', () => {
+    const plugin = sharedStyle({ app: 'Example', font });
+    plugin.configResolved({ base: '/example/' });
+    const bundle = { 'assets/newsreader-a1b2.woff2': {}, 'assets/own-font-a1b2.woff': {}, 'assets/own-font-a1b2.woff2': {} };
+    const { tags } = plugin.transformIndexHtml('<body></body>', { bundle });
+    expect(tags).toHaveLength(2);
+    expect(tags[1]).toHaveProperty('attrs.href', '/example/assets/own-font-a1b2.woff2');
+  });
+
+  test('takes Newsreader, and nothing else, out of base.css', () => {
+    const { code = '' } = sharedStyle({ app: 'Example', font }).transform(css, baseCss) ?? {};
+    expect(code).not.toContain('@font-face');
+    expect(code).not.toContain('.woff2');
+    expect(parseColors(code)).toEqual(parseColors(css));
+    expect(css.length - code.length).toBe(/@font-face\s*\{[^}]*\}/.exec(css)?.[0].length);
+  });
+
+  test('leaves other stylesheets alone, and base.css too when the app names no font', () => {
+    expect(sharedStyle({ app: 'Example', font }).transform(css, '/app/src/base.css')).toBeUndefined();
+    expect(sharedStyle({ app: 'Example' }).transform(css, baseCss)).toBeUndefined();
+  });
+
+  test('has its licence put in the build under its own name', () => {
+    const files: { fileName: string; source: string }[] = [];
+    const emitFile = (file: { type: 'asset'; fileName: string; source: string }) => files.push(file);
+    const licence = new URL('README.md', sharedDirectory);
+    sharedStyle({ app: 'Example', font: { file: 'own-font', licence } }).generateBundle.call({ emitFile });
+    expect(files).toEqual([{ type: 'asset', fileName: 'assets/README.md', source: sharedFile('README.md') }]);
+  });
 });
