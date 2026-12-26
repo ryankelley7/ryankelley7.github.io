@@ -234,6 +234,33 @@ describe("the look", () => {
     await page.browserContext().close();
   });
 
+  it.each([320, 360, 393])("keeps every course's name clear of its rank at %i px wide, also when the text is larger", async (width) => {
+    const page = await open(width);
+    for (const size of ["16px", "20px", "24px"]) {
+      const covered = await page.evaluate((fontSize) => {
+        document.documentElement.style.fontSize = fontSize;
+        return [...document.querySelectorAll("li.card")].flatMap((card) => {
+          const [name, rank] = [card.querySelector(".name") as Element, card.querySelector(".rank") as Element];
+          const words = document.createRange();
+          words.selectNodeContents(name);
+          return words.getBoundingClientRect().right > rank.getBoundingClientRect().left ? [name.textContent] : [];
+        });
+      }, size);
+      expect(covered, size).toEqual([]);
+    }
+    await page.browserContext().close();
+  });
+
+  it("keeps the played button's size when it is pressed", async () => {
+    const page = await open(393);
+    const width = () => page.$eval("button.toggle", (button) => button.getBoundingClientRect().width);
+    const before = await width();
+    await page.click("button.toggle");
+    await page.waitForSelector("button.toggle[aria-label^=Played]");
+    expect(await width()).toBe(before);
+    await page.browserContext().close();
+  });
+
   it("keeps an open course and a half-typed round when the theme is switched", async () => {
     const page = await open(393);
     await page.click("button.name");

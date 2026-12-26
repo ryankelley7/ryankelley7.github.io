@@ -9,7 +9,12 @@ const agentWorktrees = fileURLToPath(new URL("./.claude/worktrees/", import.meta
 export default defineConfig(({ command }) => ({
   // GitHub Pages serves the app at https://ryankelley7.github.io/nyc-golf/, so assets load from under that path.
   base: "/nyc-golf/",
-  plugins: [sharedStyle({ app: "NYC Public Golf" })],
+  plugins: [
+    sharedStyle({
+      app: "NYC Public Golf",
+      font: { file: "barlow-condensed", licence: new URL("./src/fonts/barlow-condensed-OFL.txt", import.meta.url) },
+    }),
+  ],
   // Whether this is a build, not the dev server. Vite's own PROD flag follows NODE_ENV instead, which the
   // dev server can also run with. src/auth/config.ts keeps the dev server off the live Firebase project.
   define: { __BUILT__: JSON.stringify(command === "build") },

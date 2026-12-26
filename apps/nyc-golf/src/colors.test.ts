@@ -1,5 +1,6 @@
 import { colorLiterals, contrast, parseColors } from "shared/colors.js";
 import baseCss from "shared/base.css?raw";
+import controlsCss from "shared/controls.css?raw";
 import { describe, expect, it } from "vitest";
 import colorsCss from "./colors.css?raw";
 import { REGION_COLORS } from "./regions";
@@ -14,26 +15,48 @@ describe.each(["light", "dark"] as const)("in the %s theme", (theme) => {
     return value;
   };
 
+  // What shared/README.md promises for the shared colours, which this app gives values of its own.
+  it.each([
+    ["text", ["bg", "card", "stripe"]],
+    ["muted", ["bg", "card", "stripe", "band"]],
+    ["accent", ["bg", "card", "stripe"]],
+    ["on-accent", ["accent"]],
+    ["error-text", ["error-bg", "bg", "card"]],
+    ["warning-text", ["warning-bg"]],
+  ])("%s has a contrast of at least 4.5:1 on %s", (text, behind) => {
+    for (const surface of behind) expect(contrast(color(text), color(surface)), surface).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(["edge", "accent", "text"])("%s, as a control's edge or a focus ring, has a contrast of at least 3:1 everywhere", (line) => {
+    for (const surface of ["bg", "card", "stripe", "error-bg", "warning-bg"]) {
+      expect(contrast(color(line), color(surface)), surface).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it.each([
     ["the title and intro at the top of the sky", "text", "sky-top"],
     ["the title and intro at the bottom of the sky", "text", "sky-bottom"],
     ["initials on a logo tile", "accent", "tile-initials"],
-    ["initials on the wall before the course is played", "muted", "bg"],
+    ["words on the scoreboard, the header and the table's head", "board-text", "board"],
+    ["secondary words there, and initials before the course is played", "board-muted", "board"],
+    ["a number on its plate, and initials once the course is played", "plate-text", "plate"],
+    ["the chosen filter", "on-pin", "pin"],
   ])("%s have a contrast of at least 4.5:1", (_, text, background) => {
     expect(contrast(color(text), color(background))).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each([
-    ["the ring around a played logo, on the page", "accent", "bg"],
+    ["the ring around a played logo, and a focus ring, on the scoreboard", "pin", "board"],
+    ["a number's plate, on the scoreboard", "plate", "board"],
     ["a slope bar, on a card", "accent", "card"],
-    ["a slope bar, in the table", "accent", "bg"],
+    ["a slope bar, in every other row of the table", "accent", "stripe"],
     ["the filled part of a slope bar, on the rest of it", "accent", "rule"],
   ])("%s has a contrast of at least 3:1", (_, mark, background) => {
     expect(contrast(color(mark), color(background))).toBeGreaterThanOrEqual(3);
   });
 
-  it.each(Object.entries(REGION_COLORS))("%s's dot has a contrast of at least 3:1 on its chip", (_, name) => {
-    expect(contrast(color(name.slice(2)), color("card"))).toBeGreaterThanOrEqual(3);
+  it.each([...Object.entries(REGION_COLORS), ["All regions", "--region-all"]])("%s's flag has a contrast of at least 3:1 on its chip, chosen or not", (_, name) => {
+    for (const chip of ["card", "pin"]) expect(contrast(color(name.slice(2)), color(chip)), chip).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -42,8 +65,11 @@ describe("the app's own colours", () => {
     for (const tile of ["tile-light", "tile-dark"]) expect(own.light[tile]).toBe(own.dark[tile]);
   });
 
-  it("do not redefine a shared one", () => {
-    expect(Object.keys(own.light).filter((name) => name in shared.light)).toEqual([]);
+  it("give every shared colour but those of the notices a value of its own, and define none twice", () => {
+    const kept = Object.keys(shared.light).filter((name) => own.light[name] === undefined);
+    expect(kept).toEqual(["error-bg", "error-text", "warning-bg", "warning-text"]);
+    const names = [...colorsCss.matchAll(/^\s*--([\w-]+):/gm)].map(([, name]) => name);
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it("are named nowhere but in colors.css", () => {
@@ -61,7 +87,7 @@ describe("the app's own colours", () => {
 
   it("are all used, and every one used is defined", () => {
     const sources = import.meta.glob<string>(["./*.{ts,css}", "!./*.test.ts"], { eager: true, query: "?raw", import: "default" });
-    const text = Object.values(sources).join("\n");
+    const text = [...Object.values(sources), controlsCss].join("\n");
     const defined = [...colorsCss.matchAll(/^\s*--([\w-]+):/gm)].map(([, name = ""]) => name);
     const known = new Set([...defined, ...[...baseCss.matchAll(/--([\w-]+):/g)].map(([, name = ""]) => name)]);
     for (const name of defined) expect(text.split(new RegExp(`--${name}(?![\\w-])`)).length, name).toBeGreaterThan(2);

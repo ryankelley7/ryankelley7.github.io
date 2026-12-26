@@ -6,7 +6,7 @@ Ryan Kelley's personal site and the apps it links to, all served from https://ry
 - `apps/nyc-golf/`: NYC Public Golf, served at `/nyc-golf/`.
 - `apps/cinevenn/`: CineVenn, which finds a movie that a group of friends all want to watch, served at `/cinevenn/`. Its API, in Go, runs on Google Cloud Run.
 
-Their common look, with its light and dark themes, is in `shared/`. `shared/README.md` describes it.
+The parts they share, such as the header, the light and dark themes and the controls, are in `shared/`. The home page uses its look as it is, and an app can set its own on top. `shared/README.md` describes both.
 
 ## Verify
 
