@@ -2,7 +2,7 @@
 
 The look every app on this site starts from: colours in a light and a dark theme, type, the header with the light and dark switch, and buttons, chips, fields, cards and notices. An app takes these in instead of keeping its own copy, so a change here changes every app. An app that needs none of it can leave it out.
 
-An app may have a look of its own on top of these parts, when Ryan asks for one: see "A look of its own" below. The home page has the look defined here. NYC Public Golf and CineVenn each have their own.
+An app may have a look of its own on top of these parts, when Ryan asks for one: see "A look of its own" below. The home page has the look defined here.
 
 It is plain CSS and JavaScript with no build step and no dependencies. `apps/toastsite/scripts/verify` tests, typechecks and lints it, and a change here makes the root `scripts/verify` check every app.
 
