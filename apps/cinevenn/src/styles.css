@@ -1,9 +1,23 @@
-/* This app's own layout. Its colours are in colors.css, and everything the site's apps have in
-   common (base text, header, buttons, chips, fields, cards, notices) is in shared/.
+/* This app's own layout and its classic movie theater look. Its colours are in colors.css. The parts
+   it starts from (base text, header, buttons, chips, fields, cards, notices) are in shared/.
    Phone first: a larger screen gets the bar at the top. A phone on its side is as wide as that, but
    not as high. swipe.css and welcome.css hold what only those pages need. */
 
+/* Narrow capitals, like the letters that are put up on a theater's sign. */
+@font-face {
+  font-family: 'Bebas Neue';
+  src: url('./fonts/bebas-neue-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
+  --font-serif: 'Bebas Neue', 'Oswald', 'Haettenschweiler', 'Arial Narrow', sans-serif;
+  /* Folds of a velvet curtain */
+  --folds: repeating-linear-gradient(90deg, var(--velvet) 0, var(--velvet-fold) 0.75rem, var(--velvet) 1.5rem);
+  /* A row of bulbs in a border of 0.625rem, around whatever is inside it */
+  --bulbs: radial-gradient(circle, var(--gold) 0.125rem, var(--clear) 0.1875rem) 0 0 / 0.625rem 0.625rem round border-box, linear-gradient(var(--velvet), var(--velvet)) border-box;
   --column: 44rem;
   --bar-h: 3.5rem;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -21,6 +35,32 @@ body {
   flex-direction: column;
   min-height: 100vh;
   min-height: 100svh;
+}
+
+/* The shared header is the curtain above the stage. Whatever is in it takes the colours that show on velvet. */
+.site-header {
+  --text: var(--velvet-text);
+  --muted: var(--velvet-muted);
+  --accent: var(--gold);
+
+  position: relative;
+  z-index: 4;
+  border-bottom: 0;
+  background: var(--folds);
+  /* The switch inherits its colour, which the body has worked out already. */
+  color: var(--text);
+}
+
+/* Its scalloped hem hangs over the page. */
+.site-header::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 0.375rem;
+  background: radial-gradient(ellipse 50% 100% at 50% 0, var(--velvet) 90%, var(--clear)) 0 0 / 1.5rem 100% round;
+  content: '';
+  pointer-events: none;
 }
 
 main {
@@ -107,8 +147,20 @@ section > :empty {
 }
 
 h1 {
-  font-size: clamp(1.875rem, 1.5rem + 1.6vw, 2.5rem);
+  font-size: clamp(2rem, 1.6rem + 1.6vw, 2.75rem);
+  letter-spacing: 0.03em;
   overflow-wrap: anywhere;
+}
+
+/* A page's title is a lit sign with bulbs around it. */
+.page h1 {
+  padding: 0.375rem 0.75rem 0.25rem;
+  border: 0.625rem solid var(--clear);
+  border-radius: 0.375rem;
+  background: linear-gradient(var(--board), var(--board)) padding-box, var(--bulbs);
+  box-shadow: 0 0 1.5rem var(--glow);
+  color: var(--board-text);
+  text-align: center;
 }
 
 /* Only the page puts the focus on a heading, to say where the person is now. */
@@ -119,9 +171,10 @@ h1:focus,
 
 h2 {
   font-family: var(--font-serif);
-  font-size: 1.5rem;
-  font-weight: 500;
-  line-height: 1.2;
+  font-size: 1.75rem;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
 }
 
 h3 {
@@ -284,6 +337,11 @@ form.buttons {
 }
 
 .movie-title {
+  font-family: var(--font-serif);
+  font-size: 1.375rem;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
   overflow-wrap: anywhere;
 }
 
@@ -369,13 +427,13 @@ form.buttons {
 }
 
 .mark[aria-pressed='true'][data-kind='seen'] {
-  background: var(--warning-bg);
-  color: var(--warning-text);
+  background: var(--seen-bg);
+  color: var(--seen);
 }
 
 .mark[aria-pressed='true'][data-kind='no'] {
-  background: var(--error-bg);
-  color: var(--error-text);
+  background: var(--no-bg);
+  color: var(--no);
 }
 
 .saving .marks {
@@ -485,6 +543,28 @@ form.buttons {
   min-height: 44px;
 }
 
+/* A match is a ticket, with a notch in each side and a line to tear along. */
+.tickets .movies {
+  gap: 0.75rem;
+}
+
+.tickets .movie {
+  --notches: radial-gradient(circle at 0 50%, var(--clear) 0.5625rem, var(--text) 0.625rem) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, var(--clear) 0.5625rem, var(--text) 0.625rem) 100% 0 / 51% 100% no-repeat;
+
+  padding: 0.875rem 1.25rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: var(--ticket);
+  -webkit-mask: var(--notches);
+  mask: var(--notches);
+}
+
+.tickets .movie-text {
+  align-self: stretch;
+  padding-left: 0.875rem;
+  border-left: 2px dashed var(--edge);
+}
+
 /* Windows over the page */
 
 .dialog {
@@ -493,8 +573,8 @@ form.buttons {
   padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--rule);
-  border-radius: 14px;
+  border: 2px solid var(--gold);
+  border-radius: 0.375rem;
   background: var(--card);
   color: var(--text);
 }
@@ -590,6 +670,21 @@ form.buttons {
 
   .marks {
     grid-column: 3;
+  }
+}
+
+/* Paper leaves out backgrounds too, and letters made for velvet are too pale without it. */
+@media print {
+  .site-header {
+    --text: var(--board-text);
+    --muted: var(--board-text);
+
+    background: none;
+    color: var(--board-text);
+  }
+
+  .site-header::after {
+    display: none;
   }
 }
 

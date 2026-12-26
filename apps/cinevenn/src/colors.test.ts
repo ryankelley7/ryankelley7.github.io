@@ -4,21 +4,35 @@ import { describe, expect, it } from "vitest";
 import icon from "../public/icon.svg?raw";
 import colorsCss from "./colors.css?raw";
 
-const shared = parseColors(baseCss);
+const [shared, own] = [parseColors(baseCss), parseColors(colorsCss)];
 const styles = import.meta.glob<string>(["./*.css", "!./colors.css"], { eager: true, query: "?raw", import: "default" });
 const code = import.meta.glob<string>(["./**/*.ts", "!./**/*.test.ts"], { eager: true, query: "?raw", import: "default" });
 const page = import.meta.glob<string>("../index.html", { eager: true, query: "?raw", import: "default" });
 
 describe.each(["light", "dark"] as const)("in the %s theme", (theme) => {
-  const color = (name: string) => shared[theme][name] ?? "";
+  const color = (name: string) => own[theme][name] ?? shared[theme][name] ?? "";
 
   it.each([
+    ["words on the page", "text", "bg"],
+    ["words on a card", "text", "card"],
+    ["words on a ticket", "text", "ticket"],
+    ["secondary words on the page", "muted", "bg"],
+    ["secondary words on a card", "muted", "card"],
+    ["secondary words on a ticket", "muted", "ticket"],
+    ["links on the page", "accent", "bg"],
+    ["links on a card", "accent", "card"],
+    ["links on a ticket", "accent", "ticket"],
+    ["the chosen filter", "bg", "text"],
+    ["the header", "velvet-text", "velvet"],
+    ["the header's link", "velvet-muted", "velvet"],
+    ["the name on the welcome page", "gold", "velvet"],
+    ["the letters on a sign", "board-text", "board"],
     ["the pressed mark Want to watch", "on-accent", "accent"],
-    ["the pressed mark Seen", "warning-text", "warning-bg"],
-    ["the pressed mark Not interested", "error-text", "error-bg"],
+    ["the pressed mark Seen", "seen", "seen-bg"],
+    ["the pressed mark Not interested", "no", "no-bg"],
     ["the card's stamps", "accent", "card"],
-    ["the card's stamps", "warning-text", "card"],
-    ["the card's stamps", "error-text", "card"],
+    ["the card's stamps", "seen", "card"],
+    ["the card's stamps", "no", "card"],
     ["the pages in the bar", "muted", "card"],
     ["the page that is showing, in the bar", "accent", "card"],
     ["the credits", "muted", "bg"],
@@ -26,14 +40,17 @@ describe.each(["light", "dark"] as const)("in the %s theme", (theme) => {
     expect(contrast(color(text), color(background))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("R19: the mark's two circles and what they share have a contrast of at least 3:1", () => {
-    for (const circle of ["accent", "warning-text"]) for (const around of ["bg", "card"]) expect(contrast(color(circle), color(around))).toBeGreaterThanOrEqual(3);
+  it("the edges of controls have a contrast of at least 3:1", () => {
+    for (const around of ["bg", "card"]) expect(contrast(color("edge"), color(around))).toBeGreaterThanOrEqual(3);
+  });
+
+  it("R19: the mark's two circles and the velvet that they share have a contrast of at least 3:1", () => {
+    for (const circle of ["gold", "velvet-text"]) for (const around of ["velvet", "velvet-fold"]) expect(contrast(color(circle), color(around))).toBeGreaterThanOrEqual(3);
   });
 
   it("R19: the tab's icon has the colours of the mark", () => {
-    const [light, dark] = icon.split("@media (prefers-color-scheme: dark)") as [string, string];
-    const fill = (name: string) => new RegExp(`\\.${name} { fill: (#\\w+) }`).exec(theme === "light" ? light : dark)?.[1];
-    expect([fill("one"), fill("two"), fill("both")]).toEqual([color("accent"), color("warning-text"), color("bg")]);
+    const fill = (name: string) => new RegExp(`\\.${name} { fill: (#\\w+) }`).exec(icon)?.[1];
+    expect([fill("one"), fill("two"), fill("both")]).toEqual([color("gold"), color("velvet-text"), color("velvet")]);
   });
 });
 

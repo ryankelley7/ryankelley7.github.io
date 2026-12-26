@@ -4,6 +4,8 @@ Status: agreed, and the first version is live since 2026-12-25. On 2026-12-23 Ry
 
 On 2026-12-25, after testing the matching between two users on the live app, Ryan asked for two additions: signing in by email (R21, E13 to E17), and a guide that shows how to swipe (R22, E18). Ryan agreed to them that day, as they are in commit `7bcd4cd`. The agreed acceptance tests stay as they are, and the build's own tests cover both additions.
 
+On 2026-12-26 Ryan asked for CineVenn to have a look of its own, that of a classic movie theater, instead of the style it shared with the site and the golf app. R16 and R19 say so since then. Nothing that the app does changed.
+
 ## Goal
 
 Friends find a movie that all of them want to watch and none of them has seen. Each person marks movies by swiping or searching, connects with friends, picks who is watching, and gets the list.
@@ -54,7 +56,7 @@ Finding a movie
 - **R15**: Matches are ordered by TMDB rating, highest first, then by title. Almost is ordered by how many want it, then the same way.
 
 Look
-- **R16**: The app uses `shared/` for its header, theme switch, colours and controls, and works in both themes at 320 pixels wide and up. Controls are at least 44×44 pixels, and everything works with a keyboard and without gestures. With reduced motion set, cards change without flying off.
+- **R16**: The app uses `shared/` for its header, theme switch and controls, gives them colours and a title font of its own, and works in both themes at 320 pixels wide and up. Controls are at least 44×44 pixels, and everything works with a keyboard and without gestures. With reduced motion set, cards change without flying off.
 - **R17**: The page credits TMDB with its logo and the sentence "This product uses the TMDB API but is not endorsed or certified by TMDB."
 - **R18**: CineVenn is made for a phone first, in Safari on an iPhone and Chrome on Android, and also works on a computer:
   - The four pages are in a bar at the bottom of the screen, within reach of a thumb and clear of the phone's own home bar.
@@ -63,7 +65,11 @@ Look
   - Fields have text of at least 16 pixels, because an iPhone zooms in on smaller ones.
   - The invite link can be sent through the phone's own share menu, where it has one. Copying always works.
   - Google's window opens straight from the tap on the sign-in button, because phones block one that opens later.
-- **R19**: CineVenn has its own look. Its mark is two overlapping circles, as in a Venn diagram, drawn for this app from the shared colours. It is the page's icon and stands by the name on the welcome page. The example there shows the match where the circles overlap.
+- **R19**: CineVenn looks like a classic movie theater: red velvet, brass, warm bulbs and lit signs with narrow black capitals. The light theme is the lobby, the dark one the auditorium.
+  - The header is a velvet curtain. The welcome page opens with a marquee that has the name and the sentence of R1, and the title of every other page but Swipe is a sign with bulbs around it.
+  - The movie on the Swipe page has a brass frame, and on a computer it stands between two curtains. Each match is a ticket.
+  - Its mark is two overlapping circles, as in a Venn diagram, drawn for this app in gold and cream on velvet. It is the page's icon and stands by the name on the welcome page. The example there shows the match where the circles overlap.
+  - It is the style of such theaters in general. No theater company's name, logo or artwork is used.
 - **R20**: Each match shows where to watch it in the United States: the services that stream it, then those that rent or sell it, with a link to TMDB's page about that. When there are none, it says that the movie isn't on a streaming service in the US right now. The Match page credits JustWatch, where TMDB gets this from.
 
 ## Decisions for the build
@@ -182,9 +188,9 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 | R5, reduced motion | Build test: no card animation when reduced motion is set |
 | R8 | Build test: search, then mark, change and clear a result |
 | R9, R12 | Build test: copy and replace the link, and remove a friend after the confirmation |
-| R16 | Build tests: control sizes, the keyboard alone, and no colour outside the app's colour file. Look at every page in both themes |
+| R16 | Build tests: control sizes, the keyboard alone, the contrast of the app's colours in both themes, and no colour outside the app's colour file. Look at every page in both themes |
 | R17 | Look: the TMDB logo is there |
-| R19 | Look: the mark is on the welcome page and in the browser tab, and is clear in both themes |
+| R19 | Look at every page in both themes on a phone and a computer. The mark is on the welcome page and in the browser tab, and is clear in both themes |
 | R20, E12 | Acceptance tests. Build test: an answer older than a day is fetched again |
 | R18 | Acceptance tests for the bar, the fit, touch swipes and field size. Build tests for a swipe let go too early, the long description and the share menu. By hand on a real iPhone or Android phone, on the live site: signing in, swiping and sharing |
 | E1, E2, E5, E8, E10, E11 | Acceptance tests |
