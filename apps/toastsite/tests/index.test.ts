@@ -70,7 +70,7 @@ describe('page structure', () => {
     const [cinevenn, golf] = await texts(page, '.project');
     expect(cinevenn).toContain('Friends swipe through movies, and it finds the ones they all want to watch.');
     expect(cinevenn).toContain('I wanted a quick way for my friends and me to agree on a movie that none of us has seen.');
-    expect(golf).toContain("The top 50 public golf courses within two hours of Greenpoint, and which ones I've played.");
+    expect(golf).toContain("The top 50 public golf courses within two hours of Grand Central, and which ones I've played.");
     expect(golf).toContain("I want to play every public golf course near me in New York, and this is the best way I've found to keep track.");
     expect(await texts(page, '.project dd')).toEqual([
       ...['live', '2026', 'Go, TypeScript, Cloud Run, Firestore'],

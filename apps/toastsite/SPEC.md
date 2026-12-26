@@ -34,7 +34,7 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
   - status: `live`; links.site: `https://ryankelley7.github.io/cinevenn/`; tech: Go, TypeScript, Cloud Run, Firestore; started: 2026-12
 - And `nyc-golf.md`:
   - title: NYC Public Golf
-  - pitch: "The top 50 public golf courses within two hours of Greenpoint, and which ones I've played."
+  - pitch: "The top 50 public golf courses within two hours of Grand Central, and which ones I've played."
   - builtBecause: "I want to play every public golf course near me in New York, and this is the best way I've found to keep track."
   - status: `live`; links.site: `https://ryankelley7.github.io/nyc-golf/`; tech: TypeScript, Vite; started: 2026-10
 
