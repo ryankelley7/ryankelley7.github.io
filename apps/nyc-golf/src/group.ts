@@ -309,7 +309,7 @@ export function mountGroup(app: App, env: Pick<AppEnv, "now" | "storage" | "conf
             : `<span class="group-self serif">${name}</span>`;
       const meta = row.record
         ? `<dl class="card-meta">
-            <div><dt>Played</dt><dd>${row.played} of ${COURSES.length}</dd></div>
+            <div><dt>Played</dt><dd>${row.played} of ${row.total}</dd></div>
             <div><dt>Top 25</dt><dd>${row.top25}</dd></div>
             <div><dt>Rounds</dt><dd>${row.rounds}</dd></div>
           </dl>`

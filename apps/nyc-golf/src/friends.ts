@@ -4,7 +4,7 @@
 import type { Account } from "./backend";
 import type { Course } from "./courses";
 import { entryOf, progress, recordSummary } from "./list";
-import { parseRecordText, type GolfRecord } from "./record";
+import { emptyRecord, parseRecordText, type GolfRecord } from "./record";
 
 export interface Friend {
   uid: string;
@@ -16,7 +16,9 @@ export interface Friend {
 export interface Standing extends Friend {
   /** 1 for the top of the leaderboard. People equal on all three numbers share one. Null without a record. */
   position: number | null;
+  /** Of the top 50, like `total` and `top25`. Rounds count on every course. */
   played: number;
+  total: number;
   top25: number;
   rounds: number;
 }
@@ -33,8 +35,8 @@ export function readGroup(accounts: ReadonlyMap<string, Account>): Friend[] {
 /** Most courses played first, then most of the top 25, then most rounds, then by name. */
 export function leaderboard(courses: readonly Course[], friends: readonly Friend[]): Standing[] {
   const standings: Standing[] = friends.map((friend) => {
-    const { played, top25, rounds } = friend.record ? progress(courses, friend.record) : { played: 0, top25: 0, rounds: 0 };
-    return { ...friend, position: null, played, top25, rounds };
+    const { played, total, top25, rounds } = progress(courses, friend.record ?? emptyRecord());
+    return { ...friend, position: null, played, total, top25, rounds };
   });
   const order = (a: Standing, b: Standing) => b.played - a.played || b.top25 - a.top25 || b.rounds - a.rounds;
   const ranked = standings.filter((standing) => standing.record).sort((a, b) => order(a, b) || byName(a, b));

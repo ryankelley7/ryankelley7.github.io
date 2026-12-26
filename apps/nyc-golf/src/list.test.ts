@@ -6,12 +6,16 @@ import {
   initialState,
   listCourses,
   normalizeText,
+  closestUnplayed,
   progress,
   recordSummary,
   regionsByRank,
   type ListState,
 } from "./list";
 import { emptyRecord, type CourseEntry, type GolfRecord } from "./record";
+import { GRAND_CENTRAL, planTrips } from "./trips";
+
+const TRIPS = planTrips(COURSES, GRAND_CENTRAL, "sat");
 
 const played = (rounds = 0): CourseEntry => ({
   played: true,
@@ -25,7 +29,7 @@ function recordOf(entries: Record<string, CourseEntry>): GolfRecord {
 }
 
 const ids = (state: Partial<ListState>, record = emptyRecord()) =>
-  listCourses(COURSES, record, { ...initialState(), ...state }).map((course) => course.id);
+  listCourses(TRIPS, record, { ...initialState(), ...state }).map((course) => course.id);
 
 describe("search", () => {
   it("treats en dashes as hyphens and curly apostrophes as straight ones, ignoring case", () => {
@@ -86,10 +90,10 @@ describe("sorting", () => {
   });
 
   it("puts courses without yards or slope last in both directions, by rank", () => {
-    const noYards = ["bally-s-golf-links-at-ferry-point", "royce-brook"];
-    expect(ids({ sort: "yards", dir: 1 }).slice(-2)).toEqual(noYards);
-    expect(ids({ sort: "yards", dir: -1 }).slice(-2)).toEqual(noYards);
-    const noSlope = ["bally-s-golf-links-at-ferry-point", "mountain-view", "royce-brook"];
+    const noYards = ["vue-hamden"];
+    expect(ids({ sort: "yards", dir: 1 }).slice(-1)).toEqual(noYards);
+    expect(ids({ sort: "yards", dir: -1 }).slice(-1)).toEqual(noYards);
+    const noSlope = ["monster", "mountain-view", "vue-hamden"];
     expect(ids({ sort: "slope", dir: 1 }).slice(-3)).toEqual(noSlope);
     expect(ids({ sort: "slope", dir: -1 }).slice(-3)).toEqual(noSlope);
     expect(ids({ sort: "yards", dir: -1 })[0]).toBe("bethpage-black");
@@ -99,21 +103,21 @@ describe("sorting", () => {
     const up = ids({ sort: "drive", dir: 1 });
     expect(up.indexOf("bethpage-black")).toBe(up.indexOf("bethpage-red") - 1);
     const down = ids({ sort: "drive", dir: -1 });
-    expect(down.slice(0, 3)).toEqual(["the-links-at-union-vale", "yale-golf-course", "casperkill"]);
+    expect(down.slice(0, 3)).toEqual(["oxford-greens", "vue-hamden", "monster"]);
     expect(down.indexOf("bethpage-black")).toBe(down.indexOf("bethpage-red") - 1);
   });
 
   it("sorts by name", () => {
-    const names = listCourses(COURSES, emptyRecord(), { ...initialState(), sort: "name" }).map((c) => c.name);
+    const names = listCourses(TRIPS, emptyRecord(), { ...initialState(), sort: "name" }).map((c) => c.name);
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "en")));
   });
 
   it("orders 'your record' as unplayed, played with no rounds, then by rounds", () => {
-    const record = recordOf({ "rock-spring": played(2), "knoll-west": played(0), ballyowen: played(1) });
+    const record = recordOf({ "rock-spring": played(2), "richter-park": played(0), ballyowen: played(1) });
     const up = ids({ sort: "record", dir: 1 }, record);
-    expect(up.slice(-3)).toEqual(["knoll-west", "ballyowen", "rock-spring"]);
+    expect(up.slice(-3)).toEqual(["richter-park", "ballyowen", "rock-spring"]);
     expect(up[0]).toBe("bethpage-black");
-    expect(ids({ sort: "record", dir: -1 }, record).slice(0, 3)).toEqual(["rock-spring", "ballyowen", "knoll-west"]);
+    expect(ids({ sort: "record", dir: -1 }, record).slice(0, 3)).toEqual(["rock-spring", "ballyowen", "richter-park"]);
   });
 });
 
@@ -135,20 +139,20 @@ describe("progress", () => {
   });
 
   it("finds the closest unplayed course, ties going to the better rank", () => {
-    expect(progress(COURSES, emptyRecord()).closest?.id).toBe("bally-s-golf-links-at-ferry-point");
-    // With the four closest played, Middle Bay (rank 26) and Galloping Hill (rank 48) tie at 42 minutes.
+    expect(closestUnplayed(TRIPS, emptyRecord())?.id).toBe("bally-s-golf-links-at-ferry-point");
+    // With the three closest played, Rock Spring (rank 7) and Galloping Hill (rank 49) tie at 40 minutes.
     const record = recordOf({
       "bally-s-golf-links-at-ferry-point": played(),
       "hendricks-field": played(),
-      "harbor-links": played(),
-      "eisenhower-park-red": played(),
+      "francis-a-byrne": played(),
     });
-    expect(progress(COURSES, record).closest?.id).toBe("middle-bay");
+    expect(closestUnplayed(TRIPS, record)?.id).toBe("rock-spring");
   });
 
   it("has no closest course once all 50 are played", () => {
     const record = recordOf(Object.fromEntries(COURSES.map((course) => [course.id, played()])));
-    expect(progress(COURSES, record)).toMatchObject({ played: 50, percent: 100, closest: null });
+    expect(progress(COURSES, record)).toMatchObject({ played: 50, percent: 100 });
+    expect(closestUnplayed(TRIPS, record)).toBeNull();
   });
 });
 

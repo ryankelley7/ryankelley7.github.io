@@ -17,8 +17,9 @@ const course = (name: string) => {
 };
 
 describe("logo files", () => {
-  it("cover every course except those listed as having none", () => {
-    expect(COURSES.filter((candidate) => logoOf(candidate) === null).map((candidate) => candidate.id).sort()).toEqual(
+  it("cover the top 50 except those listed as having none", () => {
+    const top = COURSES.filter((candidate) => candidate.rank !== null);
+    expect(top.filter((candidate) => logoOf(candidate) === null).map((candidate) => candidate.id).sort()).toEqual(
       [...WITHOUT_LOGO].sort(),
     );
   });
@@ -34,15 +35,21 @@ describe("logo files", () => {
     expect(sizes.reduce((total, { bytes }) => total + bytes, 0)).toBeLessThanOrEqual(540_000);
   });
 
-  it("made for a dark background are the ten the spec names, less any taken out since", () => {
+  it("made for a dark background are those the spec names, less any taken out since", () => {
     const made = [
       "Bally's Golf Links at Ferry Point",
+      "Bel-Aire",
       "Casperkill",
       "Centennial",
+      "Charleston Springs – North",
+      "Charleston Springs – South",
       "Harbor Links",
       "Hominy Hill",
+      "Howell Park",
+      "Pine Brook",
       "Ridgefield",
       "Royce Brook",
+      "Shark River",
       "SkyView",
       "The Links at Union Vale",
       "The View at Morgan Hill",

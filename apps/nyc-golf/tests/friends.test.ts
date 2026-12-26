@@ -99,7 +99,7 @@ async function expectAtTheLine(page: Page): Promise<void> {
 const OWN_RECORD = { "nyc-golf-record-v1": JSON.stringify({ version: 1, courses: { ballyowen: { played: true, rounds: [] } } }) };
 const JOINED = ["friend", "friend", "refresh", "rename", "sign-out"];
 
-describe.each([320, 393, 639, 640, 844, 1280])("at %i px wide", (width) => {
+describe.each([320, 393, 639, 640, 767, 768, 844, 1280])("at %i px wide", (width) => {
   it.each([
     ["signed out", "", "[data-action=google]:enabled", undefined, ["google", "group-email", "submit", "look-around"]],
     ["looking around", "", "[data-action=sign-in]", { ...OWN_RECORD, "nyc-golf-browse-v1": "1" }, ["sign-in"]],

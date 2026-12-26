@@ -3,26 +3,44 @@
 
 import type { Course, Region } from "./courses";
 import type { CourseEntry, GolfRecord } from "./record";
+import type { Trip } from "./trips";
 
 export type Status = "all" | "todo" | "played";
-export type SortKey = "rank" | "name" | "drive" | "yards" | "slope" | "record";
+export type View = "top" | "all";
+export type SortKey = "rank" | "name" | "drive" | "cost" | "yards" | "slope" | "record";
 export type Direction = 1 | -1;
 
 export interface ListState {
+  /** The top 50, or every course. */
+  view: View;
   status: Status;
   /** "all", or a region name. */
   region: string;
   search: string;
+  /** The longest drive in minutes, or null for any. */
+  maxDrive: number | null;
+  /** The highest all-in cost in dollars, or null for any. */
+  maxCost: number | null;
   sort: SortKey;
   dir: Direction;
   /** The course whose details are open. */
   open: string | null;
 }
 
-export const SORT_KEYS: readonly SortKey[] = ["rank", "name", "drive", "yards", "slope", "record"];
+export const SORT_KEYS: readonly SortKey[] = ["rank", "name", "drive", "cost", "yards", "slope", "record"];
 
 export function initialState(): ListState {
-  return { status: "all", region: "all", search: "", sort: "rank", dir: 1, open: null };
+  return {
+    view: "top",
+    status: "all",
+    region: "all",
+    search: "",
+    maxDrive: null,
+    maxCost: null,
+    sort: "rank",
+    dir: 1,
+    open: null,
+  };
 }
 
 export function entryOf(record: GolfRecord, id: string): CourseEntry {
@@ -34,8 +52,14 @@ export function normalizeText(text: string): string {
   return text.toLowerCase().replaceAll("\u2013", "-").replaceAll("\u2019", "'");
 }
 
-/** Whether a course passes the status filter, region filter and search together. */
-export function matchesFilters(course: Course, record: GolfRecord, state: ListState): boolean {
+/** The top 50 have a rank, and no other course does. */
+export const inView = (course: Course, view: View): boolean => view === "all" || course.rank !== null;
+
+/** Whether a course passes every filter and the search together. One with no drive or cost passes no limit on it. */
+export function matchesFilters(course: Trip, record: GolfRecord, state: ListState): boolean {
+  if (!inView(course, state.view)) return false;
+  if (state.maxDrive !== null && (course.drive === null || course.drive > state.maxDrive)) return false;
+  if (state.maxCost !== null && (course.cost === null || course.cost > state.maxCost)) return false;
   const played = entryOf(record, course.id).played;
   if (state.status !== "all" && (state.status === "played") !== played) return false;
   if (state.region !== "all" && course.region !== state.region) return false;
@@ -49,18 +73,27 @@ export function chooseSort(state: ListState, key: SortKey): void {
   state.sort = key;
 }
 
-function sortValue(course: Course, record: GolfRecord, key: SortKey): number | string | null {
+function sortValue(course: Trip, record: GolfRecord, key: SortKey): number | string | null {
   if (key !== "record") return course[key];
   // Played with no rounds sits between unplayed and one round.
   const { played, rounds } = entryOf(record, course.id);
   return rounds.length > 0 ? rounds.length : played ? 0.5 : 0;
 }
 
+/** The better rank first, then courses with no rank by drive time and name. */
+function byRank(a: Trip, b: Trip): number {
+  const place = (course: Trip) => course.rank ?? Infinity;
+  if (place(a) !== place(b)) return place(a) - place(b);
+  const minutes = (course: Trip) => course.drive ?? Infinity;
+  if (minutes(a) !== minutes(b)) return minutes(a) - minutes(b);
+  return a.name.localeCompare(b.name, "en");
+}
+
 /**
  * The listed courses, sorted. The open course stays listed even when it no longer matches the
  * filters. Missing values go last in both directions, and ties go to the better rank.
  */
-export function listCourses(courses: readonly Course[], record: GolfRecord, state: ListState): Course[] {
+export function listCourses(courses: readonly Trip[], record: GolfRecord, state: ListState): Trip[] {
   return courses
     .filter((course) => course.id === state.open || matchesFilters(course, record, state))
     .sort((a, b) => {
@@ -68,10 +101,10 @@ export function listCourses(courses: readonly Course[], record: GolfRecord, stat
       const y = sortValue(b, record, state.sort);
       if (x === null || y === null) {
         if (x !== y) return x === null ? 1 : -1;
-        return a.rank - b.rank;
+        return byRank(a, b);
       }
       const order = typeof x === "string" && typeof y === "string" ? x.localeCompare(y, "en") : Number(x) - Number(y);
-      return order * state.dir || a.rank - b.rank;
+      return order * state.dir || byRank(a, b);
     });
 }
 
@@ -79,38 +112,44 @@ export function listCourses(courses: readonly Course[], record: GolfRecord, stat
 export function regionsByRank(courses: readonly Course[]): Region[] {
   const best = new Map<Region, number>();
   for (const course of courses) {
-    best.set(course.region, Math.min(best.get(course.region) ?? Infinity, course.rank));
+    best.set(course.region, Math.min(best.get(course.region) ?? Infinity, course.rank ?? Infinity));
   }
   return [...best.keys()].sort((a, b) => (best.get(a) ?? 0) - (best.get(b) ?? 0));
 }
 
 export interface Progress {
+  /** Of the top 50. */
   played: number;
   total: number;
   percent: number;
   top10: number;
   top25: number;
+  /** Rounds on every course in the list. */
   rounds: number;
-  /** The closest unplayed course by drive time, ties to the better rank; null when all are played. */
-  closest: Course | null;
+  /** Courses played past the top 50. */
+  beyond: number;
 }
 
-/** Stats over every listed course, ignoring filters. Entries for unlisted courses are ignored. */
+/** Stats over the listed courses, ignoring filters. Entries for unlisted courses are ignored. */
 export function progress(courses: readonly Course[], record: GolfRecord): Progress {
-  const isPlayed = (course: Course) => entryOf(record, course.id).played;
-  const played = courses.filter(isPlayed);
-  const unplayed = courses
-    .filter((course) => !isPlayed(course))
-    .sort((a, b) => a.drive - b.drive || a.rank - b.rank);
+  const played = courses.filter((course) => entryOf(record, course.id).played);
+  const within = (last: number) => played.filter((course) => course.rank !== null && course.rank <= last).length;
+  const total = courses.filter((course) => course.rank !== null).length;
   return {
-    played: played.length,
-    total: courses.length,
-    percent: Math.round((played.length / courses.length) * 100),
-    top10: played.filter((course) => course.rank <= 10).length,
-    top25: played.filter((course) => course.rank <= 25).length,
+    played: within(total),
+    total,
+    percent: Math.round((within(total) / total) * 100),
+    top10: within(10),
+    top25: within(25),
     rounds: courses.reduce((sum, course) => sum + entryOf(record, course.id).rounds.length, 0),
-    closest: unplayed[0] ?? null,
+    beyond: played.length - within(total),
   };
+}
+
+/** The closest unplayed course of the top 50, ties to the better rank; null when all are played. */
+export function closestUnplayed(courses: readonly Trip[], record: GolfRecord): Trip | null {
+  const left = courses.filter((course) => course.rank !== null && course.drive !== null && !entryOf(record, course.id).played);
+  return left.sort((a, b) => Number(a.drive) - Number(b.drive) || byRank(a, b))[0] ?? null;
 }
 
 /** "2 rds · best 84" with rounds, "Played" when played with none, and "" otherwise. */
@@ -127,4 +166,9 @@ export function recordSummary(entry: CourseEntry): string {
 export function formatDrive(minutes: number): string {
   if (minutes < 60) return `${minutes}m`;
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+/** Whole dollars, for the list. */
+export function formatCost(dollars: number): string {
+  return `$${Math.round(dollars)}`;
 }

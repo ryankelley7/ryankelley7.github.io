@@ -10,8 +10,11 @@ import { mountGroup } from "./group";
 import { CORRUPT_PREFIX, OWNER_KEY, RECORD_KEY, REPLACED_PREFIX } from "./record";
 import { SYNC_DELAY } from "./sync";
 import { MemoryStorage } from "./test-helpers";
+import { ORIGIN_KEY } from "./trips";
 
 const PAGE = window.location.href;
+/** How many courses the list opens on. */
+const TOP = 50;
 const round = (id: string, date = "2026-10-01", score: number | null = 90, notes = "") => ({ id, date, score, notes });
 const played = (...rounds: unknown[]) => ({ played: true, rounds });
 const AL = { uid: "al", displayName: "Al", email: "al@example.test" };
@@ -75,6 +78,7 @@ async function mount({ storage = new MemoryStorage(), person = null, courses, wi
     confirm: vi.fn<(message: string) => boolean>(() => true),
     alert: vi.fn<(message: string) => void>(),
     download: vi.fn<(filename: string, text: string) => void>(),
+    loadDrives: vi.fn<(zip: string) => Promise<unknown>>(() => Promise.reject(new Error("No file."))),
     wide: { matches: wide, addEventListener: () => undefined },
   };
   document.body.innerHTML = '<main id="app"></main>';
@@ -182,7 +186,7 @@ describe("signed out", () => {
 
 describe("looking around", () => {
   const LOOK = "Skip signing in, just poke around";
-  const held = { ballyowen: played(round("r1")), "knoll-west": played() };
+  const held = { ballyowen: played(round("r1")), "richter-park": played() };
   // Written by hand, so any rewriting of it shows. The live app saves rounds without ids.
   const OLD_RECORD = `{ "version": 1, "courses": { "ballyowen": { "played": true, "rounds": [{ "date": "2026-10-01", "score": 90, "notes": "" }] } } }`;
   const remembered = (raw?: string) => {
@@ -198,7 +202,7 @@ describe("looking around", () => {
   };
   const expectFull = ({ find, all }: Page) => {
     expect([find("Continue with Google"), find("Email me a link"), find(LOOK)]).not.toContain(undefined);
-    expect(all("button.toggle")).toHaveLength(COURSES.length);
+    expect(all("button.toggle")).toHaveLength(TOP);
   };
   const tellOtherTab = (key: string | null) => window.dispatchEvent(new StorageEvent("storage", { key }));
 
@@ -234,7 +238,7 @@ describe("looking around", () => {
     const { all, one, find, press, root, env } = page;
     await press(LOOK);
     const marks = all(".card .mark").map((mark) => mark.textContent);
-    expect(marks).toHaveLength(COURSES.length);
+    expect(marks).toHaveLength(TOP);
     expect(marks.filter((mark) => mark === "✓ Played")).toHaveLength(2);
     expect(one('[data-part="viewing"]').textContent).toBe("");
     find("Ballyowen")?.click();
@@ -248,7 +252,7 @@ describe("looking around", () => {
     const search = one<HTMLInputElement>("#search");
     search.value = "knoll";
     search.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(all("button.name").map((name) => name.textContent)).toEqual(["Knoll West", "Knoll East"].filter((name) => find(name)));
+    expect(all("button.name").map((name) => name.textContent)).toEqual(["Richter Park", "Knoll East"].filter((name) => find(name)));
     search.value = "";
     search.dispatchEvent(new Event("input", { bubbles: true }));
     find("Played")?.click();
@@ -276,7 +280,7 @@ describe("looking around", () => {
     app.render();
     find("Ballyowen")?.click();
     const stale = all("button.toggle, .del, .round-form, [data-action=delete-copy]");
-    expect(stale).toHaveLength(COURSES.length + 3);
+    expect(stale).toHaveLength(TOP + 3);
     let read: (text: string) => void = () => {};
     const file = { text: () => new Promise<string>((resolve) => (read = resolve)) };
     const choose = () => {
@@ -323,8 +327,21 @@ describe("looking around", () => {
     expect(storage.getItem(RECORD_KEY)).toBe(OLD_RECORD);
     expect(storage.getItem(OWNER_KEY)).toBe('{ "uid": "sam", "name": "Sam" }');
     // From here on the app saves as before, and keeps the round.
-    page.toggleFor("Knoll West").click();
-    expect(page.saved().courses).toMatchObject({ ballyowen: { rounds: [{ score: 90 }] }, "knoll-west": { played: true } });
+    page.toggleFor("Richter Park").click();
+    expect(page.saved().courses).toMatchObject({ ballyowen: { rounds: [{ score: 90 }] }, "richter-park": { played: true } });
+  });
+
+  it("starts from a ZIP code without saving it", async () => {
+    const storage = remembered(OLD_RECORD);
+    const page = await mount({ storage });
+    page.env.loadDrives.mockResolvedValue(Object.fromEntries(COURSES.map(({ id }) => [id, [33, 28, 28, 0]])));
+    page.one<HTMLInputElement>("#zip").value = "11222";
+    await page.press("Use ZIP");
+    await vi.waitFor(() => expect(page.one('[data-part="origin"]').textContent).toBe("11222"));
+    expect(storage.getItem(ORIGIN_KEY)).toBeNull();
+    storage.setItem(ORIGIN_KEY, "10025");
+    await page.press("Use Grand Central");
+    expect(storage.getItem(ORIGIN_KEY)).toBe("10025");
   });
 
   it("leaves a record it cannot read alone, and copies it aside once looking around ends", async () => {
@@ -359,8 +376,8 @@ describe("looking around", () => {
     expect(saved().courses).toEqual(held);
     await press("Sign in");
     expect(app.store.hasUnsavedChanges).toBe(true);
-    toggleFor("Knoll West").click();
-    expect(saved().courses).toEqual({ ballyowen: held.ballyowen, "knoll-west": { played: false, rounds: [] }, "rock-spring": played() });
+    toggleFor("Richter Park").click();
+    expect(saved().courses).toEqual({ ballyowen: held.ballyowen, "richter-park": { played: false, rounds: [] }, "rock-spring": played() });
   });
 
   it("drops a half-typed round, as opening a friend's list does", async () => {
@@ -412,7 +429,7 @@ describe("looking around", () => {
     document.body.innerHTML = '<main id="app"></main>';
     const root = document.getElementById("app") as HTMLElement;
     mountApp(root, page.env, true);
-    expect(root.querySelectorAll(".mark")).toHaveLength(COURSES.length);
+    expect(root.querySelectorAll(".mark")).toHaveLength(TOP);
     expect(root.querySelectorAll("button.toggle")).toHaveLength(0);
   });
 
@@ -449,7 +466,7 @@ describe("looking around", () => {
     joined.storage.setItem(BROWSE_KEY, "1");
     tellOtherTab(BROWSE_KEY);
     expect(joined.text()).toContain("You are signed in as Al.");
-    expect(joined.all("button.toggle")).toHaveLength(COURSES.length);
+    expect(joined.all("button.toggle")).toHaveLength(TOP);
     joined.toggleFor("Ballyowen").click();
     expect(joined.saved().courses.ballyowen.played).toBe(true);
     // The next person to sign in clears it, so nobody who is signed in ever starts with the folded form.
@@ -462,7 +479,7 @@ describe("looking around", () => {
     opening.storage.setItem(BROWSE_KEY, "1");
     tellOtherTab(BROWSE_KEY);
     expect(opening.text()).toContain("type the email address this link was sent to");
-    expect(opening.all("button.toggle")).toHaveLength(COURSES.length);
+    expect(opening.all("button.toggle")).toHaveLength(TOP);
   });
 
   it.each([
@@ -571,12 +588,12 @@ describe("a change to a record this browser no longer holds", () => {
   /** Al's tab has a change it could not save, and another tab has signed Al out and Sam in, and switched. */
   const switchedElsewhere = async () => {
     server.addMember("al", "Al", { ballyowen: played() });
-    server.addMember("sam", "Sam", { "knoll-west": played() });
+    server.addMember("sam", "Sam", { "richter-park": played() });
     const page = await mount({ person: AL });
     page.storage.failWrites = true;
     page.toggleFor("Rock Spring").click();
     page.storage.failWrites = false;
-    const courses = { "knoll-west": played() };
+    const courses = { "richter-park": played() };
     const { createdAt } = server.account("sam");
     page.storage.setItem(RECORD_KEY, JSON.stringify({ version: 1, courses, sync: { uid: "sam", name: "Sam", createdAt, courses } }));
     page.storage.setItem(OWNER_KEY, JSON.stringify({ uid: "sam", name: "Sam" }));
@@ -594,11 +611,11 @@ describe("a change to a record this browser no longer holds", () => {
     await vi.advanceTimersByTimeAsync(SYNC_DELAY * 2);
     expect(page.text()).toContain("Your record is synced.");
     expect(notices(page)).not.toContain("not saved");
-    expect(page.toggleFor("Knoll West").textContent).toContain("Played");
+    expect(page.toggleFor("Richter Park").textContent).toContain("Played");
     const [copy = ""] = page.app.store.replacedCopies();
     expect(JSON.parse(page.storage.getItem(copy) ?? "").courses).toEqual({ ballyowen: played(), "rock-spring": played() });
     expect(JSON.parse(page.storage.getItem(RECORD_KEY) ?? "").courses).toEqual(JSON.parse(before ?? "").courses);
-    expect(Object.keys(server.courses("sam"))).toEqual(["knoll-west"]);
+    expect(Object.keys(server.courses("sam"))).toEqual(["richter-park"]);
     expect(Object.keys(server.courses("al"))).toEqual(["ballyowen"]);
   });
 
@@ -632,7 +649,7 @@ describe("a change to a record this browser no longer holds", () => {
     page.toggleFor("Rock Spring").click();
     expect(notices(page)).toContain(NOT_SAVED);
     page.storage.setItem(RECORD_KEY, "{bad");
-    page.toggleFor("Knoll West").click();
+    page.toggleFor("Richter Park").click();
     expect(notices(page)).toContain("Your changes were not saved: the record this browser holds can no longer be read.");
   });
 
@@ -640,7 +657,7 @@ describe("a change to a record this browser no longer holds", () => {
     ["everything in it is in the account", { ballyowen: played() }],
     ["it was empty", {}],
   ])("never reaches the account after Don't add it, even when %s", async (_, courses) => {
-    server.addMember("sam", "Sam", { ballyowen: played(), "knoll-west": played() });
+    server.addMember("sam", "Sam", { ballyowen: played(), "richter-park": played() });
     const page = await mount({ courses });
     page.storage.failWrites = true;
     page.toggleFor("Rock Spring").click();
@@ -650,7 +667,7 @@ describe("a change to a record this browser no longer holds", () => {
     expect(page.app.store.refresh()).toBe(false);
     tell(RECORD_KEY);
     await vi.advanceTimersByTimeAsync(SYNC_DELAY * 3);
-    expect(Object.keys(server.courses("sam")).sort()).toEqual(["ballyowen", "knoll-west"]);
+    expect(Object.keys(server.courses("sam")).sort()).toEqual(["ballyowen", "richter-park"]);
     expect(page.app.store.entry("rock-spring").played).toBe(true);
   });
 });
@@ -921,7 +938,7 @@ describe("a record this browser already holds", () => {
 
   it("is offered with its counts, and nothing syncs until one button is chosen", async () => {
     server.addMember("al", "Al");
-    server.addMember("sam", "Sam", { "knoll-west": played() });
+    server.addMember("sam", "Sam", { "richter-park": played() });
     const { text, toggleFor, root, rows } = await mount({ person: AL, courses: mine });
     expect(text()).toContain("with 2 played courses and 2 rounds");
     expect(text()).toContain("Not synced: choose what to do with the record in this browser first.");
@@ -947,10 +964,10 @@ describe("a record this browser already holds", () => {
   });
 
   it("is set aside with Don't add it, and the copy can be downloaded and deleted", async () => {
-    server.addMember("al", "Al", { "knoll-west": played() });
+    server.addMember("al", "Al", { "richter-park": played() });
     const { press, one, env, storage, toggleFor, all } = await mount({ person: AL, courses: mine });
     await press("Don't add it");
-    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Played: Knoll West");
+    expect(toggleFor("Richter Park").getAttribute("aria-label")).toBe("Played: Richter Park");
     expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Mark played: Ballyowen");
     const notice = one('[aria-labelledby="replaced-heading"]');
     expect(notice.textContent).toContain("Records set aside");
@@ -980,16 +997,16 @@ describe("a record this browser already holds", () => {
 
   it("that belongs to someone else is never combined, and is named", async () => {
     server.addMember("al", "Al");
-    server.addMember("sam", "Sam", { "knoll-west": played() });
+    server.addMember("sam", "Sam", { "richter-park": played() });
     const storage = new MemoryStorage();
     const first = await mount({ storage, person: AL, courses: mine });
     await first.press("Add to my account");
     const { text, press, find, saved, storage: same } = await mount({ storage, person: SAM });
     expect(text()).toContain("This browser holds Al's record");
     expect(find("Sign out")).toBeDefined();
-    expect(Object.keys(server.courses("sam"))).toEqual(["knoll-west"]);
+    expect(Object.keys(server.courses("sam"))).toEqual(["richter-park"]);
     await press("Switch to my record");
-    expect(saved().courses).toEqual({ "knoll-west": played() });
+    expect(saved().courses).toEqual({ "richter-park": played() });
     expect(JSON.parse(same.getItem(OWNER_KEY) ?? "")).toEqual({ uid: "sam", name: "Sam" });
     expect(server.courses("al")).toEqual(mine);
   });
@@ -1053,11 +1070,11 @@ describe("the state of the sync", () => {
     expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Mark played: Ballyowen");
     await setVisible(true);
     expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
-    elsewhere("knoll-west");
+    elsewhere("richter-park");
     backend.fail = null;
     window.dispatchEvent(new Event("online"));
     await settle();
-    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Played: Knoll West");
+    expect(toggleFor("Richter Park").getAttribute("aria-label")).toBe("Played: Richter Park");
   });
 
   it("keeps what is being typed, and where the caret is, when a sync brings changes", async () => {
@@ -1144,22 +1161,22 @@ describe("signing out", () => {
     server.addMember("al", "Al");
     server.addMember("sam", "Sam", { ballyowen: played() });
     const { toggleFor, press, text, root, saved, env, backend } = await mount({ person: AL });
-    toggleFor("Knoll West").click();
+    toggleFor("Richter Park").click();
     await press("Sign out");
-    expect(server.courses("al")["knoll-west"]?.played).toBe(true);
+    expect(server.courses("al")["richter-park"]?.played).toBe(true);
     expect(env.confirm).not.toHaveBeenCalled();
     expect(backend.person).toBeNull();
     expect(text()).toContain("You are signed out. Your record is still in this browser.");
     expect(root.textContent).not.toContain("Sam");
     expect(root.textContent).toContain("Your record is saved in this browser.");
-    expect(saved().courses["knoll-west"].played).toBe(true);
+    expect(saved().courses["richter-park"].played).toBe(true);
     expect(saved().sync.uid).toBe("al");
   });
 
   it("asks first when changes could not be synced, and they sync the next time that person signs in", async () => {
     server.addMember("al", "Al");
     const { toggleFor, press, env, backend, text, storage } = await mount({ person: AL });
-    toggleFor("Knoll West").click();
+    toggleFor("Richter Park").click();
     backend.fail = "offline";
     env.confirm.mockReturnValueOnce(false);
     await press("Sign out");
@@ -1171,7 +1188,7 @@ describe("signing out", () => {
     expect(backend.person).toBeNull();
     expect(text()).toContain("You are signed out.");
     await mount({ storage, person: AL });
-    expect(server.courses("al")["knoll-west"]?.played).toBe(true);
+    expect(server.courses("al")["richter-park"]?.played).toBe(true);
   });
 
   it("follows a sign-out in another tab", async () => {
@@ -1199,7 +1216,7 @@ describe("friends' records", () => {
   };
 
   beforeEach(() => {
-    server.addMember("al", "Al", { "knoll-west": played(round("a1")) });
+    server.addMember("al", "Al", { "richter-park": played(round("a1")) });
     server.addMember("sam", "Sam", samsCourses);
     server.addMember("jo", "Jo", { ballyowen: played() });
   });
@@ -1232,14 +1249,14 @@ describe("friends' records", () => {
     const { press, one, all, find, toggleFor, root } = await mount({ person: AL });
     const heading = () => one("#played-heading").textContent;
     const ringed = () => {
-      const ranked = [...COURSES].sort((a, b) => a.rank - b.rank);
+      const ranked = COURSES.filter((course) => course.rank !== null);
       return all('[data-part="wall"] li').flatMap((item, index) => (item.classList.contains("played") ? [ranked[index]?.id] : []));
     };
     const markOf = (name: string) => {
       const card = all("li.card").find((li) => li.querySelector('[data-action="open"]')?.textContent === name);
       return card?.querySelector(".cell-record")?.lastElementChild;
     };
-    expect([heading(), ringed()]).toEqual(["1 of 50 played 2% of the list", ["knoll-west"]]);
+    expect([heading(), ringed()]).toEqual(["1 of 50 played 2% of the list", ["richter-park"]]);
     await press("Sam, show their record");
     expect(one('[data-part="viewing"]').textContent).toContain("Showing Sam's record");
     expect(document.activeElement?.textContent).toBe("Back to my record");
@@ -1248,7 +1265,7 @@ describe("friends' records", () => {
     expect(one('[data-part="stats"]').textContent).toContain("Rounds logged2");
     // The played mark is plain text, not a button that is switched off.
     expect(all('[data-action="toggle"]')).toHaveLength(0);
-    expect([markOf("Ballyowen")?.outerHTML, markOf("Knoll West")?.outerHTML]).toEqual([
+    expect([markOf("Ballyowen")?.outerHTML, markOf("Richter Park")?.outerHTML]).toEqual([
       '<span class="mark mark-played"><span aria-hidden="true">✓</span> Played</span>',
       '<span class="mark">Not played</span>',
     ]);
@@ -1268,8 +1285,8 @@ describe("friends' records", () => {
     await press("Back to my record");
     expect(one('[data-part="viewing"]').hidden).toBe(true);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Sam, show their record");
-    expect(toggleFor("Knoll West").textContent).toBe("✓ Played");
-    expect([heading(), ringed()]).toEqual(["1 of 50 played 2% of the list", ["knoll-west"]]);
+    expect(toggleFor("Richter Park").textContent).toBe("✓ Played");
+    expect([heading(), ringed()]).toEqual(["1 of 50 played 2% of the list", ["richter-park"]]);
     expect(one('[data-part="wall-note"]').textContent).toContain("when you mark the course played");
     expect((find("Import data") as HTMLElement).hidden).toBe(false);
     expect(root.textContent).toContain("1 of 50 courses");
@@ -1345,7 +1362,7 @@ describe("friends' records", () => {
     await press("Refresh");
     expect(one('[data-part="viewing"]').hidden).toBe(true);
     expect(root.textContent).not.toContain("Sam");
-    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Played: Knoll West");
+    expect(toggleFor("Richter Park").getAttribute("aria-label")).toBe("Played: Richter Park");
     expect(text()).toContain("This account is not in the group any more. Your record is still in this browser.");
     expect(one('input[name="code"]')).toBeDefined();
   });
@@ -1357,7 +1374,7 @@ describe("friends' records", () => {
     await fill({ code: "Birdie-Fescue-41", name: "Al" }, "Join the group");
     expect(text()).toContain("with 1 played course and 1 round");
     await press("Add to my account");
-    expect(server.courses("al")["knoll-west"]?.rounds).toHaveLength(1);
+    expect(server.courses("al")["richter-park"]?.rounds).toHaveLength(1);
   });
 
   it("do not make a missing record look deleted: the name is asked for and the browser's record offered", async () => {
@@ -1368,7 +1385,7 @@ describe("friends' records", () => {
     expect(text()).toContain("Your invite code was accepted.");
     await fill({ name: "Al" }, "Join the group");
     expect(text()).toContain("with 1 played course and 1 round");
-    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Played: Knoll West");
+    expect(toggleFor("Richter Park").getAttribute("aria-label")).toBe("Played: Richter Park");
   });
 
   it("say how to invite others when nobody else has joined", async () => {
@@ -1391,8 +1408,8 @@ describe("when the account cannot be reached", () => {
       },
     });
     expect(text()).toContain("your account could not be reached. The record in this browser works as before");
-    toggleFor("Knoll West").click();
-    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Played: Knoll West");
+    toggleFor("Richter Park").click();
+    expect(toggleFor("Richter Park").getAttribute("aria-label")).toBe("Played: Richter Park");
     await press("Try again");
     expect(text()).toContain("your account could not be reached");
     backend.fail = null;

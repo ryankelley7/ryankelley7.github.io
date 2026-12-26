@@ -75,18 +75,20 @@ const CONTROLS = "button, select, textarea, a[href], input:not([type=file])";
 // A saved record the app cannot read brings up the backup warning and its two buttons.
 const UNREADABLE = { "nyc-golf-record-v1": "{broken" };
 
-// Every control on the page with one course open and one round logged, by data-action or else id.
+// Every control on the page with one course open and one round logged, by data-action or else id. The
+// links in its details (price, booking and website) count together.
 // The header's two come from the shared style.
 const EVERYWHERE = {
   "site-name": 1, "theme-switch": 1,
+  view: 2, day: 2, zip: 1, "max-drive": 1, "max-cost": 1,
   toggle: 50, open: 50, status: 3, region: 7, search: 1, export: 1, import: 1,
-  "delete-round": 1, "round-date": 1, "round-score": 1, "round-notes": 1, website: 1,
+  "delete-round": 1, "round-date": 1, "round-score": 1, "round-notes": 1, website: 3,
   "download-copy": 1, "delete-copy": 1,
   google: 1, "group-email": 1, "look-around": 1,
-  // "Add round" and "Email me a link".
-  submit: 2,
+  // "Add round", "Email me a link" and "Use ZIP".
+  submit: 3,
 };
-const controlsAt = (width: number) => ({ ...EVERYWHERE, ...(width < 640 ? { sort: 1, reverse: 1 } : { sort: 6 }) });
+const controlsAt = (width: number) => ({ ...EVERYWHERE, ...(width < 768 ? { sort: 1, reverse: 1 } : { sort: 7 }) });
 
 describe("assets", () => {
   it("all load from under /nyc-golf/", async () => {
@@ -119,7 +121,7 @@ describe("the live Firebase project", () => {
 
 describe("controls", () => {
   // Phones upright, the last card layout, the first table layout, a phone on its side, a computer.
-  it.each([320, 393, 639, 640, 844, 1280])("are all at least 44×44 px and reachable with Tab at %i px wide", async (width) => {
+  it.each([320, 393, 767, 768, 844, 1280])("are all at least 44×44 px and reachable with Tab at %i px wide", async (width) => {
     const page = await open(width, { saved: UNREADABLE });
     await logRound(page);
     const controls = await page.$$eval(CONTROLS, (elements) =>
@@ -178,9 +180,9 @@ describe("controls", () => {
     const named = (role: string) => controls.filter((node) => node.role === role).map((node) => node.name);
     expect(named("searchbox")).toEqual(["Search"]);
     expect(named("Date")).toEqual(["Date"]);
-    expect(named("textbox")).toEqual(["Or get a sign-in link by email", "Score", "Notes"]);
+    expect(named("textbox")).toEqual(["Or get a sign-in link by email", "Start from another NYC ZIP code", "Score", "Notes"]);
     expect(named("button")).toEqual(expect.arrayContaining(["Continue with Google", "Email me a link", "Skip signing in, just poke around"]));
-    expect(named("combobox")).toEqual(width < 640 ? ["Sort by"] : []);
+    expect(named("combobox")).toEqual(["Drive", "All-in cost", ...(width < 768 ? ["Sort by"] : [])]);
     // Chrome falls back to a field's placeholder, which disappears on typing, so each needs a label.
     const unlabelled = await page.$$eval("input:not([type=file]), select", (fields) =>
       fields.filter((field) => !field.labels?.length && !field.hasAttribute("aria-label")).map((field) => field.id),
@@ -191,8 +193,8 @@ describe("controls", () => {
 });
 
 describe("layout", () => {
-  it("shows cards below 640 px and the table from 640 px, following the width", async () => {
-    const page = await open(639);
+  it("shows cards below 768 px and the table from 768 px, following the width", async () => {
+    const page = await open(767);
     const layout = () =>
       page.evaluate(() => ({
         cards: document.querySelectorAll("li.card").length,
@@ -201,7 +203,7 @@ describe("layout", () => {
         sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       }));
     expect(await layout()).toEqual({ cards: 50, rows: 0, sortBar: true, sideways: false });
-    await page.setViewport({ width: 640, height: 800 });
+    await page.setViewport({ width: 768, height: 800 });
     await page.waitForSelector("tr.course");
     expect(await layout()).toEqual({ cards: 0, rows: 50, sortBar: false, sideways: false });
     await page.browserContext().close();
@@ -212,10 +214,12 @@ describe("the look", () => {
   const scrollsSideways = (page: Page) =>
     page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
 
-  it.each([320, 640, 844, 1280])("fits the window at %i px wide, also when the browser's text is set larger", async (width) => {
+  it.each([320, 640, 768, 844, 960, 1280])("fits the window at %i px wide, also when the browser's text is set larger", async (width) => {
     const page = await open(width);
     await logRound(page);
     expect(await scrollsSideways(page)).toBe(false);
+    // The table has a scrolling box of its own, which it only needs once the text is larger.
+    expect(await page.$$eval(".table-wrap", (boxes) => boxes.filter((box) => box.scrollWidth > box.clientWidth).length)).toBe(0);
     for (const size of ["20px", "24px"]) {
       await page.evaluate((fontSize) => (document.documentElement.style.fontSize = fontSize), size);
       expect(await scrollsSideways(page), size).toBe(false);
@@ -233,7 +237,7 @@ describe("the look", () => {
     await page.browserContext().close();
   });
 
-  it.each([320, 639, 640, 1280])("draws every tile 4:3 and every logo whole and no larger than 84×60 px at %i px wide", async (width) => {
+  it.each([320, 639, 640, 768, 1280])("draws every tile 4:3 and every logo whole and no larger than 84×60 px at %i px wide", async (width) => {
     const page = await open(width);
     // Every logo is loaded, not only those near the window.
     await page.$$eval("img", (images) =>
