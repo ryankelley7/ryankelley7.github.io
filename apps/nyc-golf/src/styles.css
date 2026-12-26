@@ -208,6 +208,11 @@ dt,
   max-width: 24rem;
 }
 
+/* In large text on a narrow phone, a region and its count can be wider than the page. */
+.chip {
+  white-space: normal;
+}
+
 /* The day and the starting point, which set every drive and cost below them */
 
 .trip {
