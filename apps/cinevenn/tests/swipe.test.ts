@@ -95,6 +95,28 @@ describe("the card", () => {
     expect(await page.$eval("select", (select) => select.value)).toBe("");
   });
 
+  it("R5: doesn't come first at the next visit after a skip, and comes back once there are no others", async () => {
+    const { page, olive } = await swiping();
+    await press(page, "Skip");
+    await shows(page, "Movie 02");
+    await press(page, "Skip");
+    await shows(page, "Movie 03");
+    await page.reload();
+    await shows(page, "Movie 03");
+    expect(app.api.marksOf(olive)).toEqual({});
+    // The only one of its genre, at this visit and at the next one.
+    await page.waitForFunction(() => document.querySelectorAll("select option").length === 4);
+    await page.select("select", "37");
+    await shows(page, "Movie 40");
+    await press(page, "Skip");
+    await reads(page, "You have been through every Western movie.");
+    await page.reload();
+    await shows(page, "Movie 03");
+    await page.waitForFunction(() => document.querySelectorAll("select option").length === 4);
+    await page.select("select", "37");
+    await shows(page, "Movie 40");
+  });
+
   it("R7: comes back for nobody who has marked every movie, and the page leads on to the search", async () => {
     const olive = app.api.join("Olive");
     app.api.mark(olive, "seen", ...app.api.movies.map(({ id }) => id));

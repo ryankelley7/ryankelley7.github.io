@@ -1,5 +1,6 @@
 import { type Api, codeOf, type Mark, type Movie } from "./api";
 import { notSaved } from "./notices";
+import type { Skips } from "./remembered";
 import type { Saver } from "./saver";
 import type { Troubles } from "./troubles";
 
@@ -46,7 +47,12 @@ export class Deck {
   private last: Step | null = null;
   /** The movies at the front whose marks could not be saved, in the order they were marked. */
   private returned: Movie[] = [];
+  /** The movies skipped at this visit. They don't come back before the next one. */
   private readonly skipped = new Set<number>();
+  /** The movies skipped at earlier visits. They come after all others. */
+  private readonly earlier: ReadonlySet<number>;
+  /** There are no others left, so it is their turn. */
+  private lastCall = false;
   /** The changes on their way to the API. */
   private readonly changes = new Set<Change>();
   private readonly known = new Map<number, Known>();
@@ -61,7 +67,10 @@ export class Deck {
     private readonly api: Api,
     private readonly saver: Saver,
     private readonly troubles: Troubles,
-  ) {}
+    private readonly skips: Skips,
+  ) {
+    this.earlier = new Set(skips.all());
+  }
 
   get card(): Movie | null {
     return this.cards[0] ?? null;
@@ -82,7 +91,9 @@ export class Deck {
         const movies = await this.next();
         if (request !== this.request) return;
         for (const movie of movies) added += Number(this.deal(movie));
-        this.over = !movies.length && !this.reopened;
+        if (movies.length || this.reopened) continue;
+        if (this.earlier.size && !this.lastCall) this.lastCall = true;
+        else this.over = true;
       }
     } catch (error) {
       if (request !== this.request) return;
@@ -125,6 +136,7 @@ export class Deck {
     this.cards = [];
     this.returned = [];
     this.over = false;
+    this.lastCall = false;
     this.error = null;
     this.loading = false;
     this.request += 1;
@@ -139,6 +151,7 @@ export class Deck {
     if (!movie) return;
     this.remove(movie.id);
     this.skipped.add(movie.id);
+    this.skips.add(movie.id);
     this.last = { movie, mark: null };
     this.letGo(movie);
     void this.fill();
@@ -181,6 +194,7 @@ export class Deck {
   /** A movie has no mark any more, so it can be dealt again. */
   private reopen(): void {
     this.over = false;
+    this.lastCall = false;
     this.reopened = true;
   }
 
@@ -198,7 +212,7 @@ export class Deck {
     this.marked.clear();
     this.reopened = false;
     // What the API can't know: the movies that were skipped or wait here, and marks still on their way.
-    const skip = [...new Set([...this.skipped, ...[...this.changes, ...this.cards].map(({ id }) => id)])];
+    const skip = [...new Set([...this.skipped, ...(this.lastCall ? [] : this.earlier), ...[...this.changes, ...this.cards].map(({ id }) => id)])];
     const query = new URLSearchParams({ ...(this.genre === null ? {} : { genre: String(this.genre) }), ...(skip.length ? { skip: skip.join(",") } : {}) });
     return (await this.api<{ movies: Movie[] }>("GET", `/deck?${query}`)).movies;
   }
@@ -235,6 +249,7 @@ export class Deck {
     if (this.last === step) this.last = null;
     this.remove(movie.id);
     this.skipped.delete(movie.id);
+    if (!mark && !this.earlier.has(movie.id)) this.skips.remove(movie.id);
     this.cards = [movie, ...this.cards];
     if (mark) {
       this.troubles.settle(movie.id);

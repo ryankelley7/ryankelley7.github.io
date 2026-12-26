@@ -8,7 +8,9 @@ On 2026-12-26 Ryan asked for CineVenn to have a look of its own, that of a class
 
 Later on 2026-12-26 Ryan asked for the deck to show only movies that are out and can be watched at home. R7 and E19 say so since then. The ideas for a better order that Ryan asked to write down are in `TODO.md`.
 
-The same day Ryan asked to close a gap: someone could make an account for a friend's email address before that friend came. R2 and E20 say since then that an address has to be verified.
+The same day Ryan asked that a skipped movie not come first again at the next visit. R5 says so since then.
+
+The same day Ryan also asked to close a gap: someone could make an account for a friend's email address before that friend came. R2 and E20 say since then that an address has to be verified.
 
 ## Goal
 
@@ -38,9 +40,9 @@ Signing in and getting in
 
 Marking movies
 - **R4**: Each movie has at most one mark per person: `want` (want to watch), `seen` or `no` (not interested). A new mark replaces the old one, and a mark can be removed.
-- **R5**: The Swipe page shows one movie at a time with its poster, title, year, genres and description. Swiping right marks it `want`, left `no` and up `seen`. Buttons and arrow keys do the same. Skip shows the next movie without marking this one, and it does not come back during that visit.
+- **R5**: The Swipe page shows one movie at a time with its poster, title, year, genres and description. Swiping right marks it `want`, left `no` and up `seen`. Buttons and arrow keys do the same. Skip shows the next movie without marking this one, and it does not come back during that visit. At later visits in the same browser it comes after all other movies.
 - **R6**: Undo takes back the last mark or skip and brings that movie back, with the mark it had before. It goes one step back.
-- **R7**: The deck never shows a movie the person has marked. Movies that a friend wants come first, then popular ones. A genre filter narrows both.
+- **R7**: The deck never shows a movie the person has marked. Movies that a friend wants come first, then popular ones. A genre filter narrows both. What the person skipped at an earlier visit comes after both, also when a friend wants it (R5).
   - The deck shows only movies that are out and can be watched at home in the United States: streamed with a subscription, free or with ads, or rented. A movie that is only for sale is left out, because TMDB lists pre-orders of movies that are still in theaters the same way.
   - What a friend wants is checked for that during its first year. An older movie, or one without a release date, always shows, even when no service has it.
   - Among what friends want, the movies that the most friends want come first, then the newest marks. The popular ones are in the order of TMDB's popularity score, which is the same for everyone.
@@ -86,7 +88,7 @@ Look
 - The page uses Firebase only to sign in. Every list goes through the API, which checks the person's ID token on every request. `firestore.rules` denies all access from browsers.
 - Email sign-in is Firebase's own, as in `apps/nyc-golf`, so only the page changes. The API reads the verified address from the ID token and doesn't care how the person signed in. Nothing has to be deployed by hand.
 - A sign-in link leads back to the address the page is open at. It carries the invite code as a query parameter, because the link may be opened in another browser. The page then puts the invite back after the `#` and removes what the link added. The link never holds the email address: typing it is what protects someone who opens a link that another person asked for.
-- The page keeps two more things in the browser's localStorage: the address a link was sent to, as `cinevenn-email`, until someone is signed in, and that the guide is no longer needed, as `cinevenn-guide`.
+- The page keeps three more things in the browser's localStorage: the address a link was sent to, as `cinevenn-email`, until someone is signed in, that the guide is no longer needed, as `cinevenn-guide`, and the movies someone skipped, as `cinevenn-skipped-` and the person's id. It keeps the newest 1,000 skips, because each request for the deck names them all, and it keeps them after signing out. The API saves no skips, so another browser doesn't know of them.
 - Firebase offers email links only with password sign-in switched on. The page never uses passwords, but someone could make a password account through Firebase itself, even for another person's address. The API refuses it, because its address isn't verified. Once the address's real owner signs in, they get that same Firebase account, and Firebase's guide says it then removes the password and ends the sign-ins from before. ID tokens from before stay valid for up to an hour, but they still say that the address isn't verified. Whoever made the account could also have linked a Google account of another address to it. Firebase's guide doesn't name that case, so the page unlinks it as soon as a link by email has signed the owner in. Until that is done, for about a second, that Google account could still sign in to it.
 - If Firebase refuses Google for an address that signs in by email, or doesn't take the address for verified after signing in with Google, the page says to use a link.
 - CineVenn has its own Firebase project, because Cloud Run moves a project to the paid Blaze plan and the golf app must stay on Spark. The service runs with at most one instance, to limit cost.
@@ -199,6 +201,7 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 | R4, R7, R8, R11, R12, R14, R15 | Acceptance tests in `api.test.ts`. The build tests that the page shows and changes these |
 | R7, E19, only movies out at home | Build tests: what TMDB is asked for, and which of a friend's movies show. After the API is deployed, look at the first 20 cards on the live site |
 | R5, reduced motion | Build test: no card animation when reduced motion is set |
+| R5, skips at earlier visits | Build tests: skip, reload, and see the next movie first and the skipped one last |
 | R8 | Build test: search, then mark, change and clear a result |
 | R9, R12 | Build test: copy and replace the link, and remove a friend after the confirmation |
 | R16 | Build tests: control sizes, the keyboard alone, the contrast of the app's colours in both themes, and no colour outside the app's colour file. Look at every page in both themes |
