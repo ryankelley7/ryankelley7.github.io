@@ -276,6 +276,34 @@ describe("a movie that was skipped at an earlier visit", () => {
     expect(ids()).toEqual([1, 3, 5, 6, 7]);
   });
 
+  it("R5: comes after a movie that lost its mark on another page meanwhile", async () => {
+    const earlier = Array.from({ length: 20 }, (_, index) => index + 1);
+    const { deck, marks, elsewhere } = await deckOf(21, new Set(earlier));
+    deck.mark("seen");
+    await settle();
+    expect(marks.get(21)).toBe("seen");
+    expect(deck.card?.id).toBe(1);
+    await elsewhere(21, null);
+    const dealt: number[] = [];
+    while (deck.card) {
+      dealt.push(deck.card.id);
+      deck.skip();
+      await settle();
+    }
+    // Those that were dealt before that stay where they are.
+    expect(dealt.indexOf(21)).toBeLessThan(10);
+    expect(dealt).toHaveLength(21);
+  });
+
+  it("R5: stays one when a mark is taken back that was given while another tab skipped it", async () => {
+    const kept = new Set<number>();
+    const { deck } = await deckOf(3, kept);
+    kept.add(1);
+    deck.mark("want");
+    deck.undo();
+    expect([...kept]).toEqual([1]);
+  });
+
   it("E2: still comes when the API could not be asked for it at first", async () => {
     const { deck, breakApi, ids } = await deckOf(3, new Set([1]));
     expect(ids()).toEqual([2, 3]);

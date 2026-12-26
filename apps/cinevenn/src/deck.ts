@@ -194,6 +194,7 @@ export class Deck {
   /** A movie has no mark any more, so it can be dealt again. */
   private reopen(): void {
     this.over = false;
+    this.lastCall = false;
     this.reopened = true;
   }
 
@@ -248,7 +249,7 @@ export class Deck {
     if (this.last === step) this.last = null;
     this.remove(movie.id);
     this.skipped.delete(movie.id);
-    if (!this.earlier.has(movie.id)) this.skips.remove(movie.id);
+    if (!mark && !this.earlier.has(movie.id)) this.skips.remove(movie.id);
     this.cards = [movie, ...this.cards];
     if (mark) {
       this.troubles.settle(movie.id);

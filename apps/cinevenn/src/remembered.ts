@@ -9,10 +9,13 @@ const KEY = "cinevenn-signed-in";
 const EMAIL = "cinevenn-email";
 /** That the person knows how to swipe. */
 const GUIDE = "cinevenn-guide";
-/** The movies that someone skipped, followed by who that is. */
+/** The movies that someone skipped, followed by who that is. They stay after signing out, for the next time. */
 const SKIPPED = "cinevenn-skipped-";
-/** Only so many skips are kept, because the page names all of them each time it asks for movies. */
-const MOST_SKIPS = 300;
+/**
+ * Only so many skips are kept, because the page names all of them in the address each time it asks for
+ * movies. Cloud Run takes an address twice as long as these make it, as tried on 2026-12-26.
+ */
+const MOST_SKIPS = 1_000;
 
 function read(key: string): string | null {
   try {

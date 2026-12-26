@@ -27,12 +27,12 @@ it("R5: remembers the skips of each person apart, and what another tab adds", ()
   expect(kept.size).toBe(0);
 });
 
-it("R5: forgets the oldest of more than 300 skips", () => {
+it("R5: forgets the oldest of more than 1,000 skips", () => {
   const skips = skipsOf("olive");
-  for (let id = 1; id <= 301; id += 1) skips.add(id);
-  expect(skips.all()).toHaveLength(300);
+  for (let id = 1; id <= 1_001; id += 1) skips.add(id);
+  expect(skips.all()).toHaveLength(1_000);
   expect(skips.all()).not.toContain(1);
-  expect(skips.all().at(-1)).toBe(301);
+  expect(skips.all().at(-1)).toBe(1_001);
 });
 
 it("R5: leaves out what isn't a movie's id, which the API would refuse", () => {
