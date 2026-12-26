@@ -14,6 +14,10 @@ import {
   signInWithEmailLink,
   signInWithPopup,
   signOut,
+  unlink,
+  type Auth,
+  type User,
+  type UserInfo,
 } from "firebase/auth";
 import type { Setup } from "./config";
 import { SignInError, type SignIn, type SignInProblem } from "./signin";
@@ -48,6 +52,19 @@ function problem(error: unknown): SignInError {
   return new SignInError(known ?? "failed", { cause: error });
 }
 
+/** Whether this way into the account belongs to the account's own address. */
+const isOwn = (user: User, { email }: UserInfo) => email?.toLowerCase() === user.email?.toLowerCase();
+
+/** Someone else may have made this account before, and linked their own Google account to it. Without that gone, nobody stays signed in. */
+async function unlinkOthers(auth: Auth, user: User): Promise<void> {
+  try {
+    for (const provider of user.providerData) if (!isOwn(user, provider)) await unlink(user, provider.providerId);
+  } catch (error) {
+    await signOut(auth);
+    throw error;
+  }
+}
+
 /** Resolves once Firebase knows who is signed in and Google's window can open straight from a tap. */
 export async function createSignIn({ firebase, authEmulator }: Setup): Promise<SignIn> {
   // The name keeps this app's sign-in apart from other apps' on the same address.
@@ -63,7 +80,11 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
   return {
     get person() {
       const user = auth.currentUser;
-      return user && { uid: user.uid, name: user.displayName ?? "", email: user.email ?? "" };
+      // The API takes nobody else either.
+      if (!user?.emailVerified) return null;
+      // Whoever made the account chose its own name, and that may have been someone else.
+      const google = user.providerData.find((provider) => provider.providerId === GoogleAuthProvider.PROVIDER_ID && isOwn(user, provider));
+      return { uid: user.uid, name: google?.displayName ?? "", email: user.email ?? "" };
     },
 
     onChange(listener) {
@@ -76,15 +97,19 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
           // The emulator takes these words in place of a token from Google.
           const account = { sub: email, email, email_verified: true, name: email.split("@")[0] };
           await signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify(account)));
-          return;
+        } else {
+          const google = new GoogleAuthProvider();
+          // Always ask which account, so that someone else can sign in on this phone.
+          google.setCustomParameters({ prompt: "select_account" });
+          await signInWithPopup(auth, google);
         }
-        const google = new GoogleAuthProvider();
-        // Always ask which account, so that someone else can sign in on this phone.
-        google.setCustomParameters({ prompt: "select_account" });
-        await signInWithPopup(auth, google);
+        // Google may not vouch for an address that another company runs. A link by email does.
+        if (auth.currentUser?.emailVerified) return;
+        await signOut(auth);
       } catch (error) {
         throw problem(error);
       }
+      throw new SignInError("use-link");
     },
 
     async sendLink(email, back) {
@@ -97,7 +122,8 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
 
     async openLink(email, link) {
       try {
-        await signInWithEmailLink(auth, email, link);
+        const { user } = await signInWithEmailLink(auth, email, link);
+        await unlinkOthers(auth, user);
       } catch (error) {
         const known = problem(error);
         // Here Firebase's "invalid email" means that the link was sent to another address.

@@ -8,7 +8,7 @@ export interface Person {
 }
 
 export interface SignIn {
-  /** Who is signed in. */
+  /** Who is signed in, with an email address that is verified. */
   readonly person: Person | null;
   /** Calls back whenever someone signs in or out, in another tab too. */
   onChange(listener: () => void): void;
@@ -29,7 +29,7 @@ export type SignInProblem =
   /** Google's window could not open, or closed before the end. */
   | "blocked"
   | "closed"
-  /** Google is refused for this address, which signs in by email. */
+  /** Google is refused for this address, or doesn't verify it. It signs in by email. */
   | "use-link"
   /** This is no email address. */
   | "address"

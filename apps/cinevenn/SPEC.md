@@ -10,6 +10,8 @@ Later on 2026-12-26 Ryan asked for the deck to show only movies that are out and
 
 The same day Ryan asked that a skipped movie not come first again at the next visit. R5 says so since then.
 
+The same day Ryan also asked to close a gap: someone could make an account for a friend's email address before that friend came. R2 and E20 say since then that an address has to be verified.
+
 ## Goal
 
 Friends find a movie that all of them want to watch and none of them has seen. Each person marks movies by swiping or searching, connects with friends, picks who is watching, and gets the list.
@@ -26,7 +28,7 @@ Signing in and getting in
   - It says that CineVenn is by invitation, and that friends see what you want to watch and have seen but never what you turned down.
   - Someone who opened an invite link also reads that a friend invited them and that signing in is the next step. It doesn't say who, because the API answers only people who are signed in.
   - The page asks the API and TMDB for nothing, so it shows at once even while the API is starting.
-- **R2**: Only invited people get in. A new person needs a friend's invite link. The one exception is the owner, whose verified email address is set on the server. Someone who signs in without either sees that they need an invite link, and no account is created.
+- **R2**: Only invited people get in. A new person needs a friend's invite link. The one exception is the owner, whose verified email address is set on the server. Someone who signs in without either sees that they need an invite link, and no account is created. Nobody gets in with an email address that isn't verified, not even with an invite. A link by email verifies it. So does Google, except for some addresses that another company runs.
 - **R3**: On first entry a person confirms the name friends will see, 1 to 30 characters, filled in from their Google name. Someone who signed in by email types it, because there is no name to start from.
 - **R21**: People sign in with a Google account or with a link sent to their email address. There are no passwords.
   - Google comes first, and the email field stands below it. Both are in view on a 375×667 screen without scrolling, on the welcome page and where the page asks to sign in again.
@@ -87,8 +89,8 @@ Look
 - Email sign-in is Firebase's own, as in `apps/nyc-golf`, so only the page changes. The API reads the verified address from the ID token and doesn't care how the person signed in. Nothing has to be deployed by hand.
 - A sign-in link leads back to the address the page is open at. It carries the invite code as a query parameter, because the link may be opened in another browser. The page then puts the invite back after the `#` and removes what the link added. The link never holds the email address: typing it is what protects someone who opens a link that another person asked for.
 - The page keeps three more things in the browser's localStorage: the address a link was sent to, as `cinevenn-email`, until someone is signed in, that the guide is no longer needed, as `cinevenn-guide`, and the movies someone skipped, as `cinevenn-skipped-` and the person's id. It keeps the newest 1,000 skips, because each request for the deck names them all, and it keeps them after signing out. The API saves no skips, so another browser doesn't know of them.
-- Firebase offers email links only with password sign-in switched on. The page never uses passwords, but someone could make a password account through Firebase itself, even for another person's address. Such an account needs an invite like any other. It never counts as the owner's, because its address isn't verified. Firebase's guide says it removes that password once the address's real owner signs in.
-- If Firebase refuses Google for an address that signs in by email, the page says to use a link.
+- Firebase offers email links only with password sign-in switched on. The page never uses passwords, but someone could make a password account through Firebase itself, even for another person's address. The API refuses it, because its address isn't verified. Once the address's real owner signs in, they get that same Firebase account, and Firebase's guide says it then removes the password and ends the sign-ins from before. ID tokens from before stay valid for up to an hour, but they still say that the address isn't verified. Whoever made the account could also have linked a Google account of another address to it. Firebase's guide doesn't name that case, so the page unlinks it as soon as a link by email has signed the owner in. Until that is done, for about a second, that Google account could still sign in to it.
+- If Firebase refuses Google for an address that signs in by email, or doesn't take the address for verified after signing in with Google, the page says to use a link.
 - CineVenn has its own Firebase project, because Cloud Run moves a project to the paid Blaze plan and the golf app must stay on Spark. The service runs with at most one instance, to limit cost.
 - The API accepts pages only from `https://ryankelley7.github.io` and, outside production, localhost.
 - The TMDB token exists only on the server, as the variable `TMDB_TOKEN`. The API is the only thing that calls TMDB. Posters load from TMDB's image address.
@@ -119,6 +121,7 @@ A `Movie` is `{ id, title, year, poster, genres, overview, rating }`: `year` is 
 | Request | Answer |
 | --- | --- |
 | Any, without a valid token | 401 `sign-in` |
+| Any, with an email address that isn't verified | 403 `invite-needed` |
 | Any but the joining ones, without an account | 403 `invite-needed` |
 | `GET /api/me` | `{ id, name, invite, friends: [{ id, name }] }`, where `invite` is the code in the invite link |
 | `POST /api/me` with `{ name, invite? }` | Joins, and connects with the person whose code it is. 201 with the same as `GET /api/me`. 400 `bad-name`, 403 `invite-needed`, 404 `invite-invalid`, 409 `already-joined` |
@@ -172,6 +175,7 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 - **E17**: Someone signs in with another address than the one they joined with: the pages that ask for an invite link or a name say which address is signed in and that an account belongs to the address it was made with, and offer to sign out.
 - **E18**: There is no card yet, because the deck is loading, empty or unavailable: the guide waits until there is one.
 - **E19**: TMDB can't say right now whether a new movie that a friend wants can be watched at home: the deck leaves it out until TMDB can.
+- **E20**: Someone else made a Firebase account for an address before its owner signs in for the first time: its password gets that person in nowhere, before or after. The owner joins as if the account had never been there, and nothing that the other person put into it shows, such as a name.
 
 ## Out of scope
 
@@ -213,6 +217,7 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 | Production build without the live config | Build test: "CineVenn isn't open yet" and no sign-in |
 | R21, E5, E13 to E15 | Build tests on the Auth emulator: a link signs in once, in the browser that asked and in another one, keeps the invite, and gives the same account as Google |
 | R3, R21, E9, E13 to E17 | Build tests of what the page shows and says |
+| R2, E20 | Build tests on the Auth emulator: an account with a password opens nothing, before and after the address's owner joins, and a Google account linked to it leads elsewhere once they have signed in. The emulator doesn't end sign-ins from before as Firebase's guide describes, so no test covers that |
 | R21 | Look at both ways to sign in on a phone and a computer, in both themes. By hand on the live site with a phone, after the merge: get the email, open the link and sign in, once normally and once from an invite that is open inside a chat app |
 | R22, E18 | Build tests: the guide shows on the first visit, lets swipes, buttons and keys through, goes and comes back as described, and stands still with reduced motion. Look at it on a phone and a computer, in both themes |
 
