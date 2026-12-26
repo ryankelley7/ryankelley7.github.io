@@ -8,7 +8,6 @@
   --region-connecticut: light-dark(#4a4088, #6a5fb5);
   --region-nyc: light-dark(#a03b26, #b9503a);
   --region-hudson-valley: light-dark(#8a5a12, #9c6c1c);
-  --region-pennsylvania: light-dark(#8a2f55, #a8466f);
 
   /* The landscape: a day scene and a night scene. Stars and lit windows show only at night. */
   --sky-top: light-dark(#d5e6e6, #101c22);

@@ -27,11 +27,6 @@ if (root) {
     confirm: (message) => window.confirm(message),
     alert: (message) => window.alert(message),
     download: downloadText,
-    loadDrives: async (zip) => {
-      const response = await fetch(`${import.meta.env.BASE_URL}drives/${zip}.json`);
-      if (!response.ok) throw new Error(`The drives from ${zip} answered ${response.status}.`);
-      return response.json();
-    },
     wide: window.matchMedia("(min-width: 768px)"),
   };
   const setup = signInSetup(import.meta.env.MODE, __BUILT__);

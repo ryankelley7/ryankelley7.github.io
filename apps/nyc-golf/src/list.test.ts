@@ -6,6 +6,7 @@ import {
   initialState,
   listCourses,
   normalizeText,
+  pastPlayed,
   closestUnplayed,
   progress,
   recordSummary,
@@ -13,9 +14,9 @@ import {
   type ListState,
 } from "./list";
 import { emptyRecord, type CourseEntry, type GolfRecord } from "./record";
-import { GRAND_CENTRAL, planTrips } from "./trips";
+import { planTrips } from "./trips";
 
-const TRIPS = planTrips(COURSES, GRAND_CENTRAL, "sat");
+const TRIPS = planTrips(COURSES);
 
 const played = (rounds = 0): CourseEntry => ({
   played: true,
@@ -61,6 +62,12 @@ describe("filters", () => {
     expect([listed(150.33), listed(150.5)]).toEqual([1, 0]);
   });
 
+  it("take a drive as the page shows it, by the most minutes of its range", () => {
+    const [course] = TRIPS;
+    const listed = (most: number) => listCourses([{ ...course!, range: [40, most] }], emptyRecord(), { ...initialState(), maxDrive: 60 }).length;
+    expect([listed(60), listed(65)]).toEqual([1, 0]);
+  });
+
   const record = recordOf({ "bethpage-black": played(), "rock-spring": played(1) });
 
   it("filters by status", () => {
@@ -82,7 +89,7 @@ describe("filters", () => {
 
 describe("sorting", () => {
   it("orders by all-in cost, with courses that have none last both ways", () => {
-    const costs = (dir: 1 | -1) => listCourses(TRIPS, emptyRecord(), { ...initialState(), view: "all", sort: "cost", dir }).map(({ cost }) => cost);
+    const costs = (dir: 1 | -1) => listCourses(TRIPS, emptyRecord(), { ...initialState(), sort: "cost", dir }).map(({ cost }) => cost);
     for (const dir of [1, -1] as const) {
       const all = costs(dir);
       const known = all.filter((cost) => cost !== null);
@@ -91,15 +98,8 @@ describe("sorting", () => {
     }
   });
 
-  it("puts courses past the top 50 after it, nearest first", () => {
-    const beyond = listCourses(TRIPS, emptyRecord(), { ...initialState(), view: "all" }).slice(50);
-    expect(beyond.every(({ rank }) => rank === null)).toBe(true);
-    const drives = beyond.map(({ drive }) => drive ?? Infinity);
-    expect(drives).toEqual([...drives].sort((a, b) => a - b));
-  });
-
   it("starts by rank, ascending", () => {
-    expect(ids({}).slice(0, 3)).toEqual(["bethpage-black", "ballyowen", "yale-golf-course"]);
+    expect(ids({}).slice(0, 3)).toEqual(["bethpage-black", "ballyowen", "neshanic-valley"]);
   });
 
   it("starts a newly chosen sort ascending and reverses it when chosen again", () => {
@@ -113,12 +113,12 @@ describe("sorting", () => {
   });
 
   it("puts courses without yards or slope last in both directions, by rank", () => {
-    const noYards = ["vue-hamden"];
+    const noYards = ["farmstead"];
     expect(ids({ sort: "yards", dir: 1 }).slice(-1)).toEqual(noYards);
     expect(ids({ sort: "yards", dir: -1 }).slice(-1)).toEqual(noYards);
-    const noSlope = ["monster", "mountain-view", "vue-hamden"];
-    expect(ids({ sort: "slope", dir: 1 }).slice(-3)).toEqual(noSlope);
-    expect(ids({ sort: "slope", dir: -1 }).slice(-3)).toEqual(noSlope);
+    const noSlope = ["mountain-view", "farmstead"];
+    expect(ids({ sort: "slope", dir: 1 }).slice(-2)).toEqual(noSlope);
+    expect(ids({ sort: "slope", dir: -1 }).slice(-2)).toEqual(noSlope);
     expect(ids({ sort: "yards", dir: -1 })[0]).toBe("bethpage-black");
   });
 
@@ -126,7 +126,7 @@ describe("sorting", () => {
     const up = ids({ sort: "drive", dir: 1 });
     expect(up.indexOf("bethpage-black")).toBe(up.indexOf("bethpage-red") - 1);
     const down = ids({ sort: "drive", dir: -1 });
-    expect(down.slice(0, 3)).toEqual(["oxford-greens", "vue-hamden", "monster"]);
+    expect(down.slice(0, 3)).toEqual(["the-architects-golf-club", "mountain-view", "heron-glen"]);
     expect(down.indexOf("bethpage-black")).toBe(down.indexOf("bethpage-red") - 1);
   });
 
@@ -146,27 +146,34 @@ describe("sorting", () => {
 
 describe("regions", () => {
   it("orders regions by their best-ranked course", () => {
-    expect(regionsByRank(COURSES)).toEqual(["Long Island", "New Jersey", "Connecticut", "NYC", "Hudson Valley", "Pennsylvania"]);
+    expect(regionsByRank(COURSES)).toEqual(["Long Island", "New Jersey", "NYC", "Connecticut", "Hudson Valley"]);
   });
 });
 
 describe("progress", () => {
   it("counts played courses, the top 10 and 25, and rounds", () => {
-    const record = recordOf({ "bethpage-black": played(2), "great-river": played(0), "hominy-hill": played(1) });
+    const record = recordOf({ "bethpage-black": played(2), "richter-park": played(0), "hominy-hill": played(1) });
     expect(progress(COURSES, record)).toMatchObject({ played: 3, total: 50, percent: 6, top10: 2, top25: 3, rounds: 3 });
   });
 
-  it("ignores entries for courses not in the list", () => {
+  it("counts rounds on courses that have left the list, and nothing else about them", () => {
+    const record = recordOf({ "yale-golf-course": played(2), "montauk-downs": played(), constructor: played(1) });
+    expect(progress(COURSES, record)).toMatchObject({ played: 0, top10: 0, top25: 0, rounds: 2, past: 2 });
+    expect(pastPlayed(record).map(({ name }) => name)).toEqual(["Montauk Downs", "Yale Golf Course"]);
+  });
+
+  it("ignores entries for courses that were never in the list", () => {
     const record = recordOf({ "closed-course": played(4) });
     expect(progress(COURSES, record)).toMatchObject({ played: 0, rounds: 0 });
   });
 
   it("finds the closest unplayed course, ties going to the better rank", () => {
     expect(closestUnplayed(TRIPS, emptyRecord())?.id).toBe("bally-s-golf-links-at-ferry-point");
-    // With the three closest played, Rock Spring (rank 7) and Galloping Hill (rank 49) tie at 40 minutes.
+    // With the four closest played, Rock Spring (rank 5) and Galloping Hill (rank 38) tie at 40 minutes.
     const record = recordOf({
       "bally-s-golf-links-at-ferry-point": played(),
       "hendricks-field": played(),
+      "preakness-west": played(),
       "francis-a-byrne": played(),
     });
     expect(closestUnplayed(TRIPS, record)?.id).toBe("rock-spring");
@@ -196,9 +203,7 @@ describe("formatting", () => {
     expect(recordSummary({ played: true, rounds: [{ id: "a", date: "2026-10-01", score: null, notes: "" }] })).toBe("1 rd");
   });
 
-  it("formats drive times", () => {
-    expect(formatDrive(29)).toBe("29m");
-    expect(formatDrive(60)).toBe("1h 00m");
-    expect(formatDrive(119)).toBe("1h 59m");
+  it("formats drive times as a range", () => {
+    expect(formatDrive([45, 55])).toBe("45–55 min");
   });
 });

@@ -12,18 +12,18 @@ import {
   entryOf,
   formatCost,
   formatDrive,
-  inView,
   initialState,
   listCourses,
   matchesFilters,
+  pastPlayed,
   progress,
   recordSummary,
   regionsByRank,
   type ListState,
+  type PastEntry,
   type Progress,
   type SortKey,
   type Status,
-  type View,
 } from "./list";
 import { logoTile } from "./logos";
 import { isEmpty } from "./merge";
@@ -42,19 +42,7 @@ import {
   type RecordStore,
 } from "./record";
 import { REGION_COLORS } from "./regions";
-import {
-  GRAND_CENTRAL,
-  ORIGIN_KEY,
-  allIn,
-  fuelCost,
-  originChoice,
-  planTrips,
-  readDrives,
-  zipArea,
-  type Day,
-  type DriveTable,
-  type Trip,
-} from "./trips";
+import { DRIVES, allIn, driveRange, fuelCost, golfCost, planTrips, type Trip } from "./trips";
 import { CHECKED, VISITS, type Price, type Visit } from "./visits";
 
 export interface WideQuery {
@@ -69,8 +57,6 @@ export interface AppEnv {
   confirm: (message: string) => boolean;
   alert: (message: string) => void;
   download: (filename: string, text: string) => void;
-  /** Fetches the table of drives from a ZIP code area. It rejects when the file cannot be had. */
-  loadDrives: (zip: string) => Promise<unknown>;
   /** Matches at 768px and wider, where the list is a table instead of cards. */
   wide: WideQuery;
 }
@@ -109,8 +95,8 @@ export interface App {
 }
 
 const TEXT = {
-  intro: (reach: string) =>
-    `The top 50 golf courses anyone can book ${reach}, ranked from published lists, with the drive, the full cost and which ones I've played.`,
+  intro:
+    "The top 50 public golf courses within 1.5 hours of NYC, ranked from published lists, with the drive, the full cost and which ones I've played.",
   wall: "The top 50 courses' logos, in rank order. A logo gets its color and a ring when you mark the course played.",
   wallLooking: "The top 50 courses' logos, in rank order. The courses that have been played have their color and a ring.",
   help: "Tap Mark played once you've played a course. Tap a course name for details and to log rounds.",
@@ -123,9 +109,9 @@ const TEXT = {
   storageLeftAlone: "The record already in this browser stays as it is, and you can export it.",
   beforeBooking: "Before booking, check each course's residency rules and current status.",
   sources:
-    "Ranking: Golfweek Best Courses You Can Play (2026 state lists) first, then Golf Digest, then GolfPass Golfers' Choice 2026, for courses open to the public within 2 hours of Grand Central. Yardage and slope are from the back tees, gathered from course sites and GolfPass.",
+    "Ranking: Golfweek Best Courses You Can Play (2026 state lists) first, then Golf Digest, then GolfPass Golfers' Choice (2026, then 2025 and 2024), for courses open to the public within 1.5 hours of NYC. Yardage and slope are from the back tees, gathered from course sites and GolfPass.",
   estimates:
-    "Drive times are estimates for leaving between 8 and 10 AM, not live traffic: the fastest route on Overture Maps roads, scaled to how long Uber and Lyft trips took on weekends in 2026. Costs are for one adult who lives in New York City and has no county card, on a weekend morning. All-in adds round-trip tolls with a New York E-ZPass, the congestion charge and gas at $3.58 a gallon. Check the price before you book.",
+    "Drive times are estimates for leaving NYC between 8 and 10 AM on a weekend, not live traffic: the fastest route on Overture Maps roads, scaled to how long Uber and Lyft trips took in 2026. Costs are for one adult who lives in NYC and has no county card, on a weekend morning. All-in adds round-trip tolls with a New York E-ZPass, the congestion charge and gas at $3.58 a gallon. Check the price before you book.",
   logos: "Course logos belong to their owners. This site isn't affiliated with any course.",
 };
 
@@ -153,11 +139,7 @@ const COLUMN_HEADINGS: Record<SortKey, string> = {
   record: "Your record",
 };
 
-const DAY_CHIPS: [Day, string][] = [
-  ["sat", "Saturday"],
-  ["sun", "Sunday"],
-];
-const DRIVE_LIMITS = [60, 90, 105];
+const DRIVE_LIMITS = [45, 60, 75];
 const COST_LIMITS = [75, 100, 150, 200];
 
 /** What the list says under a price that is not the course's own current one. */
@@ -186,7 +168,6 @@ const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;
 export const esc = (value: string | number): string => String(value).replace(/[&<>"']/g, (ch) => ENTITIES[ch] ?? ch);
 
 const dash = (value: number | null): string => (value === null ? "–" : value.toLocaleString("en-US"));
-const driveText = (minutes: number | null): string => (minutes === null ? "–" : formatDrive(minutes));
 /** Dollars, with cents only when there are some. */
 const formatDollars = (dollars: number): string => `$${dollars.toFixed(2).replace(/\.00$/, "")}`;
 const displayUrl = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "");
@@ -214,7 +195,7 @@ function importPrompt(summary: ImportSummary, account: string | undefined): stri
   const lines = [
     "Replace your record with this file?",
     `${plural(summary.played, "listed course")} will be marked played, holding ${plural(summary.rounds, "round")}.`,
-    `${plural(summary.unlisted, "entry", "entries")} for courses not in the list will be kept but not shown.`,
+    `${plural(summary.unlisted, "entry", "entries")} for courses not in the top 50 will be kept.`,
   ];
   if (account !== undefined) {
     lines.push(
@@ -245,21 +226,9 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   // The record the list and stats show: the person's own, or the friend's they are looking at.
   const shown = (): GolfRecord => group?.viewing?.record ?? store.record;
   const state = initialState();
-  // The day and the starting point change the drives and the costs, and nothing else.
-  const originSaved = originChoice(env.storage);
-  let day: Day = "sat";
-  /** The ZIP code the drives on show start from, or null for Grand Central. */
-  let origin: string | null = null;
-  let drives: DriveTable = GRAND_CENTRAL;
-  let trips = planTrips(COURSES, drives, day);
-  /** Counts the choices of a starting point, so that a slow file never replaces a later choice. */
-  let originTurn = 0;
-  // The last choice made: `origin`, or the ZIP code whose file is still on its way.
-  let wanted: string | null = null;
-  const from = () => origin ?? "Grand Central";
+  const trips = planTrips(COURSES);
   const listedIds = new Set(COURSES.map((course) => course.id));
   const courseById = new Map(COURSES.map((course) => [course.id, course]));
-  const top = COURSES.filter((course) => inView(course, "top"));
   const regions = regionsByRank(COURSES);
 
   root.innerHTML = shellHtml();
@@ -272,11 +241,6 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   const playedEl = part("played");
   const wallEl = part("wall");
   const statsEl = part("stats");
-  const viewEl = part("view");
-  const dayEl = part("day");
-  const originEl = part("origin");
-  const originNote = part("origin-note");
-  const zipInput = part<HTMLInputElement>("zip");
   const driveSelect = part<HTMLSelectElement>("max-drive");
   const costSelect = part<HTMLSelectElement>("max-cost");
   const statusEl = part("status");
@@ -319,8 +283,8 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   }
 
   // Tiles are made once and kept, because a new image would blink each time the page re-renders.
-  const wall = [...top]
-    .sort((a, b) => Number(a.rank) - Number(b.rank))
+  const wall = [...COURSES]
+    .sort((a, b) => a.rank - b.rank)
     .map((course) => {
       const item = root.ownerDocument.createElement("li");
       item.append(logoTile(root.ownerDocument, course));
@@ -363,14 +327,6 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       part("help").hidden = viewing !== null;
       part("help").textContent = lookingAround ? TEXT.helpLooking : TEXT.help;
       part("storage-note").textContent = storageNote(holding);
-      viewEl.innerHTML = [
-        chipHtml("view", "top", `Top ${top.length}`, state.view === "top"),
-        chipHtml("view", "all", `All ${COURSES.length} courses`, state.view === "all"),
-      ].join("");
-      dayEl.innerHTML = DAY_CHIPS.map(([value, label]) => chipHtml("day", value, label, day === value)).join("");
-      originEl.textContent = from();
-      part("intro").textContent = TEXT.intro(reachText());
-      showWayBack();
       statusEl.innerHTML = statusChipsHtml();
       regionEl.innerHTML = regionChipsHtml();
       sortBar.hidden = env.wide.matches;
@@ -388,6 +344,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
         const tile = listTile(slot.dataset.logo ?? "");
         if (tile) slot.append(tile);
       }
+      part("past").innerHTML = pastHtml(pastPlayed(shown()));
       group?.rendered();
     });
   }
@@ -395,71 +352,12 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   function countText(listed: number): string {
     const matching = (changes: Partial<ListState>) =>
       trips.filter((course) => matchesFilters(course, shown(), { ...state, ...changes }));
-    const words = [`${listed} of ${state.view === "top" ? top.length : COURSES.length} courses`];
+    const words = [`${listed} of ${COURSES.length} courses`];
     if (state.maxCost !== null) {
       const unpriced = matching({ maxCost: null }).filter((course) => course.cost === null).length;
       if (unpriced > 0) words.push(`${unpriced} more with no all-in cost`);
     }
-    if (state.view === "top" && state.search.trim() !== "") {
-      const beyond = matching({ view: "all" }).length - matching({}).length;
-      if (beyond > 0) words.push(`${beyond} more past the top ${top.length}`);
-    }
     return words.join(" · ");
-  }
-
-  function replan(): void {
-    trips = planTrips(COURSES, drives, day);
-    closeIfHidden();
-    render();
-  }
-
-  /** The 50 are chosen by their drive from Grand Central, so from a ZIP code some can be further. */
-  function reachText(): string {
-    if (origin === null) return "within 2 hours of Grand Central";
-    const near = trips.filter((course) => course.rank !== null && course.drive !== null && course.drive <= 120).length;
-    return `around New York, ${near === top.length ? "all" : `${near} of them`} within 2 hours of ${origin}`;
-  }
-
-  /** Offers Grand Central whenever something else is shown, on its way, or saved for the next visit. */
-  function showWayBack(): void {
-    const saved = !lookingAround && originSaved.read() !== null;
-    part("grand-central").hidden = origin === null && wanted === null && !saved;
-  }
-
-  /** Starts the trips from a ZIP code, or from Grand Central. `save` is false when following a saved choice. */
-  async function startFrom(zip: string | null, save: boolean): Promise<void> {
-    // Every choice, also one that is refused, replaces a file still on its way.
-    const turn = ++originTurn;
-    wanted = origin;
-    if (zip === null) {
-      wanted = null;
-      if (save && !lookingAround) originSaved.save(null);
-      originNote.textContent = "";
-      origin = null;
-      drives = GRAND_CENTRAL;
-      return replan();
-    }
-    const area = zipArea(zip);
-    if (area === null) {
-      originNote.textContent = "Only New York City ZIP codes have estimates.";
-      return showWayBack();
-    }
-    wanted = zip;
-    showWayBack();
-    originNote.textContent = `Loading drives from ${zip}…`;
-    const table = await env.loadDrives(area).then((data) => readDrives(data, COURSES), () => null);
-    if (turn !== originTurn) return;
-    if (!table) {
-      wanted = origin;
-      originNote.textContent = `The drives from ${zip} could not be loaded, so these start from ${from()}. Try again later.`;
-      return showWayBack();
-    }
-    // While looking around, the choice lasts until the page is closed.
-    if (save && !lookingAround) originSaved.save(zip);
-    originNote.textContent = "";
-    origin = zip;
-    drives = table;
-    replan();
   }
 
   function storageNote(holding: boolean): string {
@@ -547,14 +445,14 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     return [
       stat("Top 10", `${p.top10} of 10`),
       stat("Top 25", `${p.top25} of 25`),
-      stat("Rounds logged", String(p.rounds), p.beyond > 0 ? `${plural(p.beyond, "course")} played past the top 50` : ""),
+      stat("Rounds logged", String(p.rounds), p.past > 0 ? `${plural(p.past, "more course")} played, not in the top 50` : ""),
       closest
-        ? stat("Closest unplayed", esc(closest.name), `${esc(closest.town)}, ${driveText(closest.drive)}`)
+        ? stat("Closest unplayed", esc(closest.name), `${esc(closest.town)}, ${formatDrive(closest.range)}`)
         : stat("Closest unplayed", "All done"),
     ].join("");
   }
 
-  function chipHtml(action: "view" | "day" | "status" | "region", value: string, label: string, selected: boolean, color = ""): string {
+  function chipHtml(action: "status" | "region", value: string, label: string, selected: boolean, color = ""): string {
     const dot = color && `<span class="dot" style="background: var(${color})" aria-hidden="true"></span>`;
     return `<button type="button" class="chip" data-action="${action}" data-value="${esc(value)}" data-focus="${action}:${esc(value)}" aria-pressed="${selected}">${dot}${esc(label)}</button>`;
   }
@@ -565,7 +463,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
 
   function regionChipsHtml(): string {
     const chips = regions.map((region) => {
-      const inRegion = COURSES.filter((course) => course.region === region && inView(course, state.view));
+      const inRegion = COURSES.filter((course) => course.region === region);
       const played = inRegion.filter((course) => entryOf(shown(), course.id).played).length;
       const label = `${region} ${played}/${inRegion.length}`;
       return chipHtml("region", region, label, state.region === region, REGION_COLORS[region]);
@@ -610,15 +508,11 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   /** The all-in cost with the golf cost under it, or what is known of them. */
   function costHtml(course: Trip): string {
     const price = VISITS[course.id]?.price;
-    const golf = price && (price.walk ?? price.ride);
-    if (!price || golf === undefined || golf === null) return `<span class="town">Price not published</span>`;
+    if (!price || course.cost === null) return `<span class="town">Price not published</span>`;
     const label = PRICE_LABELS[price.from];
-    const under = [`golf ${formatCost(golf)}`, ...(label ? [label] : [])].join(", ");
-    return `${course.cost === null ? "–" : formatCost(course.cost)}<span class="town">${under}</span>`;
+    const under = [`golf ${formatCost(golfCost(course.id) ?? 0)}`, ...(label ? [label] : [])].join(", ");
+    return `${formatCost(course.cost)}<span class="town">${under}</span>`;
   }
-
-  const rankHtml = (course: Course): string =>
-    course.rank === null ? `<span aria-hidden="true">–</span><span class="visually-hidden">Not in the top 50</span>` : String(course.rank);
 
   function tableHtml(list: Trip[], form: FormValues): string {
     const rows = list
@@ -626,9 +520,9 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
         const entry = entryOf(shown(), course.id);
         const open = state.open === course.id;
         const row = `<tr class="course">
-          <td class="rank">${rankHtml(course)}</td>
+          <td class="rank">${course.rank}</td>
           <th scope="row"><div class="cell-name">${logoSlot(course)}<div>${nameHtml(course, open)}<span class="town">${esc(course.town)} · ${esc(course.access)}</span>${friendsHtml(course)}</div></div></th>
-          <td>${driveText(course.drive)}</td>
+          <td><div class="cell-drive">${formatDrive(course.range)}</div></td>
           <td>${costHtml(course)}</td>
           <td>${dash(course.yards)}</td>
           <td>${slopeHtml(course.slope)}</td>
@@ -656,10 +550,10 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
               <span class="town">${esc(course.town)}</span>
               <span class="town">${esc(course.access)}</span>${friendsHtml(course)}
             </div>
-            <span class="rank">${course.rank === null ? rankHtml(course) : `<span aria-hidden="true">No. </span><span class="visually-hidden">Rank </span>${course.rank}`}</span>
+            <span class="rank"><span aria-hidden="true">No. </span><span class="visually-hidden">Rank </span>${course.rank}</span>
           </div>
           <dl class="card-meta">
-            <div><dt>Drive</dt><dd>${driveText(course.drive)}</dd></div>
+            <div><dt>Drive</dt><dd>${formatDrive(course.range)}</dd></div>
             <div><dt>All-in</dt><dd>${costHtml(course)}</dd></div>
             <div><dt>Yards</dt><dd>${dash(course.yards)}</dd></div>
             <div><dt>Slope</dt><dd>${slopeHtml(course.slope)}</dd></div>
@@ -672,19 +566,44 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     return `<ul class="cards" role="list">${cards}</ul>`;
   }
 
+  /** The courses played that have left the top 50, with their rounds. Nothing here can be changed. */
+  function pastHtml(past: PastEntry[]): string {
+    if (past.length === 0) return "";
+    const items = past.map(({ name, town, entry }) => {
+      const rounds = roundsHtml(entry);
+      return `<li><span class="serif">${esc(name)}</span><span class="town">${esc(town)} · ${esc(recordSummary(entry))}</span>${rounds}</li>`;
+    });
+    return `<section class="past" aria-labelledby="past-heading">
+      <h3 class="serif" id="past-heading">Played, no longer in the top 50</h3>
+      <ul role="list">${items.join("")}</ul>
+    </section>`;
+  }
+
+  /** Newest date first; on the same date, the most recently logged first. `courseId` adds a delete button to each. */
+  function roundsHtml(entry: CourseEntry, courseId?: string): string {
+    const rounds = [...entry.rounds]
+      .reverse()
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+      .map(
+        (round) => `<li>
+          <span class="score">${round.score ?? "–"}</span>
+          <span class="date">${esc(round.date)}</span>
+          <span class="notes">${esc(round.notes)}</span>
+          ${courseId === undefined ? "" : `<button type="button" class="del" data-action="delete-round" data-id="${esc(courseId)}" data-round="${esc(round.id)}" data-focus="delete:${esc(round.id)}" aria-label="Delete round on ${esc(round.date)}">✕</button>`}
+        </li>`,
+      )
+      .join("");
+    return rounds && `<ul class="rounds" role="list">${rounds}</ul>`;
+  }
+
   /** What a visit costs and how to book it. What could not be found is named, never guessed. */
   function visitInfo(course: Course): [string, string][] {
     const visit: Visit = VISITS[course.id] ?? {};
     const { price, basis } = visit;
-    const drive = drives[course.id] ?? null;
     const info: [string, string][] = [];
-    info.push([
-      "Drive",
-      drive
-        ? `About ${formatDrive(drive[0])} on Saturday, ${formatDrive(drive[1])} on Sunday from ${esc(from())} · ${drive[2]} mi round trip`
-        : "No estimate",
-    ]);
-    const golf = price ? (price.walk ?? price.ride) : null;
+    const drive = DRIVES[course.id];
+    if (drive) info.push(["Drive", `About ${formatDrive(driveRange(drive))} from NYC on a weekend morning · ${drive[2]} mi round trip`]);
+    const golf = golfCost(course.id);
     const kinds = price
       ? [
           ...(price.walk === null ? [] : [`${formatDollars(price.walk)} walking`]),
@@ -714,7 +633,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   function detailsHtml(course: Course, entry: CourseEntry, form: FormValues): string {
     const id = esc(course.id);
     const info: [string, string][] = [
-      ["Rankings", course.lists === null ? "Not on the lists used here" : esc(course.lists)],
+      ["Rankings", esc(course.lists)],
       ["Back tees", course.yards === null ? "–" : `${dash(course.yards)} yds · slope ${dash(course.slope)}`],
       ["Access", `${esc(course.access)} · ${course.holes} holes`],
       ...visitInfo(course),
@@ -726,22 +645,10 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       info.push(["Friends", friends.map((friend) => `${esc(friend.name)}: ${esc(friend.summary)}`).join("<br>")]);
     }
     const fixed = readOnly();
-    // Newest date first; on the same date, the most recently logged first.
-    const rounds = [...entry.rounds]
-      .reverse()
-      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
-      .map(
-        (round) => `<li>
-          <span class="score">${round.score ?? "–"}</span>
-          <span class="date">${esc(round.date)}</span>
-          <span class="notes">${esc(round.notes)}</span>
-          ${fixed ? "" : `<button type="button" class="del" data-action="delete-round" data-id="${id}" data-round="${esc(round.id)}" data-focus="delete:${esc(round.id)}" aria-label="Delete round on ${esc(round.date)}">✕</button>`}
-        </li>`,
-      )
-      .join("");
+    const rounds = roundsHtml(entry, fixed ? undefined : course.id);
     return `<div class="details" id="details-${id}">
       <dl class="info">${info.map(([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`).join("")}</dl>
-      ${rounds ? `<ul class="rounds" role="list">${rounds}</ul>` : `<p class="small no-rounds">No rounds logged yet.</p>`}
+      ${rounds || `<p class="small no-rounds">No rounds logged yet.</p>`}
       ${fixed ? "" : roundFormHtml(id, form)}
     </div>`;
   }
@@ -827,23 +734,6 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
         state.dir = state.dir === 1 ? -1 : 1;
         render();
         break;
-      case "view":
-        if (state.view !== value) {
-          state.view = value as View;
-          closeIfHidden();
-          render();
-        }
-        break;
-      case "day":
-        if (day !== value) {
-          day = value as Day;
-          replan();
-        }
-        break;
-      case "grand-central":
-        zipInput.value = "";
-        void startFrom(null, true);
-        break;
       case "status":
         if (state.status !== value) {
           state.status = value as Status;
@@ -896,11 +786,6 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
 
   root.addEventListener("submit", (event) => {
     const form = event.target;
-    if (form instanceof HTMLFormElement && form.dataset.part === "start") {
-      event.preventDefault();
-      void startFrom(zipInput.value.trim(), true);
-      return;
-    }
     if (!(form instanceof HTMLFormElement) || !form.classList.contains("round-form")) return;
     event.preventDefault();
     if (lookingAround) return render();
@@ -962,10 +847,6 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       const on = choice.read();
       if (!on || !group?.signingIn) setLookingAround(on);
     }
-    if (event.key === null || event.key === ORIGIN_KEY) {
-      const saved = originSaved.read();
-      if (saved !== wanted) void startFrom(saved, false);
-    }
     if (event.key === null || event.key === RECORD_KEY) {
       // Changes this tab could not save exist only here, so they are kept rather than replaced
       // by the other tab's record, as this tab's notice promises.
@@ -983,8 +864,6 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   env.wide.addEventListener("change", () => render());
 
   render();
-  const savedOrigin = originSaved.read();
-  if (savedOrigin !== null) void startFrom(savedOrigin, false);
 
   return {
     root,
@@ -1014,7 +893,7 @@ function shellHtml(): string {
     <header class="hero">
       <div class="column">
         <h1>NYC Public Golf</h1>
-        <p class="intro" data-part="intro"></p>
+        <p class="intro">${esc(TEXT.intro)}</p>
       </div>
       ${LANDSCAPE}
     </header>
@@ -1030,20 +909,6 @@ function shellHtml(): string {
       <section class="friends" data-part="friends" aria-labelledby="friends-heading" hidden></section>
       <section class="courses" aria-labelledby="courses-heading">
         <h2 class="serif" id="courses-heading" tabindex="-1">The courses</h2>
-        <div class="chips" role="group" aria-label="Courses" data-part="view"></div>
-        <div class="trip">
-          <p aria-live="polite" aria-atomic="true">Drives from <strong data-part="origin"></strong>, leaving between 8 and 10 AM</p>
-          <div class="chips" role="group" aria-label="Day" data-part="day"></div>
-          <form class="start" data-part="start" novalidate>
-            <label class="small" for="zip">Start from another NYC ZIP code</label>
-            <div class="start-row">
-              <input type="text" class="field" id="zip" data-part="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="11222" data-focus="zip">
-              <button type="submit" class="button" data-focus="zip-go">Use ZIP</button>
-              <button type="button" class="button" data-action="grand-central" data-part="grand-central" data-focus="grand-central" hidden>Use Grand Central</button>
-            </div>
-          </form>
-          <p class="small" data-part="origin-note" role="status"></p>
-        </div>
         <div class="chips" role="group" aria-label="Record" data-part="status"></div>
         <div class="chips" role="group" aria-label="Region" data-part="region"></div>
         <div class="search">
@@ -1051,7 +916,7 @@ function shellHtml(): string {
           <input type="search" class="field" id="search" data-part="search" placeholder="Course or town" autocomplete="off" spellcheck="false">
         </div>
         <div class="limits">
-          <div><label class="small" for="max-drive">Drive</label><select class="field" id="max-drive" data-part="max-drive">${limits(DRIVE_LIMITS, formatDrive)}</select></div>
+          <div><label class="small" for="max-drive">Drive</label><select class="field" id="max-drive" data-part="max-drive">${limits(DRIVE_LIMITS, (minutes) => `${minutes} min`)}</select></div>
           <div><label class="small" for="max-cost">All-in cost</label><select class="field" id="max-cost" data-part="max-cost">${limits(COST_LIMITS, formatCost)}</select></div>
         </div>
         <div class="sort-bar" data-part="sort-bar">
@@ -1061,6 +926,7 @@ function shellHtml(): string {
         </div>
         <p class="small" data-part="count" aria-live="polite"></p>
         <div data-part="list"></div>
+        <div data-part="past"></div>
         <p class="small" data-part="help">${esc(TEXT.help)}</p>
       </section>
       <footer>

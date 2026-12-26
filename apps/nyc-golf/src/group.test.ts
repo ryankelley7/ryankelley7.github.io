@@ -10,7 +10,6 @@ import { mountGroup } from "./group";
 import { CORRUPT_PREFIX, OWNER_KEY, RECORD_KEY, REPLACED_PREFIX } from "./record";
 import { SYNC_DELAY } from "./sync";
 import { MemoryStorage } from "./test-helpers";
-import { ORIGIN_KEY } from "./trips";
 
 const PAGE = window.location.href;
 /** How many courses the list opens on. */
@@ -78,7 +77,6 @@ async function mount({ storage = new MemoryStorage(), person = null, courses, wi
     confirm: vi.fn<(message: string) => boolean>(() => true),
     alert: vi.fn<(message: string) => void>(),
     download: vi.fn<(filename: string, text: string) => void>(),
-    loadDrives: vi.fn<(zip: string) => Promise<unknown>>(() => Promise.reject(new Error("No file."))),
     wide: { matches: wide, addEventListener: () => undefined },
   };
   document.body.innerHTML = '<main id="app"></main>';
@@ -331,17 +329,13 @@ describe("looking around", () => {
     expect(page.saved().courses).toMatchObject({ ballyowen: { rounds: [{ score: 90 }] }, "richter-park": { played: true } });
   });
 
-  it("starts from a ZIP code without saving it", async () => {
-    const storage = remembered(OLD_RECORD);
-    const page = await mount({ storage });
-    page.env.loadDrives.mockResolvedValue(Object.fromEntries(COURSES.map(({ id }) => [id, [33, 28, 28, 0]])));
-    page.one<HTMLInputElement>("#zip").value = "11222";
-    await page.press("Use ZIP");
-    await vi.waitFor(() => expect(page.one('[data-part="origin"]').textContent).toBe("11222"));
-    expect(storage.getItem(ORIGIN_KEY)).toBeNull();
-    storage.setItem(ORIGIN_KEY, "10025");
-    await page.press("Use Grand Central");
-    expect(storage.getItem(ORIGIN_KEY)).toBe("10025");
+  it("shows the rounds on courses that have left the list, with nothing to change", async () => {
+    const raw = JSON.stringify({ version: 1, courses: { "yale-golf-course": played(round("y1")) } });
+    const storage = remembered(raw);
+    const { one } = await mount({ storage });
+    expect(one(".past").textContent).toContain("Yale Golf Course");
+    expect(one(".past").querySelector("button, input, a")).toBeNull();
+    expect(storage.getItem(RECORD_KEY)).toBe(raw);
   });
 
   it("leaves a record it cannot read alone, and copies it aside once looking around ends", async () => {
@@ -942,7 +936,7 @@ describe("a record this browser already holds", () => {
     const { text, toggleFor, root, rows } = await mount({ person: AL, courses: mine });
     expect(text()).toContain("with 2 played courses and 2 rounds");
     expect(text()).toContain("Not synced: choose what to do with the record in this browser first.");
-    toggleFor("Yale Golf Course").click();
+    toggleFor("Royce Brook").click();
     await vi.advanceTimersByTimeAsync(SYNC_DELAY * 2);
     expect(server.courses("al")).toEqual({});
     // The notice does not claim that the account holds it, and friends can still be seen.
@@ -1243,6 +1237,18 @@ describe("friends' records", () => {
   it("show in the table too", async () => {
     const { all } = await mount({ person: AL, wide: true });
     expect(all("tr.course").filter((row) => row.textContent?.includes("Played by"))).toHaveLength(2);
+  });
+
+  it("shows the rounds a friend logged on courses that have left the list, and only while theirs is shown", async () => {
+    server.addMember("al", "Al");
+    server.addMember("sam", "Sam", { "yale-golf-course": played(round("y1")) });
+    const { all, one, press } = await mount({ person: AL });
+    expect(all(".past")).toHaveLength(0);
+    await press("Sam, show their record");
+    expect(one(".past").textContent).toContain("Yale Golf Course");
+    expect(all(".past .rounds li")).toHaveLength(1);
+    await press("Back to my record");
+    expect(all(".past")).toHaveLength(0);
   });
 
   it("open in the course list, stats and logo wall under a line naming the friend, with nothing to change", async () => {
