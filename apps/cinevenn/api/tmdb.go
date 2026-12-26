@@ -72,17 +72,24 @@ func (t *tmdb) movie(ctx context.Context, id int) (tmdbMovie, error) {
 	return found, err
 }
 
-// popular returns one page of the most popular movies, or of those of one genre when it is not 0.
-func (t *tmdb) popular(ctx context.Context, genre, page int) (tmdbList, error) {
-	path, query := "/movie/popular", url.Values{"page": {strconv.Itoa(page)}}
+// popular returns one page of the most popular movies that are out by this day and can be watched at
+// home in the United States, or of those of one genre when it is not 0.
+func (t *tmdb) popular(ctx context.Context, genre, page int, day string) (tmdbList, error) {
+	query := url.Values{
+		"sort_by":                  {"popularity.desc"},
+		"include_adult":            {"false"},
+		"primary_release_date.lte": {day},
+		"watch_region":             {"US"},
+		// The same ways as in atHome. Without "buy", because pre-orders of movies that are still in
+		// theaters count as that.
+		"with_watch_monetization_types": {"flatrate|free|ads|rent"},
+		"page":                          {strconv.Itoa(page)},
+	}
 	if genre != 0 {
-		path = "/discover/movie"
 		query.Set("with_genres", strconv.Itoa(genre))
-		query.Set("sort_by", "popularity.desc")
-		query.Set("include_adult", "false")
 	}
 	var list tmdbList
-	err := t.get(ctx, path, query, &list)
+	err := t.get(ctx, "/discover/movie", query, &list)
 	return list, err
 }
 
@@ -101,6 +108,11 @@ type tmdbPlaces struct {
 	Ads      []tmdbService `json:"ads"`
 	Rent     []tmdbService `json:"rent"`
 	Buy      []tmdbService `json:"buy"`
+}
+
+// atHome says whether the movie can be watched at home now, and not only be ordered for later.
+func (p tmdbPlaces) atHome() bool {
+	return len(p.Flatrate)+len(p.Free)+len(p.Ads)+len(p.Rent) > 0
 }
 
 type tmdbService struct {
@@ -163,6 +175,10 @@ func (t *tmdb) get(ctx context.Context, path string, query url.Values, into any)
 
 // wait returns when it is this request's turn.
 func (t *tmdb) wait(ctx context.Context) error {
+	// One that was given up already would only make the others wait longer.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	t.turns.Lock()
 	now := time.Now()
 	if t.next.Before(now) {
