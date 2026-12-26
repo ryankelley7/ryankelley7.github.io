@@ -18,8 +18,7 @@ const course = (name: string) => {
 
 describe("logo files", () => {
   it("cover the top 50 except those listed as having none", () => {
-    const top = COURSES.filter((candidate) => candidate.rank !== null);
-    expect(top.filter((candidate) => logoOf(candidate) === null).map((candidate) => candidate.id).sort()).toEqual(
+    expect(COURSES.filter((candidate) => logoOf(candidate) === null).map((candidate) => candidate.id).sort()).toEqual(
       [...WITHOUT_LOGO].sort(),
     );
   });
@@ -38,21 +37,12 @@ describe("logo files", () => {
   it("made for a dark background are those the spec names, less any taken out since", () => {
     const made = [
       "Bally's Golf Links at Ferry Point",
-      "Bel-Aire",
-      "Casperkill",
       "Centennial",
-      "Charleston Springs – North",
-      "Charleston Springs – South",
       "Harbor Links",
       "Hominy Hill",
-      "Howell Park",
-      "Pine Brook",
       "Ridgefield",
       "Royce Brook",
-      "Shark River",
       "SkyView",
-      "The Links at Union Vale",
-      "The View at Morgan Hill",
     ].filter((name) => !WITHOUT_LOGO.includes(course(name).id));
     expect(COURSES.filter((candidate) => logoOf(candidate)?.tile === "dark").map((candidate) => candidate.name).sort()).toEqual(made);
   });
@@ -62,7 +52,8 @@ describe("logo files", () => {
     expect(share("Ballyowen", "Crystal Springs", "Crystal Springs – Wild Turkey")).toBe(1);
     expect(share("Neshanic Valley", "Spooky Brook", "Quail Brook")).toBe(1);
     expect(share("Francis A. Byrne", "Hendricks Field")).toBe(1);
-    expect(share("Cherry Creek – The Links", "Cherry Creek – The Woods")).toBe(2);
+    expect(share("Mercer Oaks – East", "Mercer Oaks – West", "Mountain View")).toBe(1);
+    expect(share("Royce Brook", "Neshanic Valley")).toBe(2);
   });
 });
 

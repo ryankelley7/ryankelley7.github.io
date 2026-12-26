@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Track which of the top 50 public golf courses near Greenpoint, Brooklyn you and your friends have played.",
+  "description": "Track which of the top 50 public golf courses within 1.5 hours of NYC you and your friends have played.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

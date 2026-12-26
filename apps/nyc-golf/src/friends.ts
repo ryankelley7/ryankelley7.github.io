@@ -16,7 +16,7 @@ export interface Friend {
 export interface Standing extends Friend {
   /** 1 for the top of the leaderboard. People equal on all three numbers share one. Null without a record. */
   position: number | null;
-  /** Of the top 50, like `total` and `top25`. Rounds count on every course. */
+  /** Of the top 50, like `total` and `top25`. Rounds also count on courses that have left it. */
   played: number;
   total: number;
   top25: number;

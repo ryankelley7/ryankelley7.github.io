@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import prototypeSource from "../prototype/courses.js?raw";
 import { COURSES } from "./courses";
-import { GRAND_CENTRAL } from "./trips";
+import { PAST_COURSES } from "./past-courses";
+import { DRIVES } from "./trips";
 import { VISITS } from "./visits";
 
 describe("courses", () => {
@@ -9,24 +10,20 @@ describe("courses", () => {
     expect(new Set(COURSES.map((course) => course.id)).size).toBe(COURSES.length);
   });
 
-  it("has ranks 1 to 50 with no gaps, then the courses with none", () => {
-    expect(COURSES.map((course) => course.rank)).toEqual(
-      COURSES.map((_, index) => (index < 50 ? index + 1 : null)),
-    );
-    expect(COURSES).toHaveLength(205);
+  it("has ranks 1 to 50 with no gaps", () => {
+    expect(COURSES.map((course) => course.rank)).toEqual(Array.from({ length: 50 }, (_, index) => index + 1));
   });
 
-  it("ranks only courses on a published list, at most 2 hours from Grand Central on a Saturday", () => {
-    for (const course of COURSES.filter(({ rank }) => rank !== null)) {
-      expect(course.lists, course.id).not.toBeNull();
-      expect(GRAND_CENTRAL[course.id]?.[0], course.id).toBeLessThanOrEqual(120);
+  it("ranks only courses on a published list, at most 1.5 hours away on either day", () => {
+    for (const { id, lists } of COURSES) {
+      expect(lists, id).toMatch(/Golf/);
+      expect(Math.max(...(DRIVES[id] ?? [Infinity]).slice(0, 2)), id).toBeLessThanOrEqual(90);
     }
   });
 
-  it("leaves Knoll West out of the top 50, and says why, because public weekend play is not confirmed", () => {
-    const knoll = COURSES.find(({ id }) => id === "knoll-west");
-    expect(knoll?.rank).toBeNull();
-    expect(knoll?.note).toContain("not confirmed");
+  it("leaves Knoll West out, because public weekend play there is not confirmed", () => {
+    expect(COURSES.some(({ id }) => id === "knoll-west")).toBe(false);
+    expect(PAST_COURSES["knoll-west"]).toBeDefined();
   });
 
   it("gives every course a name, town, region, access type and link", () => {
@@ -37,11 +34,22 @@ describe("courses", () => {
     }
   });
 
-  it("keeps every id the prototype had, because saved records are keyed by it", () => {
+  it("still knows every id the prototype had, in the list or among those that left it, because saved records are keyed by it", () => {
     const old = [...prototypeSource.matchAll(/"id": ?"([^"]+)"/g)].map(([, id]) => id);
     expect(old).toHaveLength(50);
-    const ids = new Set(COURSES.map(({ id }) => id));
+    const ids = new Set([...COURSES.map(({ id }) => id), ...Object.keys(PAST_COURSES)]);
     expect(old.filter((id) => !ids.has(id as string))).toEqual([]);
+  });
+});
+
+describe("courses that have left the list", () => {
+  it("keep a name and a town, and are not also in the list", () => {
+    // All 205 courses the app has ever listed.
+    expect(Object.keys(PAST_COURSES)).toHaveLength(155);
+    for (const [id, course] of Object.entries(PAST_COURSES)) {
+      expect(course?.name.trim() && course.town.trim(), id).toBeTruthy();
+      expect(COURSES.some((listed) => listed.id === id), id).toBe(false);
+    }
   });
 });
 
@@ -52,7 +60,7 @@ describe("visits", () => {
 
   it("give a price above 0 and its source, or none at all", () => {
     const priced = Object.entries(VISITS).flatMap(([id, visit]) => (visit?.price ? [{ id, price: visit.price }] : []));
-    expect(priced).toHaveLength(139);
+    expect(priced).toHaveLength(33);
     for (const { id, price } of priced) {
       const amounts = [price.walk, price.ride].filter((amount) => amount !== null);
       expect(amounts.length, id).toBeGreaterThan(0);

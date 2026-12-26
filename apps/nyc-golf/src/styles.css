@@ -213,40 +213,16 @@ dt,
   white-space: normal;
 }
 
-/* The day and the starting point, which set every drive and cost below them */
-
-.trip {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding-block: 1rem;
-  border-block: 1px solid var(--rule);
-}
-
-.trip [data-part='origin-note']:empty {
-  display: none;
-}
-
-.start,
-.limits > div {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-
-.start-row,
 .limits {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
 }
 
-.start-row {
-  column-gap: 0.5rem;
-}
-
-.start-row .field {
-  width: 7rem;
+.limits > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
 }
 
 .limits .field {
@@ -417,6 +393,12 @@ td {
   white-space: nowrap;
 }
 
+/* "min" goes under the numbers where the table is short of room. */
+.cell-drive {
+  min-width: 3.5rem;
+  white-space: normal;
+}
+
 /* The note under a cost wraps, so the table stays as wide as the page. */
 td .town {
   min-width: 5.5rem;
@@ -513,6 +495,29 @@ table .name {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* The rounds on courses that have left the list */
+
+.past {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.past > ul {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.past h3 {
+  font-size: 1.3125rem;
+}
+
+.past .rounds li {
+  min-height: 44px;
 }
 
 .del {

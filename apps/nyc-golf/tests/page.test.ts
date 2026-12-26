@@ -75,18 +75,24 @@ const CONTROLS = "button, select, textarea, a[href], input:not([type=file])";
 // A saved record the app cannot read brings up the backup warning and its two buttons.
 const UNREADABLE = { "nyc-golf-record-v1": "{broken" };
 
+// A round on a course that is no longer in the list.
+const LEFT = {
+  version: 1,
+  courses: { "yale-golf-course": { played: true, rounds: [{ id: "r1", date: "2026-10-01", score: 101, notes: "W".repeat(60) }] } },
+};
+
 // Every control on the page with one course open and one round logged, by data-action or else id. The
 // links in its details (price, booking and website) count together.
 // The header's two come from the shared style.
 const EVERYWHERE = {
   "site-name": 1, "theme-switch": 1,
-  view: 2, day: 2, zip: 1, "max-drive": 1, "max-cost": 1,
-  toggle: 50, open: 50, status: 3, region: 7, search: 1, export: 1, import: 1,
+  "max-drive": 1, "max-cost": 1,
+  toggle: 50, open: 50, status: 3, region: 6, search: 1, export: 1, import: 1,
   "delete-round": 1, "round-date": 1, "round-score": 1, "round-notes": 1, website: 3,
   "download-copy": 1, "delete-copy": 1,
   google: 1, "group-email": 1, "look-around": 1,
-  // "Add round", "Email me a link" and "Use ZIP".
-  submit: 3,
+  // "Add round" and "Email me a link".
+  submit: 2,
 };
 const controlsAt = (width: number) => ({ ...EVERYWHERE, ...(width < 768 ? { sort: 1, reverse: 1 } : { sort: 7 }) });
 
@@ -180,7 +186,7 @@ describe("controls", () => {
     const named = (role: string) => controls.filter((node) => node.role === role).map((node) => node.name);
     expect(named("searchbox")).toEqual(["Search"]);
     expect(named("Date")).toEqual(["Date"]);
-    expect(named("textbox")).toEqual(["Or get a sign-in link by email", "Start from another NYC ZIP code", "Score", "Notes"]);
+    expect(named("textbox")).toEqual(["Or get a sign-in link by email", "Score", "Notes"]);
     expect(named("button")).toEqual(expect.arrayContaining(["Continue with Google", "Email me a link", "Skip signing in, just poke around"]));
     expect(named("combobox")).toEqual(["Drive", "All-in cost", ...(width < 768 ? ["Sort by"] : [])]);
     // Chrome falls back to a field's placeholder, which disappears on typing, so each needs a label.
@@ -215,8 +221,9 @@ describe("the look", () => {
     page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
 
   it.each([320, 640, 768, 844, 960, 1280])("fits the window at %i px wide, also when the browser's text is set larger", async (width) => {
-    const page = await open(width);
+    const page = await open(width, { saved: { "nyc-golf-record-v1": JSON.stringify(LEFT) } });
     await logRound(page);
+    expect(await page.$$(".past .rounds li")).toHaveLength(1);
     expect(await scrollsSideways(page)).toBe(false);
     // The table has a scrolling box of its own, which it only needs once the text is larger.
     expect(await page.$$eval(".table-wrap", (boxes) => boxes.filter((box) => box.scrollWidth > box.clientWidth).length)).toBe(0);
@@ -265,10 +272,8 @@ describe("the look", () => {
     await page.browserContext().close();
   });
 
-  // The intro is longer from a ZIP code than from Grand Central.
   it.each([320, 393, 640, 1280])("keeps the title and intro clear of the landscape at %i px wide", async (width) => {
-    const page = await open(width, { saved: { "nyc-golf-origin-v1": "11222" } });
-    await page.waitForFunction(() => document.querySelector(".intro")?.textContent?.includes("hours of 11222"));
+    const page = await open(width);
     const gap = await page.evaluate(() => {
       const bounds = (selector: string) => (document.querySelector(selector) as Element).getBoundingClientRect();
       return bounds(".landscape").top - bounds(".intro").bottom;

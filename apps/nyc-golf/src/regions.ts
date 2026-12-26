@@ -7,5 +7,4 @@ export const REGION_COLORS: Readonly<Record<Region, string>> = {
   Connecticut: "--region-connecticut",
   NYC: "--region-nyc",
   "Hudson Valley": "--region-hudson-valley",
-  Pennsylvania: "--region-pennsylvania",
 };
