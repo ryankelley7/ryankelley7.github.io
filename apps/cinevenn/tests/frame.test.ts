@@ -418,6 +418,27 @@ describe("signing out", () => {
     await find(page, "region", "How it works").wait();
   });
 
+  it("R5: keeps which movies were skipped, for that person alone", async () => {
+    const olive = app.api.join("Olive");
+    const ben = app.api.join("Ben");
+    const page = await app.open({ as: olive });
+    const change = async (email: string) => {
+      await go(page, "Friends");
+      await press(page, "Sign out");
+      await find(page, "region", "How it works").wait();
+      await signIn(page, email);
+      await reads(page, `Signed in as ${email}`);
+      await go(page, "Swipe");
+    };
+    await shows(page, "Movie 01");
+    await press(page, "Skip");
+    await shows(page, "Movie 02");
+    await change(ben.email);
+    await shows(page, "Movie 01");
+    await change(olive.email);
+    await shows(page, "Movie 02");
+  });
+
   it("waits until the marks that were made before it are saved", async () => {
     const olive = app.api.join("Olive");
     const page = await app.open({ as: olive });

@@ -88,7 +88,9 @@ async function play(seed: number): Promise<void> {
 
   const troubles = new Troubles();
   const saver = new Saver(api);
-  const deck = new Deck(api, saver, troubles);
+  // In every other game some movies were skipped at an earlier visit.
+  const kept = new Set(seed % 2 ? [] : [1, 2, 5, 9]);
+  const deck = new Deck(api, saver, troubles, { all: () => [...kept], add: (id) => kept.add(id), remove: (id) => kept.delete(id) });
   /** The mark that each movie should have after the last thing that was done with it: this one, or what it had before the deck. */
   const wishes = new Map<number, Mark | null | "before">();
   /** The marks that were made on another page. "unsure" is one that failed there. */

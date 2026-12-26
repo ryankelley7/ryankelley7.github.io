@@ -10,8 +10,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve));
 /**
  * A deck on an API with so many movies, which deals five at a time. The even ones have the genre 1. The API
  * looks up what to deal as soon as it is asked, so an answer that is held back can be out of date.
+ * `kept` are the movies that were skipped at earlier visits, and the deck changes it.
  */
-async function deckOf(count: number) {
+async function deckOf(count: number, kept = new Set<number>()) {
   const marks = new Map<number, Mark>();
   const requests: string[] = [];
   let broken: string | null = null;
@@ -36,7 +37,7 @@ async function deckOf(count: number) {
     return (method === "GET" ? { movies: left.slice(0, 5).map(movie) } : { before }) as T;
   };
   const troubles = new Troubles();
-  const deck = new Deck(api, new Saver(api), troubles);
+  const deck = new Deck(api, new Saver(api), troubles, { all: () => [...kept], add: (id) => kept.add(id), remove: (id) => kept.delete(id) });
   await deck.fill();
   return {
     deck,
@@ -224,6 +225,95 @@ describe("dealing", () => {
     await elsewhere(1, null);
     await deck.fill();
     expect(ids()).toEqual([2, 3, 1]);
+  });
+});
+
+describe("a movie that was skipped at an earlier visit", () => {
+  it("R5: comes after all others, and doesn't come back at this visit once it is skipped again", async () => {
+    const { deck } = await deckOf(12, new Set([1, 2, 7]));
+    const dealt: number[] = [];
+    while (deck.card) {
+      dealt.push(deck.card.id);
+      deck.skip();
+      await settle();
+    }
+    expect(dealt).toEqual([3, 4, 5, 6, 8, 9, 10, 11, 12, 1, 2, 7]);
+    expect(deck.over).toBe(true);
+  });
+
+  it("R5: comes last at the next visit too, when it was only skipped at this one", async () => {
+    const kept = new Set<number>();
+    const { deck } = await deckOf(12, kept);
+    deck.skip();
+    deck.skip();
+    expect((await deckOf(12, kept)).ids()).toEqual([3, 4, 5, 6, 7]);
+  });
+
+  it("R5, R6: is as it was before when the skip is taken back", async () => {
+    const kept = new Set([1, 2]);
+    const { deck } = await deckOf(3, kept);
+    expect(deck.card?.id).toBe(3);
+    deck.skip();
+    expect([...kept]).toEqual([1, 2, 3]);
+    deck.undo();
+    expect([...kept]).toEqual([1, 2]);
+    // This one had been skipped before.
+    deck.skip();
+    await settle();
+    expect(deck.card?.id).toBe(1);
+    deck.skip();
+    deck.undo();
+    expect([...kept]).toEqual([1, 2, 3]);
+  });
+
+  it("R5, E7: comes last in each genre, and again after a change of genre", async () => {
+    const { deck, ids } = await deckOf(12, new Set([2, 4]));
+    await deck.choose(1);
+    expect(ids()).toEqual([6, 8, 10, 12]);
+    await deck.fill();
+    expect(ids()).toEqual([6, 8, 10, 12, 2, 4]);
+    await deck.choose(null);
+    expect(ids()).toEqual([1, 3, 5, 6, 7]);
+  });
+
+  it("R5: comes after a movie that lost its mark on another page meanwhile", async () => {
+    const earlier = Array.from({ length: 20 }, (_, index) => index + 1);
+    const { deck, marks, elsewhere } = await deckOf(21, new Set(earlier));
+    deck.mark("seen");
+    await settle();
+    expect(marks.get(21)).toBe("seen");
+    expect(deck.card?.id).toBe(1);
+    await elsewhere(21, null);
+    const dealt: number[] = [];
+    while (deck.card) {
+      dealt.push(deck.card.id);
+      deck.skip();
+      await settle();
+    }
+    // Those that were dealt before that stay where they are.
+    expect(dealt.indexOf(21)).toBeLessThan(10);
+    expect(dealt).toHaveLength(21);
+  });
+
+  it("R5: stays one when a mark is taken back that was given while another tab skipped it", async () => {
+    const kept = new Set<number>();
+    const { deck } = await deckOf(3, kept);
+    kept.add(1);
+    deck.mark("want");
+    deck.undo();
+    expect([...kept]).toEqual([1]);
+  });
+
+  it("E2: still comes when the API could not be asked for it at first", async () => {
+    const { deck, breakApi, ids } = await deckOf(3, new Set([1]));
+    expect(ids()).toEqual([2, 3]);
+    breakApi("movie-data");
+    await deck.fill();
+    expect(deck).toMatchObject({ over: false, error: { code: "movie-data" } });
+    breakApi(null);
+    await deck.fill();
+    expect(ids()).toEqual([2, 3, 1]);
+    expect(deck).toMatchObject({ over: false, error: null });
   });
 });
 

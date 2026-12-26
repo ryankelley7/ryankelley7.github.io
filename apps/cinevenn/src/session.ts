@@ -2,6 +2,7 @@ import type { Api, Genre, Mark, Me, Named } from "./api";
 import { Deck } from "./deck";
 import type { Child } from "./dom";
 import { wordsFor } from "./notices";
+import { skipsOf } from "./remembered";
 import { Saver } from "./saver";
 import { Troubles } from "./troubles";
 
@@ -51,7 +52,7 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
   let news = 0;
   const saver = new Saver(api);
   const troubles = new Troubles();
-  const deck = new Deck(api, saver, troubles);
+  const deck = new Deck(api, saver, troubles, skipsOf(me.id));
   let genres: Promise<Genre[]> | null = null;
 
   const isFriend = (id: string) => me.friends.some((friend) => friend.id === id);
