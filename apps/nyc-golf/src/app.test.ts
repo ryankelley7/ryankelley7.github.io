@@ -366,6 +366,36 @@ describe("drives and costs", () => {
     expect([from(page), metaOf(page, "Bethpage Black")[0]]).toEqual(["10025", "Drive44m"]);
   });
 
+  it("forget a ZIP code on its way when Grand Central or a ZIP code outside the city is chosen", async () => {
+    for (const next of ["", "07030"]) {
+      const page = setup();
+      let arrive: (data: unknown) => void = () => undefined;
+      page.env.loadDrives.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+      useZip(page, "11222");
+      expect(page.one('[data-part="grand-central"]').hidden).toBe(false);
+      if (next) useZip(page, next);
+      else page.byText("button", "Use Grand Central").click();
+      const said = note(page);
+      arrive(table(33));
+      await new Promise((resolve) => setTimeout(resolve));
+      expect([from(page), note(page), page.storage.getItem(ORIGIN_KEY)]).toEqual(["Grand Central", said, null]);
+      expect(page.one('[data-part="grand-central"]').hidden).toBe(true);
+    }
+  });
+
+  it("follow another tab back to Grand Central while a file is on its way", async () => {
+    const page = setup();
+    let arrive: (data: unknown) => void = () => undefined;
+    page.env.loadDrives.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+    page.storage.setItem(ORIGIN_KEY, "11222");
+    window.dispatchEvent(new StorageEvent("storage", { key: ORIGIN_KEY }));
+    page.storage.removeItem(ORIGIN_KEY);
+    window.dispatchEvent(new StorageEvent("storage", { key: ORIGIN_KEY }));
+    arrive(table(33));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(from(page)).toBe("Grand Central");
+  });
+
   it("start from the saved ZIP code on the next visit, and follow another tab's choice", async () => {
     const storage = new MemoryStorage();
     storage.setItem(ORIGIN_KEY, "11222");
@@ -373,6 +403,9 @@ describe("drives and costs", () => {
     expect(note(page)).toBe("Loading drives from 11222…");
     await vi.waitFor(() => expect(note(page)).toContain("could not be loaded"));
     expect(storage.getItem(ORIGIN_KEY)).toBe("11222");
+    // A saved ZIP code that cannot be had can still be given up.
+    page.byText("button", "Use Grand Central").click();
+    expect(storage.getItem(ORIGIN_KEY)).toBeNull();
     page.env.loadDrives.mockResolvedValue(table(33));
     storage.setItem(ORIGIN_KEY, "10025");
     window.dispatchEvent(new StorageEvent("storage", { key: ORIGIN_KEY }));

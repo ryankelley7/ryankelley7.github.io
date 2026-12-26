@@ -250,9 +250,9 @@ describe("looking around", () => {
     expect(one('[data-part="wall-note"]').textContent).not.toContain("you mark");
     expect(root.textContent).not.toContain("Mark played");
     const search = one<HTMLInputElement>("#search");
-    search.value = "knoll";
+    search.value = "richter";
     search.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(all("button.name").map((name) => name.textContent)).toEqual(["Richter Park", "Knoll East"].filter((name) => find(name)));
+    expect(all("button.name").map((name) => name.textContent)).toEqual(["Richter Park"]);
     search.value = "";
     search.dispatchEvent(new Event("input", { bubbles: true }));
     find("Played")?.click();

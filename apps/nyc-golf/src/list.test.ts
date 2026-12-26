@@ -55,6 +55,12 @@ describe("search", () => {
 });
 
 describe("filters", () => {
+  it("take a cost as the page shows it, in whole dollars", () => {
+    const [course] = TRIPS;
+    const listed = (cost: number) => listCourses([{ ...course!, cost }], emptyRecord(), { ...initialState(), maxCost: 150 }).length;
+    expect([listed(150.33), listed(150.5)]).toEqual([1, 0]);
+  });
+
   const record = recordOf({ "bethpage-black": played(), "rock-spring": played(1) });
 
   it("filters by status", () => {
@@ -75,6 +81,23 @@ describe("filters", () => {
 });
 
 describe("sorting", () => {
+  it("orders by all-in cost, with courses that have none last both ways", () => {
+    const costs = (dir: 1 | -1) => listCourses(TRIPS, emptyRecord(), { ...initialState(), view: "all", sort: "cost", dir }).map(({ cost }) => cost);
+    for (const dir of [1, -1] as const) {
+      const all = costs(dir);
+      const known = all.filter((cost) => cost !== null);
+      expect(all.slice(0, known.length)).toEqual([...known].sort((a, b) => (a - b) * dir));
+      expect(all.slice(known.length).every((cost) => cost === null)).toBe(true);
+    }
+  });
+
+  it("puts courses past the top 50 after it, nearest first", () => {
+    const beyond = listCourses(TRIPS, emptyRecord(), { ...initialState(), view: "all" }).slice(50);
+    expect(beyond.every(({ rank }) => rank === null)).toBe(true);
+    const drives = beyond.map(({ drive }) => drive ?? Infinity);
+    expect(drives).toEqual([...drives].sort((a, b) => a - b));
+  });
+
   it("starts by rank, ascending", () => {
     expect(ids({}).slice(0, 3)).toEqual(["bethpage-black", "ballyowen", "yale-golf-course"]);
   });

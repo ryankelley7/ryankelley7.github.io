@@ -254,6 +254,8 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   let trips = planTrips(COURSES, drives, day);
   /** Counts the choices of a starting point, so that a slow file never replaces a later choice. */
   let originTurn = 0;
+  // The last choice made: `origin`, or the ZIP code whose file is still on its way.
+  let wanted: string | null = null;
   const from = () => origin ?? "Grand Central";
   const listedIds = new Set(COURSES.map((course) => course.id));
   const courseById = new Map(COURSES.map((course) => [course.id, course]));
@@ -367,7 +369,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       ].join("");
       dayEl.innerHTML = DAY_CHIPS.map(([value, label]) => chipHtml("day", value, label, day === value)).join("");
       originEl.textContent = from();
-      part("grand-central").hidden = origin === null;
+      showWayBack();
       statusEl.innerHTML = statusChipsHtml();
       regionEl.innerHTML = regionChipsHtml();
       sortBar.hidden = env.wide.matches;
@@ -410,10 +412,19 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     render();
   }
 
+  /** Offers Grand Central whenever something else is shown, on its way, or saved for the next visit. */
+  function showWayBack(): void {
+    const saved = !lookingAround && originSaved.read() !== null;
+    part("grand-central").hidden = origin === null && wanted === null && !saved;
+  }
+
   /** Starts the trips from a ZIP code, or from Grand Central. `save` is false when following a saved choice. */
   async function startFrom(zip: string | null, save: boolean): Promise<void> {
+    // Every choice, also one that is refused, replaces a file still on its way.
+    const turn = ++originTurn;
+    wanted = origin;
     if (zip === null) {
-      originTurn++;
+      wanted = null;
       if (save && !lookingAround) originSaved.save(null);
       originNote.textContent = "";
       origin = null;
@@ -423,15 +434,17 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     const area = zipArea(zip);
     if (area === null) {
       originNote.textContent = "Only New York City ZIP codes have estimates.";
-      return;
+      return showWayBack();
     }
-    const turn = ++originTurn;
+    wanted = zip;
+    showWayBack();
     originNote.textContent = `Loading drives from ${zip}…`;
     const table = await env.loadDrives(area).then((data) => readDrives(data, COURSES), () => null);
     if (turn !== originTurn) return;
     if (!table) {
+      wanted = origin;
       originNote.textContent = `The drives from ${zip} could not be loaded, so these start from ${from()}. Try again later.`;
-      return;
+      return showWayBack();
     }
     // While looking around, the choice lasts until the page is closed.
     if (save && !lookingAround) originSaved.save(zip);
@@ -943,7 +956,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     }
     if (event.key === null || event.key === ORIGIN_KEY) {
       const saved = originSaved.read();
-      if (saved !== origin) void startFrom(saved, false);
+      if (saved !== wanted) void startFrom(saved, false);
     }
     if (event.key === null || event.key === RECORD_KEY) {
       // Changes this tab could not save exist only here, so they are kept rather than replaced
@@ -1011,7 +1024,7 @@ function shellHtml(): string {
         <h2 class="serif" id="courses-heading" tabindex="-1">The courses</h2>
         <div class="chips" role="group" aria-label="Courses" data-part="view"></div>
         <div class="trip">
-          <p>Drives from <strong data-part="origin"></strong>, leaving between 8 and 10 AM</p>
+          <p aria-live="polite" aria-atomic="true">Drives from <strong data-part="origin"></strong>, leaving between 8 and 10 AM</p>
           <div class="chips" role="group" aria-label="Day" data-part="day"></div>
           <form class="start" data-part="start" novalidate>
             <label class="small" for="zip">Start from another NYC ZIP code</label>

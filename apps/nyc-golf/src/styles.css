@@ -364,10 +364,15 @@ dt,
 
 .card-meta {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.75rem;
   font-size: 1rem;
   line-height: 1.4;
+}
+
+/* A course has four values, and a friend three. */
+[data-part='list'] .card-meta {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* Table, at 768px and wider. In large text it scrolls on its own, so the page does not. The space

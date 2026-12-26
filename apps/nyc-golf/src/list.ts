@@ -59,7 +59,8 @@ export const inView = (course: Course, view: View): boolean => view === "all" ||
 export function matchesFilters(course: Trip, record: GolfRecord, state: ListState): boolean {
   if (!inView(course, state.view)) return false;
   if (state.maxDrive !== null && (course.drive === null || course.drive > state.maxDrive)) return false;
-  if (state.maxCost !== null && (course.cost === null || course.cost > state.maxCost)) return false;
+  // The page shows whole dollars, so a cost shown as $150 is within a limit of $150.
+  if (state.maxCost !== null && (course.cost === null || Math.round(course.cost) > state.maxCost)) return false;
   const played = entryOf(record, course.id).played;
   if (state.status !== "all" && (state.status === "played") !== played) return false;
   if (state.region !== "all" && course.region !== state.region) return false;
