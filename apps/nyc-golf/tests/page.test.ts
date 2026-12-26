@@ -265,8 +265,10 @@ describe("the look", () => {
     await page.browserContext().close();
   });
 
+  // The intro is longer from a ZIP code than from Grand Central.
   it.each([320, 393, 640, 1280])("keeps the title and intro clear of the landscape at %i px wide", async (width) => {
-    const page = await open(width);
+    const page = await open(width, { saved: { "nyc-golf-origin-v1": "11222" } });
+    await page.waitForFunction(() => document.querySelector(".intro")?.textContent?.includes("hours of 11222"));
     const gap = await page.evaluate(() => {
       const bounds = (selector: string) => (document.querySelector(selector) as Element).getBoundingClientRect();
       return bounds(".landscape").top - bounds(".intro").bottom;

@@ -340,6 +340,21 @@ describe("drives and costs", () => {
     expect(page.one('[data-part="grand-central"]').hidden).toBe(true);
   });
 
+  it("change the intro with the starting point, and count what is within 2 hours of it on the chosen day", async () => {
+    const page = setup();
+    const intro = () => page.one(".intro").textContent;
+    const fromGrandCentral = intro();
+    expect(fromGrandCentral).toContain("anyone can book within 2 hours of Grand Central, ranked");
+    // Bethpage Black is 2 hours and 1 minute away on Saturday, and 5 minutes less on Sunday.
+    page.env.loadDrives.mockResolvedValue({ ...table(120), "bethpage-black": [121, 116, 28, 0] });
+    useZip(page, "11222");
+    await vi.waitFor(() => expect(intro()).toContain("anyone can book around New York, 49 of them within 2 hours of 11222, ranked"));
+    page.byText("button.chip", "Sunday").click();
+    expect(intro()).toContain("around New York, all within 2 hours of 11222, ranked");
+    page.byText("button", "Use Grand Central").click();
+    expect(intro()).toBe(fromGrandCentral);
+  });
+
   it("refuse a ZIP code outside the city, and keep what is shown when a file cannot be had or read", async () => {
     const page = setup();
     useZip(page, "07030");

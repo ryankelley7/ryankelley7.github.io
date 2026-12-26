@@ -109,8 +109,8 @@ export interface App {
 }
 
 const TEXT = {
-  intro:
-    "The top 50 golf courses anyone can book within 2 hours of Grand Central, ranked from published lists, with the drive, the full cost and which ones I've played.",
+  intro: (reach: string) =>
+    `The top 50 golf courses anyone can book ${reach}, ranked from published lists, with the drive, the full cost and which ones I've played.`,
   wall: "The top 50 courses' logos, in rank order. A logo gets its color and a ring when you mark the course played.",
   wallLooking: "The top 50 courses' logos, in rank order. The courses that have been played have their color and a ring.",
   help: "Tap Mark played once you've played a course. Tap a course name for details and to log rounds.",
@@ -369,6 +369,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       ].join("");
       dayEl.innerHTML = DAY_CHIPS.map(([value, label]) => chipHtml("day", value, label, day === value)).join("");
       originEl.textContent = from();
+      part("intro").textContent = TEXT.intro(reachText());
       showWayBack();
       statusEl.innerHTML = statusChipsHtml();
       regionEl.innerHTML = regionChipsHtml();
@@ -410,6 +411,13 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     trips = planTrips(COURSES, drives, day);
     closeIfHidden();
     render();
+  }
+
+  /** The 50 are chosen by their drive from Grand Central, so from a ZIP code some can be further. */
+  function reachText(): string {
+    if (origin === null) return "within 2 hours of Grand Central";
+    const near = trips.filter((course) => course.rank !== null && course.drive !== null && course.drive <= 120).length;
+    return `around New York, ${near === top.length ? "all" : `${near} of them`} within 2 hours of ${origin}`;
   }
 
   /** Offers Grand Central whenever something else is shown, on its way, or saved for the next visit. */
@@ -1006,7 +1014,7 @@ function shellHtml(): string {
     <header class="hero">
       <div class="column">
         <h1>NYC Public Golf</h1>
-        <p class="intro">${esc(TEXT.intro)}</p>
+        <p class="intro" data-part="intro"></p>
       </div>
       ${LANDSCAPE}
     </header>
