@@ -57,34 +57,48 @@ it.each([
   await expect(signIn.signIn()).rejects.toMatchObject({ problem });
 });
 
+const way = (providerId: string, email: string | null, displayName: string | null = null) => ({ providerId, email, displayName });
+const BEN = { uid: "ben", email: "ben@example.com", displayName: "Somebody's joke", emailVerified: true, providerData: [way("password", "ben@example.com"), way("google.com", "Ben@example.com", "Ben")] };
+
 it("R2: takes nobody whose address isn't verified, and asks for a link in place of Google", async () => {
-  const user = { uid: "ben", email: "ben@example.com", displayName: "Ben", emailVerified: false };
   vi.mocked(auth.signInWithPopup).mockImplementationOnce(async () => {
-    firebase().currentUser = user;
+    firebase().currentUser = { ...BEN, emailVerified: false };
     return {} as auth.UserCredential;
   });
   await expect(signIn.signIn()).rejects.toMatchObject({ problem: "use-link" });
   expect(auth.signOut).toHaveBeenCalledOnce();
   // One that this browser still remembers from before.
   expect(signIn.person).toBeNull();
-  firebase().currentUser = { ...user, emailVerified: true };
-  expect(signIn.person).toEqual({ uid: "ben", name: "Ben", email: "ben@example.com" });
+  firebase().currentUser = BEN;
   await signIn.signIn();
   expect(auth.signOut).toHaveBeenCalledOnce();
 });
 
-it("R2: unlinks only the accounts of other addresses", async () => {
-  const linked = (providerId: string, email: string | null) => ({ providerId, email });
-  const user = { email: "ben@example.com", providerData: [linked("password", "ben@example.com"), linked("google.com", "Ben@example.com")] };
-  firebase().currentUser = user;
-  await signIn.unlinkOthers();
+it("R3, E20: takes only the name on the person's own Google account", () => {
+  firebase().currentUser = BEN;
+  expect(signIn.person).toEqual({ uid: "ben", name: "Ben", email: "ben@example.com" });
+  for (const other of [[], [way("google.com", "someone@example.com", "Someone")]]) {
+    firebase().currentUser = { ...BEN, providerData: [way("password", "ben@example.com"), ...other] };
+    expect(signIn.person?.name).toBe("");
+  }
+});
+
+it("E20: a link unlinks the accounts of other addresses, and signs nobody in when that fails", async () => {
+  const opens = (user: object) => vi.mocked(auth.signInWithEmailLink).mockResolvedValueOnce({ user } as auth.UserCredential);
+  const open = () => signIn.openLink("ben@example.com", "https://site.test/");
+  opens(BEN);
+  await open();
   expect(auth.unlink).not.toHaveBeenCalled();
-  user.providerData = [linked("password", "ben@example.com"), linked("google.com", "someone@example.com"), linked("other", null)];
-  await signIn.unlinkOthers();
+  const claimed = { ...BEN, providerData: [way("password", "ben@example.com"), way("google.com", "someone@example.com"), way("other", null)] };
+  opens(claimed);
+  await open();
   expect(vi.mocked(auth.unlink).mock.calls).toEqual([
-    [user, "google.com"],
-    [user, "other"],
+    [claimed, "google.com"],
+    [claimed, "other"],
   ]);
+  expect(auth.signOut).not.toHaveBeenCalled();
+  opens(claimed);
   fails(auth.unlink, "auth/network-request-failed");
-  await expect(signIn.unlinkOthers()).rejects.toMatchObject({ problem: "offline" });
+  await expect(open()).rejects.toMatchObject({ problem: "offline" });
+  expect(auth.signOut).toHaveBeenCalledOnce();
 });

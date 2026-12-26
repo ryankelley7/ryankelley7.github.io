@@ -185,7 +185,7 @@ it("E9: goes on in the tab where the sign-in expired, also when the account's si
 });
 
 // Anyone can make an account with a password for any address, by asking Firebase itself.
-it("R2: lets nobody in with an address that isn't verified, not even with an invite", async () => {
+it("R2, E20: lets nobody in with an address that isn't verified, not even with an invite", async () => {
   const olive = await joinOwner();
   const claimed = await unverifiedToken("ben@example.com");
   const refused = { status: 403, body: { error: "invite-needed" } };
@@ -202,28 +202,29 @@ it("R2: lets nobody in with an address that isn't verified, not even with an inv
   for (const path of ["/me", "/marks", `/friends/${olive.id}`]) expect(await call(api, claimed, "GET", path)).toMatchObject(refused);
 });
 
-it("R2: drops the Google account that someone else linked to the address, before its owner joins", async () => {
+it("E20, R3: drops the Google account and the name that someone else gave the account, before its owner joins", async () => {
   const olive = await joinOwner();
   // What signing in with that Google account leads to.
   const others = async () => JSON.parse(Buffer.from((await googleToken("mallory@example.com")).split(".")[1] ?? "", "base64url").toString()) as { email: string };
-  const linked = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      idToken: await unverifiedToken("ben@example.com"),
-      postBody: new URLSearchParams({ id_token: JSON.stringify({ sub: "mallory@example.com", email: "mallory@example.com", email_verified: true }), providerId: "google.com" }).toString(),
-      requestUri: "http://localhost",
-    }),
-  });
-  expect(linked.status).toBe(200);
+  const idToken = await unverifiedToken("ben@example.com");
+  const google = JSON.stringify({ sub: "mallory@example.com", email: "mallory@example.com", email_verified: true });
+  const changes = {
+    signInWithIdp: { idToken, postBody: new URLSearchParams({ id_token: google, providerId: "google.com" }).toString(), requestUri: "http://localhost" },
+    update: { idToken, displayName: "Somebody's joke" },
+  };
+  for (const [method, body] of Object.entries(changes)) {
+    const answer = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:${method}?key=demo`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect(answer.status).toBe(200);
+  }
   expect((await others()).email).toBe("ben@example.com");
 
   const phone = await newBrowser();
   const page = await openIn(phone, await askFor(await openIn(phone, invited(olive)), "ben@example.com"));
   await reads(page, "Olive invited you");
+  await expect.poll(async () => (await others()).email).toBe("mallory@example.com");
+  expect(await find(page, "textbox", "Your name").map((field) => (field as HTMLInputElement).value).wait()).toBe("");
   await type(page, "Your name", "Ben");
   await press(page, "Join CineVenn");
   await shows(page, "Movie 01");
-  expect((await others()).email).toBe("mallory@example.com");
   expect(await call<Me>(api, await googleToken("mallory@example.com"), "GET", "/me")).toMatchObject({ status: 403, body: { error: "invite-needed" } });
 });

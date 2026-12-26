@@ -319,8 +319,6 @@ export function startApp(main: HTMLElement, env: Env): void {
     const options = { api, suggested: who?.name ?? "", joined };
     show("plain", "", plain(loading()));
     try {
-      // Someone else may have made the Firebase account before, and linked their own Google account to it.
-      await signIn?.unlinkOthers();
       if (route.page === "invite") {
         from = await api<Invite>("GET", `/invites/${encodeURIComponent(route.code)}`);
         if (!over()) show("plain", "Join", joinPage({ ...options, invite: { code: route.code, from } }), account());
