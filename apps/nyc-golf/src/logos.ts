@@ -1,5 +1,4 @@
-// Which logo each course shows, and on which tile. It is not part of courses.ts, because that file
-// has to match the prototype. The files are the owners' trademarks, fitted into 168×120 pixels,
+// Which logo each course shows, and on which tile. The files are the owners' trademarks, fitted into 168×120 pixels,
 // twice the largest size the page draws them at.
 
 import type { Course } from "./courses";
@@ -60,10 +59,37 @@ const LOGOS: Readonly<Record<string, Logo | undefined>> = {
   "galloping-hill": { file: "galloping-hill", tile: "light" },
   "royce-brook": { file: "royce-brook", tile: "dark" },
   "cherry-creek-the-woods": { file: "cherry-woods", tile: "light" },
+  // Past the first 50 courses, only those whose operator's logo is already here have one.
+  "black-bear": { file: "crystal-resort", tile: "light" },
+  "knoll-east": { file: "knoll", tile: "light" },
+  weequahic: { file: "essex-seal", tile: "light" },
+  dunwoodie: { file: "westchester", tile: "light" },
+  "sprain-lake": { file: "westchester", tile: "light" },
+  "saxon-woods": { file: "westchester", tile: "light" },
+  "maple-moor": { file: "westchester", tile: "light" },
+  mohansic: { file: "westchester", tile: "light" },
+  "green-knoll": { file: "somerset", tile: "light" },
+  warrenbrook: { file: "somerset", tile: "light" },
+  "howell-park": { file: "monmouth", tile: "dark" },
+  "shark-river": { file: "monmouth", tile: "dark" },
+  "charleston-north": { file: "monmouth", tile: "dark" },
+  "charleston-south": { file: "monmouth", tile: "dark" },
+  "pine-brook": { file: "monmouth", tile: "dark" },
+  "bel-aire": { file: "monmouth", tile: "dark" },
+  "mercer-oaks-east": { file: "mercer", tile: "light" },
+  "mercer-oaks-west": { file: "mercer", tile: "light" },
+  "princeton-cc": { file: "mercer", tile: "light" },
+  "hopewell-valley": { file: "mercer", tile: "light" },
 };
 
-/** Courses with no usable logo, whose tiles show initials. */
-export const WITHOUT_LOGO: readonly string[] = ["bethpage-red", "eisenhower-park-red"];
+/** The top 50 courses with no logo here, whose tiles show initials. So do those of other courses with none. */
+export const WITHOUT_LOGO: readonly string[] = [
+  "bethpage-red",
+  "eisenhower-park-red",
+  "monster",
+  "oxford-greens",
+  "vue-hamden",
+];
 
 /** The logo files' addresses under the app's own path, by path in this folder. */
 export const LOGO_URLS = import.meta.glob<string>("./logos/*.webp", { eager: true, query: "?url", import: "default" });

@@ -1,4 +1,4 @@
-# Spec: NYC Public Golf, with sign-in, sync and friends' records
+# Spec: NYC Public Golf, with sign-in, sync, friends' records and trip costs
 
 ## Goal
 
@@ -6,13 +6,29 @@ Friends in a small invited group sign in, keep one record across their devices, 
 
 Nobody loses anything they have logged. The app still works in full without signing in, and a record already saved in a browser moves into its owner's account when they join. Someone who only wants to see the site can choose to look around, and then nothing can be changed or saved.
 
+The app also answers three questions for a weekend morning: where can I play, how long is the drive, and what does the whole trip cost. It opens on the top 50 courses anyone can book, as Ryan asked on 2026-12-26 ("max out at 50, and I want them to be the top 50 that I could play"), and keeps every other course that qualifies one tap away.
+
 This spec keeps every requirement of the first milestone (the TypeScript, phone-first port of the prototype, live since December 2026) and changes only what sign-in and sync affect.
 
 ## Requirements
 
 Course data
-- The 50 courses in `prototype/courses.js` are copied into a typed module, `src/courses.ts`, with the same fields and values, except for website links found since to be wrong, which are corrected in `src/courses.ts` only. `prototype/` stays unchanged. A `Course` type describes them: `yards` and `slope` may be null, and `note` is optional.
-- A test checks that course ids are unique, ranks run 1–50 with no gaps, and every course has a name, town, region and drive time.
+- `src/courses.ts` lists every course of 18 holes or more near New York City that an ordinary golfer can book: 205 of them, found by the research audit of 2026-12-25. `prototype/` stays unchanged, and every id it used is still in the list, because saved records are keyed by id. `rank`, `yards`, `slope` and `lists` may be null, and `note` is optional.
+- 50 courses have a rank, 1 to 50. They are the courses on the published lists that are confirmed or listed as open to the public and are at most 120 minutes from Grand Central on a Saturday morning, by the app's own estimate. They are ordered as they always were: Golfweek's state lists first (2026), then Golf Digest, then GolfPass Golfers' Choice 2026, each by place in its state. Courses with equal places keep the order the app began with, and one added later goes after them. The list stops at 50.
+  - Knoll West is on Golfweek's list but has no rank, because members request times first and public weekend play is not confirmed. It stays in the list with a note that says so.
+  - Royce Brook and Cherry Creek – The Woods fell past 50 when Oxford Greens, Monster and The VUE came in. Montauk Downs, Island's End, Skytop and Atlantis are on the lists but too far away, and their note says so.
+  - The rank does not depend on where the person starts from, so everyone in the group has the same top 50.
+- `src/visits.ts` holds what a visit costs and how to book it, by course id, with the date it was checked. A course with no published weekend price has no price there, never 0. What could not be found is left out.
+- `src/grand-central.json` holds the drives from Grand Central, and `public/drives/` one file for each of New York City's 177 ZIP code areas. For each course they give Saturday minutes, Sunday minutes, round-trip miles and round-trip tolls in cents, or null where the course lies outside the road map used (Montauk Downs and Atlantis).
+- A test checks that ids are unique, ranks run 1 to 50 with no gaps, every ranked course is within 120 minutes on a Saturday, every course has a name, town, region and link, every price is above 0 and has a source, and every drive file covers exactly the courses in the list with sensible numbers.
+
+Drives and costs
+- Every time is an estimate and is called one. It is the fastest route without traffic, scaled by distance to how long Uber and Lyft trips that left the same borough between 8 and 10 AM really took on weekends in April to June and August to October 2026, without holidays. Half of those trips fell within 10 to 20% of the typical time. For Grand Central they are the trips that left Midtown.
+- The list starts from Grand Central on a Saturday. The person can choose Sunday, and can type a New York City ZIP code to start from there. Both change the drive times, the costs, their order and the filters at once, and nothing else. A ZIP code of a single building uses the area around it.
+- A ZIP code's file is loaded from the app's own path when it is chosen. Until it arrives the last drives stay, with a line that says it is loading. The chosen ZIP code is kept in localStorage as `nyc-golf-origin-v1`, never in the record, an export or the account, and is used again on the next visit and in other open tabs. While looking around it applies but is not saved.
+- The golf cost is the green fee and booking fee for an adult on a weekend morning, for someone who lives in New York City and has no county or town card. It is on foot where the course allows that and has a price for it, and otherwise with a share of a cart.
+- The all-in cost adds round-trip tolls with a New York E-ZPass, the congestion charge when the trip ends in or crosses its zone, and fuel at 28 miles a gallon and $3.58 a gallon. Tolls and fuel are for one person in the list. A course's details also split them between two and four. The golf cost is never split. Food, parking, tips and range balls are not included.
+- The list shows the all-in cost with the golf cost under it. A price that is not the course's own current one says "older price" or "unofficial price". A course with no price says "Price not published", and one with a price but no drive shows only the golf cost.
 
 Record storage
 - A person's record is saved in localStorage under the name `nyc-golf-record-v1`, as `{ "version": 1, "courses": { [courseId]: { "played": boolean, "rounds": [{ "id": string, "date": "YYYY-MM-DD", "score": number | null, "notes": string }] } } }`. Once the browser is linked to an account, the same value also holds `sync` (see Sync). Exports never include `sync`.
@@ -32,15 +48,15 @@ Look
 - In both themes, text has a contrast of at least 4.5:1 against what is behind it, including the title and intro on the sky and the initials on a logo tile. The ring around a played logo and the slope bars have at least 3:1. A test computes this from the colours. Logos keep their owners' colours and are exempt, because the course's name is always written beside its logo in the list.
 - The top of the page is a drawn landscape, a green with a flag and the New York skyline, with the title and intro in its sky. It is a day scene in the light theme and a night scene in the dark one. It is decoration, so screen readers skip it, and no text overlaps anything drawn.
 - Every course shows its logo on a tile, a rounded rectangle four units wide and three high, with the whole logo inside it and never stretched. Ryan chose the real logos on 2026-12-22.
-  - A logo made for a light background sits on white. One made for a dark background sits on green: Bally's, Union Vale, Morgan Hill, Hominy Hill, Harbor Links, Centennial, SkyView, Casperkill, Ridgefield and Royce Brook. These two tile colours are the same in both themes, so every logo stays readable in both.
-  - 35 courses have a logo of their own. 13 show the logo of whoever runs them: Crystal Springs Resort for Ballyowen, Crystal Springs and Wild Turkey; Somerset County Park Commission for Neshanic Valley, Spooky Brook and Quail Brook; Essex County for Francis A. Byrne and Hendricks Field; Monmouth County Park System for Hominy Hill; Golf Westchester for Hudson Hills; Mercer County Park Commission for Mountain View; and the university for Yale and Rutgers.
-  - Bethpage Red and Eisenhower Park – Red have no usable logo, so their tiles show initials in the accent colour on a faint tint of it. Any other tile whose logo fails to load does the same. Initials are the first letters of the first two words of the course's name, leaving out "The", "at", "of", "Golf", "Club" and "Course". When one word is left, they are its first two letters. Letters keep the case they have in the name.
+  - A logo made for a light background sits on white. One made for a dark background sits on green: Bally's, Union Vale, Morgan Hill, Hominy Hill and the other Monmouth County courses, Harbor Links, Centennial, SkyView, Casperkill, Ridgefield and Royce Brook. These two tile colours are the same in both themes, so every logo stays readable in both.
+  - Of the 50 courses the app began with, 35 have a logo of their own. 13 show the logo of whoever runs them: Crystal Springs Resort for Ballyowen, Crystal Springs and Wild Turkey; Somerset County Park Commission for Neshanic Valley, Spooky Brook and Quail Brook; Essex County for Francis A. Byrne and Hendricks Field; Monmouth County Park System for Hominy Hill; Golf Westchester for Hudson Hills; Mercer County Park Commission for Mountain View; and the university for Yale and Rutgers. A course added later shows its operator's logo when the app already has it: Black Bear, Knoll East, Weequahic, and the other courses of Somerset, Monmouth, Mercer and Westchester counties.
+  - Bethpage Red, Eisenhower Park – Red and every other course without a file show initials in the accent colour on a faint tint of it. A tile whose logo fails to load does the same. Initials are the first letters of the first two words of the course's name, leaving out "The", "at", "of", "Golf", "Club" and "Course". When one word is left, they are its first two letters. Letters keep the case they have in the name.
   - Except on the wall before its course is played, a logo is shown as its owner made it, apart from its size and the empty space around it. The two exceptions are Bally's and Rutgers, where only the name or letter at the start is kept, because the small text after it cannot be read at this size.
   - The files are kept in this app's folder and served from its own path, never from a course's site. Each is at most 18 KB and all of them together at most 540 KB. A logo is never drawn larger than 84×60 CSS pixels, half the size the files were fitted to. A logo loads only when it is about to scroll into view, and the page does not move when it arrives.
-  - Which file and tile each course has is recorded in a module of its own, because `src/courses.ts` has to match the prototype.
-  - A test checks that every course either has a logo file or is one of the two that show initials, that no logo file is unused, and that the sizes are within those limits. A region with no colour fails the typecheck.
+  - Which file and tile each course has is recorded in a module of its own, apart from the course's facts.
+  - A test checks that every top 50 course either has a logo file or is one of the five that show initials (Bethpage Red, Eisenhower Park – Red, Oxford Greens, Monster and The VUE), that no logo file is unused, and that the sizes are within those limits. A region with no colour fails the typecheck.
   - Logos are decoration to a screen reader, which reads the course's name instead.
-- Below the landscape, a logo wall shows all 50 tiles in rank order, whatever the filters are, ten to a row, or five below 640px. A course that has been played has its logo in full colour with a ring around the tile. The others are grey and faded, all on one plain tile, near-white in the light theme and mid-grey in the dark one. A logo made for a dark background is inverted there, so that it shows dark on that tile. Initials are never faded: before the course is played they are in the muted text colour on an unfilled tile. The wall's heading is the number of courses played, for example "7 of 50 played", with the percentage next to it. The tiles are not buttons, and screen readers get the heading instead of 50 logos.
+- Below the landscape, a logo wall shows the top 50 tiles in rank order, whatever the filters are, ten to a row, or five below 640px. A course that has been played has its logo in full colour with a ring around the tile. The others are grey and faded, all on one plain tile, near-white in the light theme and mid-grey in the dark one. A logo made for a dark background is inverted there, so that it shows dark on that tile. Initials are never faded: before the course is played they are in the muted text colour on an unfilled tile. The wall's heading is the number of courses played, for example "7 of 50 played", with the percentage next to it. The tiles are not buttons, and screen readers get the heading instead of 50 logos.
 - In the list, a logo is always in full colour on its own tile, played or not.
 - The logos are trademarks of the courses and the organisations that run them. The page says so below the data-source note: "Course logos belong to their owners. This site isn't affiliated with any course."
 - Each slope number has a small bar under it, empty at 113 or below, the slope of a course of standard difficulty, and full at 155, the highest slope there is. A course with no slope has no bar.
@@ -49,26 +65,28 @@ Look
 - The light or dark choice is saved in localStorage under the shared style's key, `shared-theme`. It is the one key the app uses without owning it, and only the shared switch reads or writes it.
 
 Page text
-- The prototype's intro, storage and booking notice, and data-source note are kept. When the person is signed in and has joined, the storage notice says instead that the record is saved in their account and in this browser, and that the group can see it. The help text reads "Tap Mark played once you've played a course. Tap a course name for details and to log rounds." The detail view keeps the "(no traffic)" qualifier on the drive time.
+- The prototype's intro, storage and booking notice, and data-source note are kept. When the person is signed in and has joined, the storage notice says instead that the record is saved in their account and in this browser, and that the group can see it. The help text reads "Tap Mark played once you've played a course. Tap a course name for details and to log rounds." The intro says that these are the top 50 courses open to the public within 2 hours of Grand Central, with the drive and the full cost. The data-source note says where the ranking, the drives and the prices come from, and that drives are estimates.
 
 Course list (same features as the prototype)
-- Stats cover all 50 courses and ignore the filters: courses played out of 50 with a percentage, as the logo wall's heading; top 10 and top 25 played counts; rounds logged; and the closest unplayed course by drive time, with its town and drive time. Ties for closest go to the better rank, and the stat reads "All done" when no course is left.
+- A pair of chips chooses between the top 50, which the page always opens on, and all courses. A course past the top 50 can be marked played and have rounds like any other, and shows a dash for its rank.
+- Stats ignore the filters and cover the top 50: courses played out of 50 with a percentage, as the logo wall's heading; top 10 and top 25 played counts; and the closest unplayed course by drive time, for the chosen day and starting point, with its town and drive time. Ties for closest go to the better rank, and the stat reads "All done" when no course is left. Rounds logged counts every course in the list, and says under it how many courses past the top 50 have been played, when any have.
 - Status filter: all, still to play, played.
-- Region filter: an "All regions" chip first, then one chip per region, ordered by each region's best-ranked course. Each region chip shows its region's colour and played/total for that region across all courses.
+- Region filter: an "All regions" chip first, then one chip per region, ordered by each region's best-ranked course. Each region chip shows its region's colour and played/total for that region, among the top 50 or all courses, whichever is chosen.
 - Search covers course name and town. It is case-insensitive, ignores leading and trailing spaces, treats a hyphen and an en dash as the same character, and treats a straight apostrophe (') and a curly one (’) as the same character.
-- The status filter, region filter and search combine: a course is listed only if it matches all three.
-- Sorting is by rank, name, drive time, yards, slope or "your record".
+- Two more filters set the longest drive (1 hour, 1½ hours or 1¾ hours) and the highest all-in cost ($75, $100, $150 or $200). A course with no drive or no all-in cost does not match a limit on it.
+- The filters and search combine: a course is listed only if it matches all of them.
+- Sorting is by rank, name, drive time, all-in cost, yards, slope or "your record".
   - The list starts sorted by rank, ascending. A newly chosen sort starts ascending, and choosing the active sort again reverses it.
-  - Courses with no value for the sort key go last in both directions. Ties are broken by rank, ascending, in both directions.
+  - Courses with no value for the sort key go last in both directions. Ties are broken by rank, ascending, in both directions, then by drive time and name for courses with no rank.
   - "Your record" orders by number of rounds, with played-but-no-rounds between unplayed and one round, so ascending puts unplayed courses first.
   - The active sort and its direction are always visible.
-- A count line shows "N of 50 courses", where N is the number of courses listed, including an open course kept in the list (see below).
+- A count line shows "N of 50 courses", or "N of 205 courses" when all are chosen, where N is the number of courses listed, including an open course kept in the list (see below). With a cost limit it adds how many courses that match everything else have no all-in cost. With a search in the top 50 it adds how many courses past the top 50 match.
 - Each course's record summary matches the prototype: the number of rounds and the best score when it has rounds, "Played" when it is played with no rounds, and nothing otherwise.
 - Course details:
   - Tapping a course name opens its details directly below it, and tapping it again closes them. Only one course is open at a time.
-  - The details show rankings sources, back-tee yards and slope, drive time and miles from Greenpoint, access type and holes, note (if any) and website link.
+  - The details show rankings sources, back-tee yards and slope, both days' drive times and the round-trip miles from the chosen starting point, the golf cost on foot and with a cart, what the price covers, tolls and fuel, the all-in cost alone and shared by two and by four, where the price came from and when it was checked, access type and holes, who can play, how to book and how far ahead, resident rates, limits, singles, season, check-in and packages where known, a line naming what could not be found, note (if any) and website link.
   - Below those come the logged rounds, newest date first, with same-date rounds most recently logged first. Each round shows its score (or a dash), its date exactly as stored and its notes. With no rounds, the details say "No rounds logged yet."
-- An open course stays in the list until it is closed, even if logging a round or toggling played means it no longer matches the filters. Changing the status filter, region filter or search closes it if it no longer matches.
+- An open course stays in the list until it is closed, even if logging a round or toggling played means it no longer matches the filters. Changing a filter, the search, the day, the starting point or between the top 50 and all courses closes it if it no longer matches.
 - One tap on a course's toggle marks it played or unplayed. The toggle is a button that reads "Mark played", or "✓ Played" once the course is played.
 - Logging a round takes a date (defaults to today's local date), an optional score and optional notes. Logging marks the course played, resets the form to its defaults (date back to today, score and notes empty) and keeps the details open.
 - Deleting a round asks for confirmation first. The question gives the round's date, and its score when it has one, so two rounds on one date can be told apart.
@@ -76,10 +94,10 @@ Course list (same features as the prototype)
 - Export downloads the whole record as JSON, including entries for courses not in the list. The file is named `nyc-golf-record-YYYY-MM-DD.json` with today's local date.
 
 Phone-first layout
-- Below 640px wide, the course list shows as stacked cards. Each card shows the logo, name, town, access type, rank, drive, yards and slope, record summary and the played toggle.
-- Below 640px, sorting is a `<select>` with the six sort options. Next to it, a button reverses the direction. The button shows the current direction (for example "↑ Ascending"), and its accessible label says the same.
-- At 640px and wider, the list is a table with sortable column headers, and the active header shows ↑ or ↓. Each row has the logo beside the name, the town and access type under it, and the played toggle at the end.
-- At every width, every interactive control is at least 44×44 CSS pixels, because a phone turned sideways is 640px or wider and gets the table. That covers the played toggle, course names, sortable column headers, chips, buttons, the sort select and direction button, the search box, the round form's fields, the delete-round control and the website link.
+- Below 768px wide, the course list shows as stacked cards. Each card shows the logo, name, town, access type, rank, drive, all-in cost, yards and slope, record summary and the played toggle.
+- Below 768px, sorting is a `<select>` with the seven sort options. Next to it, a button reverses the direction. The button shows the current direction (for example "↑ Ascending"), and its accessible label says the same.
+- At 768px and wider, the list is a table with sortable column headers, and the active header shows ↑ or ↓. Each row has the logo beside the name, the town and access type under it, and the played toggle at the end.
+- At every width, every interactive control is at least 44×44 CSS pixels, because a phone turned sideways can be 768px or wider and gets the table. That covers the played toggle, course names, sortable column headers, chips, buttons, the sort select and direction button, the search box, the ZIP code field, the drive and cost filters, the round form's fields, the delete-round control and the website link.
 
 Fixes over the prototype
 - Import validates the whole file with the record validator before using it.
@@ -151,7 +169,7 @@ Sync
 - When a page's unsaved changes were made to a record the browser no longer holds, the Friends section says so and offers "Switch to my record". That keeps the page's record, with those changes, as a copy, and then shows the account's. The record the browser holds is not changed by them. If the copy cannot be saved, nothing is switched and the app says so.
 
 Friends' records (joined people only)
-- The leaderboard lists everyone in the group, including the person themselves, marked "you". Each row shows the name, courses played out of 50, top 25 played and rounds logged. It is ordered by courses played, then top 25 played, then rounds, then name. People equal on all three numbers share a position.
+- The leaderboard lists everyone in the group, including the person themselves, marked "you". Each row shows the name, courses played out of the top 50, top 25 played and rounds logged on any course. It is ordered by courses played, then top 25 played, then rounds, then name. People equal on all three numbers share a position.
 - A course's details list the friends who have played it, by name, with the same summary the list uses ("2 rds · best 84", or "Played"). In the list, a course that friends have played shows how many.
 - Tapping a friend in the leaderboard shows their record in the course list, the stats and the logo wall with its heading, under a line naming them with a "Back to my record" button. The page goes to that line, which then stays in view while the list scrolls. Filters, search and sort work as usual. Nothing in it can be changed: the played marks are plain text instead of buttons ("✓ Played" or "Not played"), and the round form, delete controls and import are hidden.
 - Unlisted course ids are ignored, as they are for the person's own record.
@@ -195,7 +213,7 @@ Hosting
 - The repo's deploy workflow, `.github/workflows/deploy.yml`, builds every app with `scripts/build-site`, which places this one at `/nyc-golf/`, and deploys the whole site to GitHub Pages on every push to main, one deploy at a time. Ryan approved deploys on merge on 2026-12-17. Manual check: after a merge, the deploy run in the repo's Actions tab succeeds.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request. Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
 - The app shares the `ryankelley7.github.io` origin, and so its localStorage, with the personal site and any other project served there. Every localStorage key the app stores starts with `nyc-golf-`, apart from the shared style's `shared-theme` (see Look), and it ignores storage changes to keys that are not its own.
-- Ryan said on 2026-12-22 that the site will probably move to Vercel. That is a separate change, planned for after this one is live and before friends are invited, so that friends only ever learn one address. A browser keeps a separate record for each address, and signing in is what carries a record across: sign in at the old address, then at the new one. The old address therefore has to keep serving the app until everyone with a record there has signed in.
+- Ryan said on 2026-12-22 that the site will probably move to Vercel. On 2026-12-23 Ryan put the move off until further notice. A friend is already invited, so friends use this address. A browser keeps a separate record for each address, and signing in is what carries a record across: sign in at the old address, then at the new one. The old address therefore has to keep serving the app until everyone with a record there has signed in.
 - GitHub Pages serves static files only. Compared with Firebase Hosting, that brings the limits below. Ryan accepted them on 2026-12-17 and will move the app to another host when one of them blocks a feature.
   - No redirect sign-in. Google sign-in by redirect fails in browsers that block third-party storage, such as Safari, unless the app runs on its Firebase auth domain, which needs Firebase Hosting. Sign-in uses a popup instead. `ryankelley7.github.io` must be one of Firebase Auth's authorized domains, and Google's sign-in screen names the project's `firebaseapp.com` domain, not Ryan's site. Email-link sign-in is unaffected.
   - No preview deploys. A pull request cannot be tried at its own URL before merge. It is checked locally with `npm run dev` (`npm run dev -- --host` opens it to a phone on the same Wi-Fi), and the live site changes only when main does.
@@ -211,12 +229,17 @@ Hosting
 - Prototype export entry with `played: false` and at least one round: imported as played.
 - Imported round with a null or missing score: kept with `score: null`.
 - Round date in the future: allowed (the person may log a booked round).
-- Search with no matches: the list is empty and the count reads "0 of 50 courses". A trailing space added by a phone keyboard still matches.
+- Search with no matches: the list is empty and the count reads "0 of 50 courses", with the number of matches past the top 50 when there are any. A trailing space added by a phone keyboard still matches.
 - Sorting by yards or slope where a course has null: that course goes last, whichever way the sort runs.
 - Logging a round while "Still to play" is selected: the course stays open, listed and counted until it is closed or the filters or search change.
 - Searching "Bally’s" with a curly apostrophe, as iPhones type it: finds Bally's Golf Links at Ferry Point.
 - localStorage unavailable or full (for example private mode or quota exceeded): the app still renders. Saving shows a visible error that changes were not saved, and the in-memory record keeps working for the session.
-- All 50 played: the closest-unplayed stat reads "All done".
+- The top 50 are all played: the closest-unplayed stat reads "All done".
+- A ZIP code that is not five digits, or is outside New York City: a message says that only New York City ZIP codes have estimates, and nothing changes.
+- A ZIP code's file cannot be loaded or read: a message says so, and the drives on the page stay. On a first load those are Grand Central's, and the ZIP code stays saved for the next visit.
+- A second ZIP code, or Grand Central, is chosen before the first one's file arrives: only the last choice counts.
+- A saved ZIP code that is not one of the app's: ignored, and the page starts from Grand Central.
+- A record holds played courses that have left the top 50: they stay in the record and in the list of all courses, and no longer count towards the 50.
 - Another page on `ryankelley7.github.io` writes its own localStorage key: this app does not reload or re-render. When the key is `shared-theme`, the colours change and nothing else does: the open course, the filters and anything typed in the round form stay.
 - The theme is switched while a round is half typed: the same holds.
 - Every course is played: every logo on the wall is in colour and its heading reads "50 of 50 played".
@@ -255,7 +278,10 @@ Hosting
 - Linking the app from the personal site (`apps/toastsite/`). That is a separate pull request, after Ryan has checked the deployed app.
 - Reading the prototype's saved localStorage data. The new app runs on a different origin, so moving data means export and import.
 - Editing a logged round in place (delete and re-add instead).
-- Changing the course list, rankings or drive times, or editing courses in the app.
+- Editing courses in the app.
+- Live traffic, starting points outside New York City, street addresses, and the drive home.
+- Choosing where the person lives for resident rates. The details say what residents pay.
+- Checking tee times, and updating prices by itself. Most courses set new prices in March, so late March is the time to check them again.
 - Offline support or installing as an app (PWA).
 - Asking each course for permission to show its logo. If an owner objects, its logo is taken out and the tile shows initials.
 - Photos and maps of the courses.
@@ -268,4 +294,5 @@ Hosting
 - [ ] Before merge, done by Ryan: the Firebase setup above, with the rules deployed.
 - [ ] After merge, checked by Ryan on a phone at `https://ryankelley7.github.io/nyc-golf/`, because real sign-in works only on the live address: the record already there is offered and kept, Google and an email link both sign in to the same account, and a friend with the invite code sees Ryan's record and Ryan sees theirs.
 - [x] First milestone, after merge, checked by Ryan: Pages is enabled and the app works at `https://ryankelley7.github.io/nyc-golf/` on his phone.
+- [ ] After the trip costs merge, checked by Ryan: on a phone, the page opens on the top 50, a home ZIP code gives times that look right for three familiar courses, and the saved record is unchanged.
 - [ ] After the shared style merges, checked by Ryan: both themes and the switch look right on his phone and his computer.

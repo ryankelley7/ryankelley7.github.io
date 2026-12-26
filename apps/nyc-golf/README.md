@@ -1,6 +1,6 @@
 # NYC Public Golf
 
-A phone-first web app for a small group of friends to track which of the top 50 public-access golf courses within a 2-hour drive of Greenpoint, Brooklyn they have played, and to see each other's records.
+A phone-first web app for a small group of friends to track which of the top 50 public golf courses within about 2 hours of Grand Central they have played, to see what a weekend trip to each would take and cost, and to see each other's records. The other public courses found in the area are one tap past the 50.
 
 Built with TypeScript and Vite and served at https://ryankelley7.github.io/nyc-golf/ by the repo's deploy workflow, which publishes on every merge to main. Signing in, syncing between devices and friends' records use Firebase (Auth, Firestore) on the free plan. Signing in is optional: the app works in full without it, and anyone can also look around without saving anything. The original single-page prototype is kept in `prototype/` for reference.
 

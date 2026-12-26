@@ -1,6 +1,6 @@
 /* This app's own layout. Its colours are in colors.css, and everything the site's apps have in
    common (base text, header, buttons, chips, fields, cards, notices) is in shared/.
-   Phone first: the base rules are for narrow screens, and the 640px query adds the table layout. */
+   Phone first: the base rules are for narrow screens, and the list is a table from 768px. */
 
 :root {
   --column: 62rem;
@@ -208,7 +208,52 @@ dt,
   max-width: 24rem;
 }
 
-/* Shown below 640px, where there are no table headers. */
+/* In large text on a narrow phone, a region and its count can be wider than the page. */
+.chip {
+  white-space: normal;
+}
+
+/* The day and the starting point, which set every drive and cost below them */
+
+.trip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-block: 1rem;
+  border-block: 1px solid var(--rule);
+}
+
+.trip [data-part='origin-note']:empty {
+  display: none;
+}
+
+.start,
+.limits > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.start-row,
+.limits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.start-row {
+  column-gap: 0.5rem;
+}
+
+.start-row .field {
+  width: 7rem;
+}
+
+.limits .field {
+  min-width: 8.5rem;
+}
+
+/* Shown below 768px, where there are no table headers. */
 .sort-bar {
   display: flex;
   flex-wrap: wrap;
@@ -292,7 +337,7 @@ dt,
   margin-left: auto;
 }
 
-/* Cards, below 640px */
+/* Cards, below 768px */
 
 .cards {
   display: flex;
@@ -330,7 +375,12 @@ dt,
   line-height: 1.4;
 }
 
-/* Table, at 640px and wider. In large text it scrolls on its own, so the page does not. The space
+/* A course has four values, and a friend three. */
+[data-part='list'] .card-meta {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Table, at 768px and wider. In large text it scrolls on its own, so the page does not. The space
    around it is for focus rings, which the scrolling box would cut off. */
 
 .table-wrap {
@@ -365,6 +415,13 @@ thead th {
 
 td {
   white-space: nowrap;
+}
+
+/* The note under a cost wraps, so the table stays as wide as the page. */
+td .town {
+  min-width: 5.5rem;
+  max-width: 9rem;
+  white-space: normal;
 }
 
 .detail td {
@@ -564,7 +621,7 @@ footer {
 }
 
 /* From here a row has room for the record and its button side by side. */
-@media (width >= 800px) {
+@media (width >= 960px) {
   .cell-record {
     flex-wrap: nowrap;
   }

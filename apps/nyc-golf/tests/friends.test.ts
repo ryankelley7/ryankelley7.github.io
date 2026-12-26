@@ -99,7 +99,7 @@ async function expectAtTheLine(page: Page): Promise<void> {
 const OWN_RECORD = { "nyc-golf-record-v1": JSON.stringify({ version: 1, courses: { ballyowen: { played: true, rounds: [] } } }) };
 const JOINED = ["friend", "friend", "refresh", "rename", "sign-out"];
 
-describe.each([320, 393, 639, 640, 844, 1280])("at %i px wide", (width) => {
+describe.each([320, 393, 639, 640, 767, 768, 844, 1280])("at %i px wide", (width) => {
   it.each([
     ["signed out", "", "[data-action=google]:enabled", undefined, ["google", "group-email", "submit", "look-around"]],
     ["looking around", "", "[data-action=sign-in]", { ...OWN_RECORD, "nyc-golf-browse-v1": "1" }, ["sign-in"]],
@@ -119,6 +119,9 @@ describe.each([320, 393, 639, 640, 844, 1280])("at %i px wide", (width) => {
     const page = await open(width, "al", "[data-action=friend]");
     const left = (selector: string) => page.$eval(selector, (element) => element.getBoundingClientRect().left);
     expect(await left("[data-group=board] li")).toBe(await left("[data-part=friends]"));
+    // A friend's three numbers stay on one line.
+    const tops = await page.$$eval("[data-group=board] .card-meta", (rows) => rows.map((row) => new Set([...row.children].map((cell) => cell.getBoundingClientRect().top)).size));
+    expect(new Set(tops)).toEqual(new Set([1]));
     await page.click("[data-uid=wide]");
     await page.waitForSelector("[data-action=back]");
     await expectAtTheLine(page);

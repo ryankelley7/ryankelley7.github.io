@@ -8,17 +8,22 @@ import { LANDSCAPE } from "./landscape";
 import {
   SORT_KEYS,
   chooseSort,
+  closestUnplayed,
   entryOf,
+  formatCost,
   formatDrive,
+  inView,
   initialState,
   listCourses,
   matchesFilters,
   progress,
   recordSummary,
   regionsByRank,
+  type ListState,
   type Progress,
   type SortKey,
   type Status,
+  type View,
 } from "./list";
 import { logoTile } from "./logos";
 import { isEmpty } from "./merge";
@@ -37,6 +42,20 @@ import {
   type RecordStore,
 } from "./record";
 import { REGION_COLORS } from "./regions";
+import {
+  GRAND_CENTRAL,
+  ORIGIN_KEY,
+  allIn,
+  fuelCost,
+  originChoice,
+  planTrips,
+  readDrives,
+  zipArea,
+  type Day,
+  type DriveTable,
+  type Trip,
+} from "./trips";
+import { CHECKED, VISITS, type Price, type Visit } from "./visits";
 
 export interface WideQuery {
   readonly matches: boolean;
@@ -50,7 +69,9 @@ export interface AppEnv {
   confirm: (message: string) => boolean;
   alert: (message: string) => void;
   download: (filename: string, text: string) => void;
-  /** Matches at 640px and wider, where the list is a table instead of cards. */
+  /** Fetches the table of drives from a ZIP code area. It rejects when the file cannot be had. */
+  loadDrives: (zip: string) => Promise<unknown>;
+  /** Matches at 768px and wider, where the list is a table instead of cards. */
   wide: WideQuery;
 }
 
@@ -89,9 +110,9 @@ export interface App {
 
 const TEXT = {
   intro:
-    "The top 50 public-access courses within a 2-hour drive of Greenpoint, Brooklyn, ranked from published lists, and which ones I've played.",
-  wall: "Every course's logo, in rank order. A logo gets its color and a ring when you mark the course played.",
-  wallLooking: "Every course's logo, in rank order. The courses that have been played have their color and a ring.",
+    "The top 50 golf courses anyone can book within 2 hours of Grand Central, ranked from published lists, with the drive, the full cost and which ones I've played.",
+  wall: "The top 50 courses' logos, in rank order. A logo gets its color and a ring when you mark the course played.",
+  wallLooking: "The top 50 courses' logos, in rank order. The courses that have been played have their color and a ring.",
   help: "Tap Mark played once you've played a course. Tap a course name for details and to log rounds.",
   helpLooking: "Tap a course name for details.",
   storage:
@@ -102,7 +123,9 @@ const TEXT = {
   storageLeftAlone: "The record already in this browser stays as it is, and you can export it.",
   beforeBooking: "Before booking, check each course's residency rules and current status.",
   sources:
-    "Ranking: Golfweek Best Courses You Can Play (2026/2025 state lists) first, then Golf Digest, then GolfPass Golfers' Choice 2026. Drive times are no-traffic estimates from Greenpoint via OpenStreetMap routing (OSRM). Yardage and slope are from the back tees, gathered from course sites and GolfPass in October 2026.",
+    "Ranking: Golfweek Best Courses You Can Play (2026 state lists) first, then Golf Digest, then GolfPass Golfers' Choice 2026, for courses open to the public within 2 hours of Grand Central. Yardage and slope are from the back tees, gathered from course sites and GolfPass.",
+  estimates:
+    "Drive times are estimates for leaving between 8 and 10 AM, not live traffic: the fastest route on Overture Maps roads, scaled to how long Uber and Lyft trips took on weekends in 2026. Costs are for one adult who lives in New York City and has no county card, on a weekend morning. All-in adds round-trip tolls with a New York E-ZPass, the congestion charge and gas at $3.58 a gallon. Check the price before you book.",
   logos: "Course logos belong to their owners. This site isn't affiliated with any course.",
 };
 
@@ -115,6 +138,7 @@ const SORT_LABELS: Record<SortKey, string> = {
   rank: "Rank",
   name: "Name",
   drive: "Drive time",
+  cost: "All-in cost",
   yards: "Yards",
   slope: "Slope",
   record: "Your record",
@@ -123,10 +147,37 @@ const COLUMN_HEADINGS: Record<SortKey, string> = {
   rank: "Rank",
   name: "Course",
   drive: "Drive",
+  cost: "All-in",
   yards: "Yards",
   slope: "Slope",
   record: "Your record",
 };
+
+const DAY_CHIPS: [Day, string][] = [
+  ["sat", "Saturday"],
+  ["sun", "Sunday"],
+];
+const DRIVE_LIMITS = [60, 90, 105];
+const COST_LIMITS = [75, 100, 150, 200];
+
+/** What the list says under a price that is not the course's own current one. */
+const PRICE_LABELS: Record<Price["from"], string> = { course: "", older: "older price", listing: "unofficial price" };
+const PRICE_SOURCES: Record<Price["from"], string> = {
+  course: "The course",
+  older: "An older or off-season price",
+  listing: "Another site, not the course",
+};
+/** What a visit's details can say, and how to name each one that could not be found. */
+const VISIT_LINES: [Exclude<keyof Visit, "price" | "basis" | "book">, string, string][] = [
+  ["who", "Who can play", ""],
+  ["window", "Booking opens", "booking window"],
+  ["limits", "Weekend limits", ""],
+  ["residents", "Residents", ""],
+  ["singles", "Singles", "singles policy"],
+  ["season", "Season", "season dates"],
+  ["checkIn", "Check-in", "check-in rule"],
+  ["stay", "Packages", ""],
+];
 
 /** The actions that change a record or a copy of one. None of them does anything while looking around. */
 const CHANGES = ["toggle", "delete-round", "import", "delete-copy"];
@@ -135,7 +186,12 @@ const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;
 export const esc = (value: string | number): string => String(value).replace(/[&<>"']/g, (ch) => ENTITIES[ch] ?? ch);
 
 const dash = (value: number | null): string => (value === null ? "–" : value.toLocaleString("en-US"));
+const driveText = (minutes: number | null): string => (minutes === null ? "–" : formatDrive(minutes));
+/** Dollars, with cents only when there are some. */
+const formatDollars = (dollars: number): string => `$${dollars.toFixed(2).replace(/\.00$/, "")}`;
 const displayUrl = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "");
+const linkHtml = (url: string, focus: string): string =>
+  `<a class="site-link" href="${esc(url)}" target="_blank" rel="noopener" data-focus="${focus}">${esc(displayUrl(url))}</a>`;
 /** The slope of a course of standard difficulty, and the highest slope there is. */
 const STANDARD_SLOPE = 113;
 const HIGHEST_SLOPE = 155;
@@ -189,8 +245,21 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   // The record the list and stats show: the person's own, or the friend's they are looking at.
   const shown = (): GolfRecord => group?.viewing?.record ?? store.record;
   const state = initialState();
+  // The day and the starting point change the drives and the costs, and nothing else.
+  const originSaved = originChoice(env.storage);
+  let day: Day = "sat";
+  /** The ZIP code the drives on show start from, or null for Grand Central. */
+  let origin: string | null = null;
+  let drives: DriveTable = GRAND_CENTRAL;
+  let trips = planTrips(COURSES, drives, day);
+  /** Counts the choices of a starting point, so that a slow file never replaces a later choice. */
+  let originTurn = 0;
+  // The last choice made: `origin`, or the ZIP code whose file is still on its way.
+  let wanted: string | null = null;
+  const from = () => origin ?? "Grand Central";
   const listedIds = new Set(COURSES.map((course) => course.id));
   const courseById = new Map(COURSES.map((course) => [course.id, course]));
+  const top = COURSES.filter((course) => inView(course, "top"));
   const regions = regionsByRank(COURSES);
 
   root.innerHTML = shellHtml();
@@ -203,6 +272,13 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   const playedEl = part("played");
   const wallEl = part("wall");
   const statsEl = part("stats");
+  const viewEl = part("view");
+  const dayEl = part("day");
+  const originEl = part("origin");
+  const originNote = part("origin-note");
+  const zipInput = part<HTMLInputElement>("zip");
+  const driveSelect = part<HTMLSelectElement>("max-drive");
+  const costSelect = part<HTMLSelectElement>("max-cost");
   const statusEl = part("status");
   const regionEl = part("region");
   const searchInput = part<HTMLInputElement>("search");
@@ -243,15 +319,21 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   }
 
   // Tiles are made once and kept, because a new image would blink each time the page re-renders.
-  const wall = [...COURSES]
-    .sort((a, b) => a.rank - b.rank)
+  const wall = [...top]
+    .sort((a, b) => Number(a.rank) - Number(b.rank))
     .map((course) => {
       const item = root.ownerDocument.createElement("li");
       item.append(logoTile(root.ownerDocument, course));
       return { course, item };
     });
   wallEl.append(...wall.map(({ item }) => item));
-  const listTiles = new Map(COURSES.map((course) => [course.id, logoTile(root.ownerDocument, course)]));
+  const listTiles = new Map<string, HTMLElement>();
+  function listTile(id: string): HTMLElement | null {
+    const course = courseById.get(id);
+    const tile = listTiles.get(id) ?? (course ? logoTile(root.ownerDocument, course) : null);
+    if (tile) listTiles.set(id, tile);
+    return tile;
+  }
 
   let lastNotices = "";
   function renderNotices(): void {
@@ -271,9 +353,9 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       for (const { course, item } of wall) item.classList.toggle("played", entryOf(shown(), course.id).played);
       const wallText = lookingAround ? TEXT.wallLooking : TEXT.wall;
       part("wall-note").textContent = viewing
-        ? `Every course's logo, in rank order. The courses ${viewing.name} has played have their color and a ring.`
+        ? `The top 50 courses' logos, in rank order. The courses ${viewing.name} has played have their color and a ring.`
         : wallText;
-      statsEl.innerHTML = statsHtml(totals);
+      statsEl.innerHTML = statsHtml(totals, closestUnplayed(trips, shown()));
       if (recordOption) recordOption.textContent = viewing ? "Record" : SORT_LABELS.record;
       part("import").hidden = readOnly();
       const holding = store.hasUnsavedChanges || !isEmpty(store.record.courses);
@@ -281,25 +363,95 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       part("help").hidden = viewing !== null;
       part("help").textContent = lookingAround ? TEXT.helpLooking : TEXT.help;
       part("storage-note").textContent = storageNote(holding);
+      viewEl.innerHTML = [
+        chipHtml("view", "top", `Top ${top.length}`, state.view === "top"),
+        chipHtml("view", "all", `All ${COURSES.length} courses`, state.view === "all"),
+      ].join("");
+      dayEl.innerHTML = DAY_CHIPS.map(([value, label]) => chipHtml("day", value, label, day === value)).join("");
+      originEl.textContent = from();
+      showWayBack();
       statusEl.innerHTML = statusChipsHtml();
       regionEl.innerHTML = regionChipsHtml();
       sortBar.hidden = env.wide.matches;
       sortSelect.value = state.sort;
       dirButton.innerHTML =
         state.dir === 1 ? `<span aria-hidden="true">↑</span> Ascending` : `<span aria-hidden="true">↓</span> Descending`;
-      const list = listCourses(COURSES, shown(), state);
-      const count = `${list.length} of ${COURSES.length} courses`;
+      const list = listCourses(trips, shown(), state);
+      const count = countText(list.length);
       if (countEl.textContent !== count) countEl.textContent = count;
       // Typing in the round form survives a re-render, unless a round was just logged.
       const kept = resetForm ? null : readOpenForm();
       const form = kept && kept.id === state.open ? kept.values : defaultForm();
       listEl.innerHTML = env.wide.matches ? tableHtml(list, form) : cardsHtml(list, form);
       for (const slot of listEl.querySelectorAll<HTMLElement>("[data-logo]")) {
-        const tile = listTiles.get(slot.dataset.logo ?? "");
+        const tile = listTile(slot.dataset.logo ?? "");
         if (tile) slot.append(tile);
       }
       group?.rendered();
     });
+  }
+
+  function countText(listed: number): string {
+    const matching = (changes: Partial<ListState>) =>
+      trips.filter((course) => matchesFilters(course, shown(), { ...state, ...changes }));
+    const words = [`${listed} of ${state.view === "top" ? top.length : COURSES.length} courses`];
+    if (state.maxCost !== null) {
+      const unpriced = matching({ maxCost: null }).filter((course) => course.cost === null).length;
+      if (unpriced > 0) words.push(`${unpriced} more with no all-in cost`);
+    }
+    if (state.view === "top" && state.search.trim() !== "") {
+      const beyond = matching({ view: "all" }).length - matching({}).length;
+      if (beyond > 0) words.push(`${beyond} more past the top ${top.length}`);
+    }
+    return words.join(" · ");
+  }
+
+  function replan(): void {
+    trips = planTrips(COURSES, drives, day);
+    closeIfHidden();
+    render();
+  }
+
+  /** Offers Grand Central whenever something else is shown, on its way, or saved for the next visit. */
+  function showWayBack(): void {
+    const saved = !lookingAround && originSaved.read() !== null;
+    part("grand-central").hidden = origin === null && wanted === null && !saved;
+  }
+
+  /** Starts the trips from a ZIP code, or from Grand Central. `save` is false when following a saved choice. */
+  async function startFrom(zip: string | null, save: boolean): Promise<void> {
+    // Every choice, also one that is refused, replaces a file still on its way.
+    const turn = ++originTurn;
+    wanted = origin;
+    if (zip === null) {
+      wanted = null;
+      if (save && !lookingAround) originSaved.save(null);
+      originNote.textContent = "";
+      origin = null;
+      drives = GRAND_CENTRAL;
+      return replan();
+    }
+    const area = zipArea(zip);
+    if (area === null) {
+      originNote.textContent = "Only New York City ZIP codes have estimates.";
+      return showWayBack();
+    }
+    wanted = zip;
+    showWayBack();
+    originNote.textContent = `Loading drives from ${zip}…`;
+    const table = await env.loadDrives(area).then((data) => readDrives(data, COURSES), () => null);
+    if (turn !== originTurn) return;
+    if (!table) {
+      wanted = origin;
+      originNote.textContent = `The drives from ${zip} could not be loaded, so these start from ${from()}. Try again later.`;
+      return showWayBack();
+    }
+    // While looking around, the choice lasts until the page is closed.
+    if (save && !lookingAround) originSaved.save(zip);
+    originNote.textContent = "";
+    origin = zip;
+    drives = table;
+    replan();
   }
 
   function storageNote(holding: boolean): string {
@@ -381,20 +533,20 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     </section>`;
   }
 
-  function statsHtml(p: Progress): string {
+  function statsHtml(p: Progress, closest: Trip | null): string {
     const stat = (label: string, value: string, sub = "") =>
       `<div><dt>${label}</dt><dd class="serif">${value}</dd>${sub ? `<dd class="sub">${sub}</dd>` : ""}</div>`;
     return [
       stat("Top 10", `${p.top10} of 10`),
       stat("Top 25", `${p.top25} of 25`),
-      stat("Rounds logged", String(p.rounds)),
-      p.closest
-        ? stat("Closest unplayed", esc(p.closest.name), `${esc(p.closest.town)}, ${formatDrive(p.closest.drive)}`)
+      stat("Rounds logged", String(p.rounds), p.beyond > 0 ? `${plural(p.beyond, "course")} played past the top 50` : ""),
+      closest
+        ? stat("Closest unplayed", esc(closest.name), `${esc(closest.town)}, ${driveText(closest.drive)}`)
         : stat("Closest unplayed", "All done"),
     ].join("");
   }
 
-  function chipHtml(action: "status" | "region", value: string, label: string, selected: boolean, color = ""): string {
+  function chipHtml(action: "view" | "day" | "status" | "region", value: string, label: string, selected: boolean, color = ""): string {
     const dot = color && `<span class="dot" style="background: var(${color})" aria-hidden="true"></span>`;
     return `<button type="button" class="chip" data-action="${action}" data-value="${esc(value)}" data-focus="${action}:${esc(value)}" aria-pressed="${selected}">${dot}${esc(label)}</button>`;
   }
@@ -405,7 +557,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
 
   function regionChipsHtml(): string {
     const chips = regions.map((region) => {
-      const inRegion = COURSES.filter((course) => course.region === region);
+      const inRegion = COURSES.filter((course) => course.region === region && inView(course, state.view));
       const played = inRegion.filter((course) => entryOf(shown(), course.id).played).length;
       const label = `${region} ${played}/${inRegion.length}`;
       return chipHtml("region", region, label, state.region === region, REGION_COLORS[region]);
@@ -447,20 +599,34 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     return `<th scope="col"${sort}><button type="button" class="sort" data-action="sort" data-sort="${key}" data-focus="sort:${key}">${text}${arrow}</button></th>`;
   }
 
-  function tableHtml(list: Course[], form: FormValues): string {
+  /** The all-in cost with the golf cost under it, or what is known of them. */
+  function costHtml(course: Trip): string {
+    const price = VISITS[course.id]?.price;
+    const golf = price && (price.walk ?? price.ride);
+    if (!price || golf === undefined || golf === null) return `<span class="town">Price not published</span>`;
+    const label = PRICE_LABELS[price.from];
+    const under = [`golf ${formatCost(golf)}`, ...(label ? [label] : [])].join(", ");
+    return `${course.cost === null ? "–" : formatCost(course.cost)}<span class="town">${under}</span>`;
+  }
+
+  const rankHtml = (course: Course): string =>
+    course.rank === null ? `<span aria-hidden="true">–</span><span class="visually-hidden">Not in the top 50</span>` : String(course.rank);
+
+  function tableHtml(list: Trip[], form: FormValues): string {
     const rows = list
       .map((course) => {
         const entry = entryOf(shown(), course.id);
         const open = state.open === course.id;
         const row = `<tr class="course">
-          <td class="rank">${course.rank}</td>
+          <td class="rank">${rankHtml(course)}</td>
           <th scope="row"><div class="cell-name">${logoSlot(course)}<div>${nameHtml(course, open)}<span class="town">${esc(course.town)} · ${esc(course.access)}</span>${friendsHtml(course)}</div></div></th>
-          <td>${formatDrive(course.drive)}</td>
+          <td>${driveText(course.drive)}</td>
+          <td>${costHtml(course)}</td>
           <td>${dash(course.yards)}</td>
           <td>${slopeHtml(course.slope)}</td>
           <td><div class="cell-record"><span class="record">${esc(recordSummary(entry))}</span>${toggleHtml(course, entry)}</div></td>
         </tr>`;
-        return open ? `${row}<tr class="detail"><td colspan="6">${detailsHtml(course, entry, form)}</td></tr>` : row;
+        return open ? `${row}<tr class="detail"><td colspan="${SORT_KEYS.length}">${detailsHtml(course, entry, form)}</td></tr>` : row;
       })
       .join("");
     return `<div class="table-wrap"><table>
@@ -469,7 +635,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     </table></div>`;
   }
 
-  function cardsHtml(list: Course[], form: FormValues): string {
+  function cardsHtml(list: Trip[], form: FormValues): string {
     const cards = list
       .map((course) => {
         const entry = entryOf(shown(), course.id);
@@ -482,10 +648,11 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
               <span class="town">${esc(course.town)}</span>
               <span class="town">${esc(course.access)}</span>${friendsHtml(course)}
             </div>
-            <span class="rank"><span aria-hidden="true">No. </span><span class="visually-hidden">Rank </span>${course.rank}</span>
+            <span class="rank">${course.rank === null ? rankHtml(course) : `<span aria-hidden="true">No. </span><span class="visually-hidden">Rank </span>${course.rank}`}</span>
           </div>
           <dl class="card-meta">
-            <div><dt>Drive</dt><dd>${formatDrive(course.drive)}</dd></div>
+            <div><dt>Drive</dt><dd>${driveText(course.drive)}</dd></div>
+            <div><dt>All-in</dt><dd>${costHtml(course)}</dd></div>
             <div><dt>Yards</dt><dd>${dash(course.yards)}</dd></div>
             <div><dt>Slope</dt><dd>${slopeHtml(course.slope)}</dd></div>
           </dl>
@@ -497,19 +664,55 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     return `<ul class="cards" role="list">${cards}</ul>`;
   }
 
+  /** What a visit costs and how to book it. What could not be found is named, never guessed. */
+  function visitInfo(course: Course): [string, string][] {
+    const visit: Visit = VISITS[course.id] ?? {};
+    const { price, basis } = visit;
+    const drive = drives[course.id] ?? null;
+    const info: [string, string][] = [];
+    info.push([
+      "Drive",
+      drive
+        ? `About ${formatDrive(drive[0])} on Saturday, ${formatDrive(drive[1])} on Sunday from ${esc(from())} · ${drive[2]} mi round trip`
+        : "No estimate",
+    ]);
+    const golf = price ? (price.walk ?? price.ride) : null;
+    const kinds = price
+      ? [
+          ...(price.walk === null ? [] : [`${formatDollars(price.walk)} walking`]),
+          ...(price.ride === null ? [] : [`${formatDollars(price.ride)} with a cart`]),
+        ]
+      : ["Price not published"];
+    info.push(["Golf", [kinds.join(", "), ...(basis ? [esc(basis)] : [])].join("<br>")]);
+    if (drive) info.push(["Getting there", `${formatDollars(drive[3] / 100)} tolls, ${formatDollars(fuelCost(drive[2]))} gas, round trip`]);
+    if (drive && golf !== null) {
+      const share = (people: number) => formatCost(allIn(golf, drive, people));
+      info.push(["All-in", `${share(1)} on your own · ${share(2)} each for two sharing the drive · ${share(4)} each for four`]);
+    }
+    if (price) {
+      const link = price.source ? `<br>${linkHtml(price.source, "price-source")}` : "";
+      info.push(["Price from", `${PRICE_SOURCES[price.from]}${price.dated ? `, ${esc(price.dated)}` : ""}. Checked ${CHECKED}.${link}`]);
+    }
+    for (const [key, term] of VISIT_LINES) {
+      const text = visit[key];
+      if (text) info.push([term, esc(text)]);
+    }
+    if (visit.book) info.push(["Book at", linkHtml(visit.book, "book")]);
+    const missing = VISIT_LINES.filter(([key, , name]) => name && !visit[key]).map(([, , name]) => name);
+    if (missing.length > 0) info.push(["Not found", `${missing.join(", ").replace(/^./, (ch) => ch.toUpperCase())}. Ask the course.`]);
+    return info;
+  }
+
   function detailsHtml(course: Course, entry: CourseEntry, form: FormValues): string {
     const id = esc(course.id);
     const info: [string, string][] = [
-      ["Rankings", esc(course.lists)],
+      ["Rankings", course.lists === null ? "Not on the lists used here" : esc(course.lists)],
       ["Back tees", course.yards === null ? "–" : `${dash(course.yards)} yds · slope ${dash(course.slope)}`],
-      ["Drive", `${formatDrive(course.drive)} · ${course.miles} mi from Greenpoint (no traffic)`],
       ["Access", `${esc(course.access)} · ${course.holes} holes`],
+      ...visitInfo(course),
     ];
     if (course.note) info.push(["Note", esc(course.note)]);
-    info.push([
-      "Website",
-      `<a class="site-link" href="${esc(course.url)}" target="_blank" rel="noopener" data-focus="site">${esc(displayUrl(course.url))}</a>`,
-    ]);
+    info.push(["Website", linkHtml(course.url, "site")]);
     const friends = group?.playedBy(course.id) ?? [];
     if (friends.length > 0) {
       info.push(["Friends", friends.map((friend) => `${esc(friend.name)}: ${esc(friend.summary)}`).join("<br>")]);
@@ -564,7 +767,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
 
   // Changing a filter or the search closes the open course if it no longer matches.
   function closeIfHidden(): void {
-    const open = state.open === null ? undefined : courseById.get(state.open);
+    const open = trips.find((course) => course.id === state.open);
     if (open && !matchesFilters(open, shown(), state)) state.open = null;
   }
 
@@ -615,6 +818,23 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       case "reverse":
         state.dir = state.dir === 1 ? -1 : 1;
         render();
+        break;
+      case "view":
+        if (state.view !== value) {
+          state.view = value as View;
+          closeIfHidden();
+          render();
+        }
+        break;
+      case "day":
+        if (day !== value) {
+          day = value as Day;
+          replan();
+        }
+        break;
+      case "grand-central":
+        zipInput.value = "";
+        void startFrom(null, true);
         break;
       case "status":
         if (state.status !== value) {
@@ -668,6 +888,11 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
 
   root.addEventListener("submit", (event) => {
     const form = event.target;
+    if (form instanceof HTMLFormElement && form.dataset.part === "start") {
+      event.preventDefault();
+      void startFrom(zipInput.value.trim(), true);
+      return;
+    }
     if (!(form instanceof HTMLFormElement) || !form.classList.contains("round-form")) return;
     event.preventDefault();
     if (lookingAround) return render();
@@ -694,6 +919,16 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     render();
   });
 
+  const limitOf = (select: HTMLSelectElement) => (select.value === "" ? null : Number(select.value));
+  for (const select of [driveSelect, costSelect]) {
+    select.addEventListener("change", () => {
+      state.maxDrive = limitOf(driveSelect);
+      state.maxCost = limitOf(costSelect);
+      closeIfHidden();
+      render();
+    });
+  }
+
   sortSelect.addEventListener("change", () => {
     chooseSort(state, sortSelect.value as SortKey);
     render();
@@ -719,6 +954,10 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       const on = choice.read();
       if (!on || !group?.signingIn) setLookingAround(on);
     }
+    if (event.key === null || event.key === ORIGIN_KEY) {
+      const saved = originSaved.read();
+      if (saved !== wanted) void startFrom(saved, false);
+    }
     if (event.key === null || event.key === RECORD_KEY) {
       // Changes this tab could not save exist only here, so they are kept rather than replaced
       // by the other tab's record, as this tab's notice promises.
@@ -736,6 +975,8 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   env.wide.addEventListener("change", () => render());
 
   render();
+  const savedOrigin = originSaved.read();
+  if (savedOrigin !== null) void startFrom(savedOrigin, false);
 
   return {
     root,
@@ -758,6 +999,8 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
 }
 
 function shellHtml(): string {
+  const limits = (values: number[], label: (value: number) => string) =>
+    [`<option value="">Any</option>`, ...values.map((value) => `<option value="${value}">Up to ${label(value)}</option>`)].join("");
   const sortOptions = SORT_KEYS.map((key) => `<option value="${key}">${SORT_LABELS[key]}</option>`).join("");
   return `
     <header class="hero">
@@ -779,11 +1022,29 @@ function shellHtml(): string {
       <section class="friends" data-part="friends" aria-labelledby="friends-heading" hidden></section>
       <section class="courses" aria-labelledby="courses-heading">
         <h2 class="serif" id="courses-heading" tabindex="-1">The courses</h2>
+        <div class="chips" role="group" aria-label="Courses" data-part="view"></div>
+        <div class="trip">
+          <p aria-live="polite" aria-atomic="true">Drives from <strong data-part="origin"></strong>, leaving between 8 and 10 AM</p>
+          <div class="chips" role="group" aria-label="Day" data-part="day"></div>
+          <form class="start" data-part="start" novalidate>
+            <label class="small" for="zip">Start from another NYC ZIP code</label>
+            <div class="start-row">
+              <input type="text" class="field" id="zip" data-part="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="11222" data-focus="zip">
+              <button type="submit" class="button" data-focus="zip-go">Use ZIP</button>
+              <button type="button" class="button" data-action="grand-central" data-part="grand-central" data-focus="grand-central" hidden>Use Grand Central</button>
+            </div>
+          </form>
+          <p class="small" data-part="origin-note" role="status"></p>
+        </div>
         <div class="chips" role="group" aria-label="Record" data-part="status"></div>
         <div class="chips" role="group" aria-label="Region" data-part="region"></div>
         <div class="search">
           <label class="small" for="search">Search</label>
           <input type="search" class="field" id="search" data-part="search" placeholder="Course or town" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="limits">
+          <div><label class="small" for="max-drive">Drive</label><select class="field" id="max-drive" data-part="max-drive">${limits(DRIVE_LIMITS, formatDrive)}</select></div>
+          <div><label class="small" for="max-cost">All-in cost</label><select class="field" id="max-cost" data-part="max-cost">${limits(COST_LIMITS, formatCost)}</select></div>
         </div>
         <div class="sort-bar" data-part="sort-bar">
           <label class="small" for="sort">Sort by</label>
@@ -802,6 +1063,7 @@ function shellHtml(): string {
         </div>
         <p class="small" data-part="storage-note"></p>
         <p class="small">${esc(TEXT.sources)}</p>
+        <p class="small">${esc(TEXT.estimates)}</p>
         <p class="small">${esc(TEXT.logos)}</p>
       </footer>
     </div>`;

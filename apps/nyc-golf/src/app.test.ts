@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountApp, type AppEnv } from "./app";
 import { COURSES, type Course } from "./courses";
 import { initials, logoOf, logoTile } from "./logos";
 import { CORRUPT_PREFIX, RECORD_KEY } from "./record";
 import { MemoryStorage } from "./test-helpers";
+import { ORIGIN_KEY } from "./trips";
 
 // 17 December 2026, 9:30 in the morning, local time.
 const NOW = new Date(2026, 11, 17, 9, 30);
@@ -39,6 +40,7 @@ function setup(options: { wide?: boolean; saved?: unknown; storage?: MemoryStora
     confirm: vi.fn<(message: string) => boolean>(() => true),
     alert: vi.fn<(message: string) => void>(),
     download: vi.fn<(filename: string, text: string) => void>(),
+    loadDrives: vi.fn<(zip: string) => Promise<unknown>>(() => Promise.reject(new Error("No file."))),
     wide: {
       get matches() {
         return wide;
@@ -102,42 +104,47 @@ describe("page text", () => {
   it("keeps the prototype's intro, storage notice and data sources, and says how to mark and open a course", () => {
     const { root } = setup();
     const text = root.textContent ?? "";
-    expect(text).toContain("The top 50 public-access courses within a 2-hour drive of Greenpoint, Brooklyn");
+    expect(text).toContain("The top 50 golf courses anyone can book within 2 hours of Grand Central");
     expect(text).toContain("Tap Mark played once you've played a course. Tap a course name for details and to log rounds.");
     expect(text).not.toContain("Click");
     expect(text).toContain("Your record is saved in this browser.");
     expect(text).toContain("Before booking, check each course's residency rules and current status.");
-    expect(text).toContain("Drive times are no-traffic estimates from Greenpoint via OpenStreetMap routing (OSRM).");
+    expect(text).toContain("Drive times are estimates for leaving between 8 and 10 AM, not live traffic");
   });
 
   it("says below the data sources that the logos belong to their owners", () => {
     const notes = setup().all("footer p").map((p) => p.textContent);
     expect(notes.at(-1)).toBe("Course logos belong to their owners. This site isn't affiliated with any course.");
-    expect(notes.at(-2)).toContain("Drive times are no-traffic estimates");
+    expect(notes.at(-2)).toContain("Drive times are estimates");
   });
 });
 
 describe("course list", () => {
-  it("lists all 50 courses as cards on a phone, with a count", () => {
+  it("lists the top 50 as cards on a phone, with a count", () => {
     const { all, count } = setup();
     expect(all("li.card")).toHaveLength(50);
     expect(count()).toBe("50 of 50 courses");
   });
 
-  it("shows logo, name, town, access type, rank, drive, yards, slope, record and toggle on each card", () => {
+  it("shows logo, name, town, access type, rank, drive, cost, yards, slope, record and toggle on each card", () => {
     const { one } = setup({ saved: { version: 1, courses: { "bethpage-black": { played: true, rounds: [round("2026-10-01", 88)] } } } });
     const card = one("li.card");
     expect(card.querySelector("button.toggle")?.textContent).toBe("✓ Played");
     expect(card.querySelector(".logo")?.innerHTML).toBe(logoTile(document, COURSES[0] as Course).outerHTML);
     expect(card.querySelector(".name")?.textContent).toBe("Bethpage Black");
-    expect([...card.querySelectorAll(".town")].map((line) => line.textContent)).toEqual(["Farmingdale, NY", "State park"]);
+    expect([...card.querySelectorAll(".card-title .town")].map((line) => line.textContent)).toEqual(["Farmingdale, NY", "State park"]);
     expect(card.querySelector(".rank")?.textContent).toBe("No. Rank 1");
     expect(card.querySelector('.rank [aria-hidden="true"]')?.textContent).toBe("No. ");
-    expect([...card.querySelectorAll(".card-meta div")].map((d) => d.textContent)).toEqual(["Drive51m", "Yards7,465", "Slope155"]);
+    expect([...card.querySelectorAll(".card-meta div")].map((d) => d.textContent)).toEqual([
+      "Drive53m",
+      "All-in$116golf $85",
+      "Yards7,465",
+      "Slope155",
+    ]);
     expect(card.querySelector(".record")?.textContent).toBe("1 rd · best 88");
   });
 
-  it("works out stats over all 50 courses, ignoring filters", () => {
+  it("works out stats over the top 50, ignoring filters", () => {
     const { one, all, byText } = setup({
       saved: {
         version: 1,
@@ -155,7 +162,7 @@ describe("course list", () => {
       ["Top 10", "2 of 10"],
       ["Top 25", "3 of 25"],
       ["Rounds logged", "3"],
-      ["Closest unplayed", "Bally's Golf Links at Ferry Point", "Bronx, NY, 29m"],
+      ["Closest unplayed", "Bally's Golf Links at Ferry Point", "Bronx, NY, 28m"],
     ]);
   });
 
@@ -168,11 +175,11 @@ describe("course list", () => {
     const { all } = setup({ saved: { version: 1, courses: { "harbor-links": { played: true } } } });
     expect(all('[data-action="region"]').map((b) => b.textContent)).toEqual([
       "All regions",
-      "Long Island 1/11",
-      "New Jersey 0/21",
-      "Connecticut 0/6",
+      "Long Island 1/10",
+      "New Jersey 0/19",
+      "Connecticut 0/8",
       "NYC 0/1",
-      "Hudson Valley 0/9",
+      "Hudson Valley 0/10",
       "Pennsylvania 0/2",
     ]);
     expect(all('[data-action="region"] .dot').map((dot) => dot.getAttribute("style"))).toEqual(
@@ -188,10 +195,10 @@ describe("course list", () => {
     todo.click();
     expect(byText("button.chip", "Still to play").getAttribute("aria-pressed")).toBe("true");
     expect(byText('[data-action="status"]', "All").getAttribute("aria-pressed")).toBe("false");
-    byText("button.chip", "Long Island 1/11").click();
+    byText("button.chip", "Long Island 1/10").click();
     search("beth");
     expect(listed()).toEqual(["Bethpage Red"]);
-    expect(count()).toBe("1 of 50 courses");
+    expect(count()).toBe("1 of 50 courses · 3 more past the top 50");
   });
 
   it("finds Bally's from a curly apostrophe, ignores a trailing space, and can list nothing", () => {
@@ -218,11 +225,202 @@ describe("course list", () => {
   });
 });
 
+describe("the top 50 and the rest", () => {
+  it("opens on the top 50, and lists every course when asked, with a dash for a rank it does not have", () => {
+    const { byText, listed, count, search, one } = setup();
+    expect(byText("button.chip", "Top 50").getAttribute("aria-pressed")).toBe("true");
+    search("kissena");
+    expect(listed()).toEqual([]);
+    expect(count()).toBe("0 of 50 courses · 1 more past the top 50");
+    byText("button.chip", "All 205 courses").click();
+    expect(listed()).toEqual(["Kissena"]);
+    expect(count()).toBe("1 of 205 courses");
+    expect(one("li.card .rank").textContent).toBe("–Not in the top 50");
+  });
+
+  it("counts a course past the top 50 in the rounds, and beside the 50 instead of in it", () => {
+    const { one, all, byText } = setup({
+      saved: { version: 1, courses: { "royce-brook": { played: true, rounds: [round("2026-10-01")] }, ballyowen: { played: true, rounds: [] } } },
+    });
+    expect(one("h2").textContent).toBe("1 of 50 played 2% of the list");
+    expect(all('[data-part="stats"] div')[2]?.textContent).toBe("Rounds logged11 course played past the top 50");
+    expect(all('[data-part="wall"] li')).toHaveLength(50);
+    byText("button.chip", "All 205 courses").click();
+    byText("button.chip", "Played").click();
+    expect(all("button.name").map((b) => b.textContent)).toEqual(["Ballyowen", "Royce Brook"]);
+    expect(byText("button.chip", "New Jersey 2/86")).toBeDefined();
+  });
+
+  it("closes a course past the top 50 when going back to it", () => {
+    const { byText, all } = setup();
+    byText("button.chip", "All 205 courses").click();
+    byText("button.name", "Kissena").click();
+    expect(all(".details")).toHaveLength(1);
+    byText("button.chip", "Top 50").click();
+    expect(all(".details")).toHaveLength(0);
+  });
+});
+
+describe("drives and costs", () => {
+  const metaOf = (page: ReturnType<typeof setup>, name: string) =>
+    [...(page.byText("button.name", name).closest("li")?.querySelectorAll(".card-meta div") ?? [])].map((div) => div.textContent);
+  const table = (minutes: number) => Object.fromEntries(COURSES.map(({ id }) => [id, [minutes, minutes - 5, 28, 0]]));
+  const useZip = (page: ReturnType<typeof setup>, zip: string) => {
+    page.one<HTMLInputElement>("#zip").value = zip;
+    page.byText("button", "Use ZIP").click();
+  };
+  const note = (page: ReturnType<typeof setup>) => page.one('[data-part="origin-note"]').textContent;
+  const from = (page: ReturnType<typeof setup>) => page.one('[data-part="origin"]').textContent;
+  const choose = (page: ReturnType<typeof setup>, selector: string, value: string) => {
+    const select = page.one<HTMLSelectElement>(selector);
+    select.value = value;
+    select.dispatchEvent(new Event("change"));
+  };
+
+  it("change with the day", () => {
+    const page = setup();
+    expect(metaOf(page, "Bethpage Black")[0]).toBe("Drive53m");
+    page.byText("button.chip", "Sunday").click();
+    expect(metaOf(page, "Bethpage Black")[0]).toBe("Drive49m");
+    expect(page.byText("button.chip", "Sunday").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("say when a price is not published, or is not the course's own", () => {
+    const page = setup();
+    expect(metaOf(page, "Ballyowen")[1]).toBe("All-inPrice not published");
+    expect(metaOf(page, "Great River")[1]).toBe("All-in$171golf $130, unofficial price");
+    expect(metaOf(page, "Yale Golf Course")[1]).toBe("All-in$394golf $350, older price");
+    page.byText("button.chip", "All 205 courses").click();
+    expect(metaOf(page, "Montauk Downs").slice(0, 2)).toEqual(["Drive–", "All-in–golf $58"]);
+  });
+
+  it("break the cost down in the details, and name what is not known", () => {
+    const page = setup();
+    page.byText("button.name", "Bethpage Red").click();
+    const text = page.one(".details").textContent ?? "";
+    expect(text).toContain("Golf$53 walking, $75 with a cartNYS resident rate. Non-NYS residents pay $100");
+    expect(text).toContain("Getting there$22.42 tolls, $8.82 gas, round trip");
+    expect(text).toContain("All-in$84 on your own · $69 each for two sharing the drive · $61 each for four");
+    expect(text).toContain("Checked December 25, 2026.");
+    expect(text).toContain("Not foundSingles policy. Ask the course.");
+    page.byText("button.name", "Ballyowen").click();
+    expect(page.one(".details").textContent).toContain("GolfPrice not published");
+    expect(page.one(".details").textContent).not.toContain("on your own");
+  });
+
+  it("have limits, and the count says how many courses have no cost to compare", () => {
+    const page = setup();
+    choose(page, "#max-cost", "100");
+    expect(page.all("li.card").every((card) => /All-in\$\d+/.test(card.textContent ?? ""))).toBe(true);
+    expect(page.count()).toMatch(/^\d+ of 50 courses · 16 more with no all-in cost$/);
+    choose(page, "#max-cost", "");
+    choose(page, "#max-drive", "60");
+    expect(page.listed()).toContain("Bethpage Black");
+    expect(page.listed()).not.toContain("Ballyowen");
+    expect(page.count()).toMatch(/^\d+ of 50 courses$/);
+  });
+
+  it("start from a ZIP code, which is remembered, and go back to Grand Central", async () => {
+    const page = setup();
+    page.env.loadDrives.mockResolvedValue(table(33));
+    useZip(page, "11222");
+    expect(note(page)).toBe("Loading drives from 11222…");
+    await vi.waitFor(() => expect(from(page)).toBe("11222"));
+    expect(page.env.loadDrives).toHaveBeenCalledWith("11222");
+    expect(note(page)).toBe("");
+    // 28 miles is a gallon, and there are no tolls.
+    expect(metaOf(page, "Bethpage Black").slice(0, 2)).toEqual(["Drive33m", "All-in$89golf $85"]);
+    page.byText("button.name", "Bethpage Black").click();
+    expect(page.one(".details").textContent).toContain("About 33m on Saturday, 28m on Sunday from 11222");
+    expect(page.storage.getItem(ORIGIN_KEY)).toBe("11222");
+    page.byText("button", "Use Grand Central").click();
+    expect(from(page)).toBe("Grand Central");
+    expect(metaOf(page, "Bethpage Black")[0]).toBe("Drive53m");
+    expect(page.storage.getItem(ORIGIN_KEY)).toBeNull();
+    expect(page.one('[data-part="grand-central"]').hidden).toBe(true);
+  });
+
+  it("refuse a ZIP code outside the city, and keep what is shown when a file cannot be had or read", async () => {
+    const page = setup();
+    useZip(page, "07030");
+    expect(note(page)).toBe("Only New York City ZIP codes have estimates.");
+    expect(page.env.loadDrives).not.toHaveBeenCalled();
+    for (const answer of [Promise.reject(new Error("404")), Promise.resolve({ ballyowen: [1, 2, 3, 4] })]) {
+      page.env.loadDrives.mockReturnValueOnce(answer);
+      useZip(page, "11222");
+      await vi.waitFor(() => expect(note(page)).toBe("The drives from 11222 could not be loaded, so these start from Grand Central. Try again later."));
+      expect(metaOf(page, "Bethpage Black")[0]).toBe("Drive53m");
+    }
+    expect(page.storage.getItem(ORIGIN_KEY)).toBeNull();
+  });
+
+  it("follow only the last choice when an earlier file arrives late", async () => {
+    const page = setup();
+    let arrive: (data: unknown) => void = () => undefined;
+    page.env.loadDrives.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve))).mockResolvedValueOnce(table(44));
+    useZip(page, "11222");
+    useZip(page, "10025");
+    await vi.waitFor(() => expect(from(page)).toBe("10025"));
+    arrive(table(33));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([from(page), metaOf(page, "Bethpage Black")[0]]).toEqual(["10025", "Drive44m"]);
+  });
+
+  it("forget a ZIP code on its way when Grand Central or a ZIP code outside the city is chosen", async () => {
+    for (const next of ["", "07030"]) {
+      const page = setup();
+      let arrive: (data: unknown) => void = () => undefined;
+      page.env.loadDrives.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+      useZip(page, "11222");
+      expect(page.one('[data-part="grand-central"]').hidden).toBe(false);
+      if (next) useZip(page, next);
+      else page.byText("button", "Use Grand Central").click();
+      const said = note(page);
+      arrive(table(33));
+      await new Promise((resolve) => setTimeout(resolve));
+      expect([from(page), note(page), page.storage.getItem(ORIGIN_KEY)]).toEqual(["Grand Central", said, null]);
+      expect(page.one('[data-part="grand-central"]').hidden).toBe(true);
+    }
+  });
+
+  it("follow another tab back to Grand Central while a file is on its way", async () => {
+    const page = setup();
+    let arrive: (data: unknown) => void = () => undefined;
+    page.env.loadDrives.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+    page.storage.setItem(ORIGIN_KEY, "11222");
+    window.dispatchEvent(new StorageEvent("storage", { key: ORIGIN_KEY }));
+    page.storage.removeItem(ORIGIN_KEY);
+    window.dispatchEvent(new StorageEvent("storage", { key: ORIGIN_KEY }));
+    arrive(table(33));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(from(page)).toBe("Grand Central");
+  });
+
+  it("start from the saved ZIP code on the next visit, and follow another tab's choice", async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(ORIGIN_KEY, "11222");
+    const page = setup({ storage });
+    expect(note(page)).toBe("Loading drives from 11222…");
+    await vi.waitFor(() => expect(note(page)).toContain("could not be loaded"));
+    expect(storage.getItem(ORIGIN_KEY)).toBe("11222");
+    // A saved ZIP code that cannot be had can still be given up.
+    page.byText("button", "Use Grand Central").click();
+    expect(storage.getItem(ORIGIN_KEY)).toBeNull();
+    page.env.loadDrives.mockResolvedValue(table(33));
+    storage.setItem(ORIGIN_KEY, "10025");
+    window.dispatchEvent(new StorageEvent("storage", { key: ORIGIN_KEY }));
+    await vi.waitFor(() => expect(from(page)).toBe("10025"));
+    storage.removeItem(ORIGIN_KEY);
+    window.dispatchEvent(new StorageEvent("storage", { key: ORIGIN_KEY }));
+    expect(from(page)).toBe("Grand Central");
+  });
+});
+
 describe("sorting on a phone", () => {
-  it("uses a select with six options and a direction button that names the direction", () => {
+  it("uses a select with seven options and a direction button that names the direction", () => {
     const { one, all, listed } = setup();
     expect(one('[data-part="sort-bar"]').hidden).toBe(false);
-    expect(all("#sort option").map((o) => o.textContent)).toEqual(["Rank", "Name", "Drive time", "Yards", "Slope", "Your record"]);
+    expect(all("#sort option").map((o) => o.textContent)).toEqual(["Rank", "Name", "Drive time", "All-in cost", "Yards", "Slope", "Your record"]);
     const dir = one<HTMLButtonElement>(".sort-dir");
     expect(dir.textContent).toBe("↑ Ascending");
     expect(dir.querySelector('[aria-hidden="true"]')?.textContent).toBe("↑");
@@ -230,18 +428,18 @@ describe("sorting on a phone", () => {
     select.value = "slope";
     select.dispatchEvent(new Event("change"));
     expect(listed().slice(0, 2)).toEqual(["Old Bridge", "Hendricks Field"]);
-    expect(listed().slice(-3)).toEqual(["Bally's Golf Links at Ferry Point", "Mountain View", "Royce Brook"]);
+    expect(listed().slice(-3)).toEqual(["Monster at Resorts World Catskills", "Mountain View", "The VUE"]);
     dir.click();
     expect(dir.textContent).toBe("↓ Descending");
     expect(listed()[0]).toBe("Bethpage Black");
-    expect(listed().slice(-3)).toEqual(["Bally's Golf Links at Ferry Point", "Mountain View", "Royce Brook"]);
+    expect(listed().slice(-3)).toEqual(["Monster at Resorts World Catskills", "Mountain View", "The VUE"]);
     select.value = "name";
     select.dispatchEvent(new Event("change"));
     expect(dir.textContent).toBe("↑ Ascending");
   });
 });
 
-describe("table at 640px and wider", () => {
+describe("table at 768px and wider", () => {
   it("shows a table with sortable headers; the active one reports its direction", () => {
     const { one, all, listed, byText } = setup({ wide: true });
     expect(one('[data-part="sort-bar"]').hidden).toBe(true);
@@ -250,6 +448,7 @@ describe("table at 640px and wider", () => {
       "Rank ↑",
       "Course",
       "Drive",
+      "All-in",
       "Yards",
       "Slope",
       "Your record",
@@ -284,7 +483,7 @@ describe("table at 640px and wider", () => {
     expect((document.activeElement as HTMLElement).dataset.focus).toBe("sort:drive");
   });
 
-  it("switches between cards and the table as the width crosses 640px", () => {
+  it("switches between cards and the table as the width crosses 768px", () => {
     const { all, one, setWide, byText } = setup();
     byText("button.name", "Ballyowen").click();
     setWide(true);
@@ -310,11 +509,12 @@ describe("course details", () => {
     const text = details.textContent?.replace(/\s+/g, " ") ?? "";
     expect(text).toContain("RankingsGolfweek NY #1");
     expect(text).toContain("Back tees7,465 yds · slope 155");
-    expect(text).toContain("Drive51m · 32 mi from Greenpoint (no traffic)");
+    expect(text).toContain("DriveAbout 53m on Saturday, 49m on Sunday from Grand Central · 69 mi round trip");
     expect(text).toContain("AccessState park · 18 holes");
     expect(text).toContain("No rounds logged yet.");
-    expect(one<HTMLAnchorElement>(".site-link").href).toBe("https://parks.ny.gov/golf/11/details.aspx");
-    expect(one(".site-link").textContent).toBe("parks.ny.gov/golf/11/details.aspx");
+    const site = "parks.ny.gov/visit/golf-courses/bethpage-state-park-golf-courses";
+    expect(one<HTMLAnchorElement>('[data-focus="site"]').href).toBe(`https://${site}`);
+    expect(one('[data-focus="site"]').textContent).toBe(site);
 
     byText("button.name", "Ballyowen").click();
     expect(all(".details")).toHaveLength(1);
@@ -327,7 +527,7 @@ describe("course details", () => {
     const { byText, one } = setup();
     byText("button.name", "West Point").click();
     expect(one(".details").textContent).toContain("Army course, open to the public");
-    byText("button.name", "Royce Brook").click();
+    byText("button.name", "The VUE").click();
     expect(one(".details").textContent?.replace(/\s+/g, " ")).toContain("Back tees–");
   });
 
@@ -469,34 +669,34 @@ describe("open course and filters", () => {
 describe("played toggle", () => {
   it("reads Mark played or ✓ Played, starts its label with those words, and toggles in one tap", () => {
     const { toggleFor, saved } = setup();
-    const toggle = toggleFor("Knoll West");
-    expect(toggle.getAttribute("aria-label")).toBe("Mark played: Knoll West");
+    const toggle = toggleFor("Richter Park");
+    expect(toggle.getAttribute("aria-label")).toBe("Mark played: Richter Park");
     expect(toggle.textContent).toBe("Mark played");
     toggle.click();
-    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Played: Knoll West");
-    expect(toggleFor("Knoll West").textContent).toBe("✓ Played");
-    expect(saved().courses["knoll-west"]).toEqual({ played: true, rounds: [] });
-    toggleFor("Knoll West").click();
-    expect(saved().courses["knoll-west"]).toEqual({ played: false, rounds: [] });
+    expect(toggleFor("Richter Park").getAttribute("aria-label")).toBe("Played: Richter Park");
+    expect(toggleFor("Richter Park").textContent).toBe("✓ Played");
+    expect(saved().courses["richter-park"]).toEqual({ played: true, rounds: [] });
+    toggleFor("Richter Park").click();
+    expect(saved().courses["richter-park"]).toEqual({ played: false, rounds: [] });
   });
 
   it("keeps keyboard focus on the toggle after it re-renders", () => {
     const { toggleFor } = setup();
-    toggleFor("Knoll West").focus();
-    toggleFor("Knoll West").click();
-    expect(document.activeElement).toBe(toggleFor("Knoll West"));
+    toggleFor("Richter Park").focus();
+    toggleFor("Richter Park").click();
+    expect(document.activeElement).toBe(toggleFor("Richter Park"));
   });
 
   it("will not unmark a course with rounds, and says why", () => {
     const { toggleFor, env, saved } = setup({
-      saved: { version: 1, courses: { "knoll-west": { played: true, rounds: [round("2026-10-01")] } } },
+      saved: { version: 1, courses: { "richter-park": { played: true, rounds: [round("2026-10-01")] } } },
     });
-    toggleFor("Knoll West").click();
+    toggleFor("Richter Park").click();
     expect(env.alert).toHaveBeenCalledWith(
-      "Knoll West has rounds logged, so it stays played. Delete its rounds first to mark it not played.",
+      "Richter Park has rounds logged, so it stays played. Delete its rounds first to mark it not played.",
     );
-    expect(toggleFor("Knoll West").getAttribute("aria-label")).toBe("Played: Knoll West");
-    expect(saved().courses["knoll-west"].played).toBe(true);
+    expect(toggleFor("Richter Park").getAttribute("aria-label")).toBe("Played: Richter Park");
+    expect(saved().courses["richter-park"].played).toBe(true);
   });
 });
 
@@ -553,16 +753,16 @@ describe("a tap on a control drawn before the record changed", () => {
   });
 
   it.each([
-    ["Mark played", {}, { "knoll-west": { played: true, rounds: [] } }, "Played"],
-    ["Mark played", {}, { "knoll-west": { played: true, rounds: twoRounds } }, "Played"],
-    ["Played", { "knoll-west": { played: true, rounds: [] } }, {}, "Mark played"],
+    ["Mark played", {}, { "richter-park": { played: true, rounds: [] } }, "Played"],
+    ["Mark played", {}, { "richter-park": { played: true, rounds: twoRounds } }, "Played"],
+    ["Played", { "richter-park": { played: true, rounds: [] } }, {}, "Mark played"],
   ])('only shows a mark that has already changed when "%s" is tapped', (said, before, now, says) => {
     const page = setup({ saved: { version: 1, courses: before } });
-    const button = page.toggleFor("Knoll West");
-    expect(button.getAttribute("aria-label")).toBe(`${said}: Knoll West`);
+    const button = page.toggleFor("Richter Park");
+    expect(button.getAttribute("aria-label")).toBe(`${said}: Richter Park`);
     changeUnderneath(page, now);
     button.click();
-    expect(page.toggleFor("Knoll West").getAttribute("aria-label")).toBe(`${says}: Knoll West`);
+    expect(page.toggleFor("Richter Park").getAttribute("aria-label")).toBe(`${says}: Richter Park`);
     expect(page.saved().courses).toEqual(now);
     expect(page.env.alert).not.toHaveBeenCalled();
   });
@@ -629,7 +829,7 @@ describe("keyboard focus when the focused control goes away", () => {
     press(deleteButtons()[0] as HTMLElement);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Download copy from 2026-11-02T00:00:00.000Z");
     press(deleteButtons()[0] as HTMLElement);
-    expect(focusKey()).toBe("status:all");
+    expect(focusKey()).toBe("view:top");
   });
 
   it("moves to the list when a layout change removes or hides the focused sort control", () => {
@@ -692,7 +892,7 @@ describe("import", () => {
       JSON.stringify({
         ballyowen: { played: false, rounds: [round("2026-09-01"), round("2026-09-02", null)] },
         "rock-spring": { played: true, rounds: [] },
-        "knoll-west": { played: false, rounds: [] },
+        "richter-park": { played: false, rounds: [] },
         "closed-course": { played: true, rounds: [round("2025-05-05")] },
       }),
     );
@@ -797,6 +997,7 @@ describe("storage problems", () => {
       confirm: () => true,
       alert: () => undefined,
       download: () => undefined,
+      loadDrives: () => Promise.reject(new Error("No file.")),
       wide: { matches: false, addEventListener: () => undefined },
     });
     expect(root.querySelectorAll("li.card")).toHaveLength(50);
@@ -813,7 +1014,7 @@ describe("storage problems", () => {
     expect(one(".notice-error").textContent).toContain("Your changes were not saved");
     expect(toggleFor("Ballyowen").getAttribute("aria-label")).toBe("Played: Ballyowen");
     storage.failWrites = false;
-    toggleFor("Knoll West").click();
+    toggleFor("Richter Park").click();
     expect(all(".notice-error")).toHaveLength(0);
   });
 });
@@ -830,7 +1031,7 @@ describe("changes from another tab", () => {
     window.dispatchEvent(new StorageEvent("storage", { key: RECORD_KEY }));
     expect(toggleFor("Rock Spring").getAttribute("aria-label")).toBe("Played: Rock Spring");
     expect(byText("button.name", "Rock Spring").getAttribute("aria-expanded")).toBe("true");
-    expect(listed().slice(0, 2)).toEqual(["Bally's Golf Links at Ferry Point", "Harbor Links"]);
+    expect(listed().slice(0, 2)).toEqual(["Bally's Golf Links at Ferry Point", "Francis A. Byrne"]);
     expect(listed()).not.toContain("Hendricks Field");
     expect(select.value).toBe("drive");
   });
@@ -875,7 +1076,7 @@ describe("logo wall", () => {
 
   it("shows all 50 tiles in rank order, whatever the filters are", () => {
     const { all, byText, search } = setup();
-    const inOrder = [...COURSES].sort((a, b) => a.rank - b.rank).map((course) => logoOf(course)?.url ?? initials(course.name));
+    const inOrder = COURSES.filter((course) => course.rank !== null).map((course) => logoOf(course)?.url ?? initials(course.name));
     const shown = () => wall(all).map((tile) => tile.querySelector("img")?.getAttribute("src") ?? tile.textContent);
     expect(shown()).toEqual(inOrder);
     byText("button.chip", "Played").click();
@@ -928,7 +1129,7 @@ describe("logos in the list", () => {
     const { root } = setup();
     const images = [...root.querySelectorAll("img")];
     // One on the wall and one in the list for each course that has a logo.
-    expect(images).toHaveLength(2 * COURSES.filter((course) => logoOf(course) !== null).length);
+    expect(images).toHaveLength(2 * COURSES.filter((course) => course.rank !== null && logoOf(course) !== null).length);
     for (const image of images) {
       expect(image.closest('[aria-hidden="true"]')).not.toBeNull();
       expect(image.getAttribute("loading")).toBe("lazy");
@@ -938,9 +1139,14 @@ describe("logos in the list", () => {
 });
 
 describe("slope bars", () => {
+  let page: ReturnType<typeof setup>;
+  beforeEach(() => {
+    page = setup();
+    page.byText("button.chip", "All 205 courses").click();
+  });
   const barFor = (slope: number | null) => {
     const name = COURSES.find((course) => course.slope === slope)?.name ?? "";
-    return setup().byText("button.name", name).closest("li")?.querySelector<HTMLElement>(".slope-bar") ?? null;
+    return page.byText("button.name", name).closest("li")?.querySelector<HTMLElement>(".slope-bar") ?? null;
   };
   const width = (bar: HTMLElement | null) => (bar?.firstElementChild as HTMLElement).style.width;
 
