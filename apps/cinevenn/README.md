@@ -136,7 +136,7 @@ To stop it, open Cloud Build and then Triggers, choose the region `us-east1`, an
 All of this happens in the Firebase console:
 
 - To delete someone's account, copy their User UID under Authentication and delete them there. Then delete the documents with that id in both `people` and `marks` under Firestore. Their friends no longer see them from then on.
-- An account belongs to the email address it was made with. Google and a link by email lead to the same one. Someone who signs in with another address is new to CineVenn.
+- An account belongs to the email address it was made with. Google and a link by email lead to the same one, and either proves that the address is theirs. Nobody gets in without that. Someone who signs in with another address is new to CineVenn.
 - Whoever still has a friend's invite link can join again. That friend can press Replace link on the Friends page, or you can change the text field `invite` in the friend's `people` document.
 - If CineVenn is no longer used, delete the `movies` collection under Firestore. TMDB allows its details to be kept for six months at most, and the API throws old ones away only while it runs.
 

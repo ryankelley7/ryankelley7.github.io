@@ -8,7 +8,7 @@ export interface Person {
 }
 
 export interface SignIn {
-  /** Who is signed in. */
+  /** Who is signed in, with an email address that is verified. */
   readonly person: Person | null;
   /** Calls back whenever someone signs in or out, in another tab too. */
   onChange(listener: () => void): void;
@@ -18,6 +18,8 @@ export interface SignIn {
   sendLink(email: string, back: string): Promise<void>;
   /** Signs in with a link that the page was opened with. `email` has to be the address it was sent to. */
   openLink(email: string, link: string): Promise<void>;
+  /** Takes away every other way into this account that belongs to another address. */
+  unlinkOthers(): Promise<void>;
   signOut(): Promise<void>;
   /** A token that proves to the API who is asking. Rejects with a SignInError. */
   token(): Promise<string>;
@@ -29,7 +31,7 @@ export type SignInProblem =
   /** Google's window could not open, or closed before the end. */
   | "blocked"
   | "closed"
-  /** Google is refused for this address, which signs in by email. */
+  /** Google is refused for this address, or doesn't verify it. It signs in by email. */
   | "use-link"
   /** This is no email address. */
   | "address"

@@ -85,6 +85,7 @@ export async function createSignIn(): Promise<SignIn> {
       localStorage.setItem(KEY, NAMELESS + email);
       changed();
     },
+    unlinkOthers: async () => undefined,
     async signOut() {
       localStorage.removeItem(KEY);
       changed();

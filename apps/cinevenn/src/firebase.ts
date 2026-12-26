@@ -14,6 +14,7 @@ import {
   signInWithEmailLink,
   signInWithPopup,
   signOut,
+  unlink,
 } from "firebase/auth";
 import type { Setup } from "./config";
 import { SignInError, type SignIn, type SignInProblem } from "./signin";
@@ -63,7 +64,9 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
   return {
     get person() {
       const user = auth.currentUser;
-      return user && { uid: user.uid, name: user.displayName ?? "", email: user.email ?? "" };
+      // The API takes nobody else either.
+      if (!user?.emailVerified) return null;
+      return { uid: user.uid, name: user.displayName ?? "", email: user.email ?? "" };
     },
 
     onChange(listener) {
@@ -76,15 +79,19 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
           // The emulator takes these words in place of a token from Google.
           const account = { sub: email, email, email_verified: true, name: email.split("@")[0] };
           await signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify(account)));
-          return;
+        } else {
+          const google = new GoogleAuthProvider();
+          // Always ask which account, so that someone else can sign in on this phone.
+          google.setCustomParameters({ prompt: "select_account" });
+          await signInWithPopup(auth, google);
         }
-        const google = new GoogleAuthProvider();
-        // Always ask which account, so that someone else can sign in on this phone.
-        google.setCustomParameters({ prompt: "select_account" });
-        await signInWithPopup(auth, google);
+        // Google may not vouch for an address that another company runs. A link by email does.
+        if (auth.currentUser?.emailVerified) return;
+        await signOut(auth);
       } catch (error) {
         throw problem(error);
       }
+      throw new SignInError("use-link");
     },
 
     async sendLink(email, back) {
@@ -102,6 +109,17 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
         const known = problem(error);
         // Here Firebase's "invalid email" means that the link was sent to another address.
         throw known.problem === "address" ? new SignInError("other-address", { cause: error }) : known;
+      }
+    },
+
+    async unlinkOthers() {
+      const user = auth.currentUser;
+      if (!user) throw new SignInError("expired");
+      const own = user.email?.toLowerCase();
+      try {
+        for (const { providerId, email } of user.providerData) if (email?.toLowerCase() !== own) await unlink(user, providerId);
+      } catch (error) {
+        throw problem(error);
       }
     },
 

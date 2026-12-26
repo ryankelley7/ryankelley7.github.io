@@ -46,7 +46,7 @@ type server struct {
 	library *library
 }
 
-// account is who sent a request, as their verified ID token says.
+// account is who sent a request, as their verified ID token says. Their email address is verified too.
 type account struct {
 	uid   string
 	owner bool
@@ -133,9 +133,13 @@ func (s *server) whoIs(r *http.Request) (account, error) {
 		}
 		return account{}, errSignIn
 	}
+	// Anyone can make an account with a password for someone else's address, by asking Firebase itself. The
+	// address's owner later gets that same account, so until then nothing may be done with it.
+	if checked, _ := verified.Claims["email_verified"].(bool); !checked {
+		return account{}, errInviteNeeded
+	}
 	email, _ := verified.Claims["email"].(string)
-	checked, _ := verified.Claims["email_verified"].(bool)
-	return account{uid: verified.UID, owner: checked && strings.EqualFold(email, s.owner)}, nil
+	return account{uid: verified.UID, owner: strings.EqualFold(email, s.owner)}, nil
 }
 
 // refuse sends the error's code. An error without one is this server's own, so only the log says what it is.

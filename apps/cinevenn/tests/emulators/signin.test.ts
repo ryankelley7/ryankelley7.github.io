@@ -3,7 +3,7 @@
 import type { Server } from "node:http";
 import type { Browser, BrowserContext, Page } from "puppeteer-core";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
-import { type Api, AUTH, clearEmulators, freePort, joinAs, OWNER, type Person, PROJECT, startApi } from "../acceptance/helpers";
+import { type Api, AUTH, call, clearEmulators, freePort, googleToken, joinAs, type Me, OWNER, type Person, PROJECT, startApi, unverifiedToken } from "../acceptance/helpers";
 import { type FakeTmdb, startTmdb } from "../acceptance/tmdb";
 import { buildPage, find, go, launchChrome, press, reads, serve, shows, textOf, type } from "../browser";
 
@@ -182,4 +182,48 @@ it("E9: goes on in the tab where the sign-in expired, also when the account's si
   await page.bringToFront();
   await reads(page, "Movie 21");
   expect(await textOf(page)).not.toContain("Sign in again");
+});
+
+// Anyone can make an account with a password for any address, by asking Firebase itself.
+it("R2: lets nobody in with an address that isn't verified, not even with an invite", async () => {
+  const olive = await joinOwner();
+  const claimed = await unverifiedToken("ben@example.com");
+  const refused = { status: 403, body: { error: "invite-needed" } };
+  for (const [method, path, body] of [
+    ["GET", `/invites/${olive.me.invite}`],
+    ["POST", "/me", { name: "Ben", invite: olive.me.invite }],
+    ["GET", "/me"],
+  ] as const) {
+    expect(await call(api, claimed, method, path, body)).toMatchObject(refused);
+  }
+  // The address's owner gets the same Firebase account. What the other person still has opens nothing.
+  const ben = await joinAs(current, "ben@example.com", "Ben", olive);
+  expect(ben.me.friends.map(({ name }) => name)).toEqual(["Olive"]);
+  for (const path of ["/me", "/marks", `/friends/${olive.id}`]) expect(await call(api, claimed, "GET", path)).toMatchObject(refused);
+});
+
+it("R2: drops the Google account that someone else linked to the address, before its owner joins", async () => {
+  const olive = await joinOwner();
+  // What signing in with that Google account leads to.
+  const others = async () => JSON.parse(Buffer.from((await googleToken("mallory@example.com")).split(".")[1] ?? "", "base64url").toString()) as { email: string };
+  const linked = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      idToken: await unverifiedToken("ben@example.com"),
+      postBody: new URLSearchParams({ id_token: JSON.stringify({ sub: "mallory@example.com", email: "mallory@example.com", email_verified: true }), providerId: "google.com" }).toString(),
+      requestUri: "http://localhost",
+    }),
+  });
+  expect(linked.status).toBe(200);
+  expect((await others()).email).toBe("ben@example.com");
+
+  const phone = await newBrowser();
+  const page = await openIn(phone, await askFor(await openIn(phone, invited(olive)), "ben@example.com"));
+  await reads(page, "Olive invited you");
+  await type(page, "Your name", "Ben");
+  await press(page, "Join CineVenn");
+  await shows(page, "Movie 01");
+  expect((await others()).email).toBe("mallory@example.com");
+  expect(await call<Me>(api, await googleToken("mallory@example.com"), "GET", "/me")).toMatchObject({ status: 403, body: { error: "invite-needed" } });
 });
