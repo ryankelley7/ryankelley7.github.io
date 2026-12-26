@@ -232,9 +232,10 @@ func (s *server) wantedByFriends(ctx context.Context, theirs []marks, genre int,
 	})
 
 	var deck []movie
-	enough := time.Now().Add(refreshTime)
-	limited, stop := context.WithDeadline(ctx, enough)
+	limited, stop := context.WithTimeout(ctx, homeTime)
 	defer stop()
+	failures := 0
+	enough := time.Now().Add(refreshTime)
 	for some := range slices.Chunk(ids, 100) {
 		details, err := s.library.details(ctx, some)
 		if err != nil {
@@ -247,9 +248,8 @@ func (s *server) wantedByFriends(ctx context.Context, theirs []marks, genre int,
 			}
 		}
 		for few := range slices.Chunk(fitting, deckSize) {
-			home, err := s.library.atHome(limited, few)
-			if err != nil && limited.Err() == nil {
-				log.Printf("a deck goes on without some of what friends want: %v", err)
+			home, failed := s.library.atHome(limited, few)
+			if failures += failed; failures >= refreshFailures {
 				// TMDB counts as down. This keeps the rest from asking it too.
 				stop()
 			}

@@ -61,12 +61,12 @@ func TestWhatFriendsWantFillsTheDeckPastWhatIsNotOut(t *testing.T) {
 	w := newWorld(t, 100)
 	for id := 1; id <= 100; id++ {
 		released := "1999-03-31"
-		if id <= 45 {
+		if id <= 30 {
 			released = "2026-12-18"
 		}
 		w.shelf.movies[id] = movie{ID: id, Title: "Movie", Released: released, Fetched: w.now}
 	}
-	same(t, "shown", w.wants(from(1, 100)...), from(46, 65))
+	same(t, "shown", w.wants(from(1, 100)...), from(31, 50))
 }
 
 func TestWhatAFriendWantsWhileTMDBIsDown(t *testing.T) {
@@ -80,6 +80,17 @@ func TestWhatAFriendWantsWhileTMDBIsDown(t *testing.T) {
 	if asked := len(w.placesAsked()); asked > deckSize {
 		t.Errorf("asked TMDB %d times", asked)
 	}
+}
+
+// The others that a friend wants show all the same.
+func TestWhatAFriendWantsWhenOneAnswerFails(t *testing.T) {
+	w := newWorld(t, 100)
+	w.tmdb.places = `{"rent": [{"provider_name": "Shop", "display_priority": 1}]}`
+	w.tmdb.lost = 5
+	for _, id := range from(1, 30) {
+		w.shelf.movies[id] = movie{ID: id, Title: "New", Released: "2026-12-18", Fetched: w.now}
+	}
+	same(t, "shown", w.wants(from(1, 30)...), append(from(1, 4), from(6, 21)...))
 }
 
 // Details that were saved before the release date was kept have only the year.

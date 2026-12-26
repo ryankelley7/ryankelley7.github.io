@@ -175,6 +175,10 @@ func (t *tmdb) get(ctx context.Context, path string, query url.Values, into any)
 
 // wait returns when it is this request's turn.
 func (t *tmdb) wait(ctx context.Context) error {
+	// One that was given up already would only make the others wait longer.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	t.turns.Lock()
 	now := time.Now()
 	if t.next.Before(now) {

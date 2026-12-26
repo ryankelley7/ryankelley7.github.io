@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,6 +31,9 @@ const (
 	keepPlaces = day
 	// For this many years after a movie came out, atHome asks where it can be watched.
 	newYears = 1
+	// How long one deck asks about the new movies that friends want. The answers are kept, so the next
+	// one goes on with the rest.
+	homeTime = 2 * time.Second
 	// The most that is kept in memory, at about a kilobyte for each movie.
 	maxKnown  = 20_000
 	maxPages  = 500
@@ -485,8 +489,9 @@ func (l *library) placesOf(ctx context.Context, id int) (places, error) {
 
 // atHome returns those of these movies that are out and can be watched at home. It asks TMDB only about
 // the new ones, because a movie that has been out for longer has left the theaters. One that TMDB can't
-// tell about right now is missing, and then there is an error too.
-func (l *library) atHome(ctx context.Context, movies []movie) ([]movie, error) {
+// tell about right now is missing, and `failures` says how many of those there are.
+func (l *library) atHome(ctx context.Context, movies []movie) (kept []movie, failures int) {
+	var failed atomic.Int32
 	now := l.now().UTC()
 	today, old := now.Format(time.DateOnly), now.AddDate(-newYears, 0, 0).Format(time.DateOnly)
 	home, err := atOnce(0, len(movies)-1, func(index int) (bool, error) {
@@ -506,15 +511,20 @@ func (l *library) atHome(ctx context.Context, movies []movie) ([]movie, error) {
 		if errors.Is(err, errNoMovie) {
 			return false, nil
 		}
+		if err != nil {
+			failed.Add(1)
+		}
 		return found.atHome, err
 	})
-	var kept []movie
+	if err != nil && ctx.Err() == nil {
+		log.Printf("leaving out new movies that friends want: %v", err)
+	}
 	for index, m := range movies {
 		if home[index] {
 			kept = append(kept, m)
 		}
 	}
-	return kept, err
+	return kept, int(failed.Load())
 }
 
 // services returns the names in these lists in TMDB's order, each one once.

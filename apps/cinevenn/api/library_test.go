@@ -30,6 +30,7 @@ type fakeTMDB struct {
 
 	released map[int]string // when a movie came out, if not in 1999
 	offers   map[int]string // like places, for one movie
+	lost     int            // the movie whose places fail
 	query    url.Values     // what the last request for the popular movies said
 }
 
@@ -74,6 +75,10 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"results": results, "total_pages": (f.movies + listSize - 1) / listSize})
 	case len(path) == 4 && path[2] == "watch":
 		id, _ := strconv.Atoi(path[1])
+		if id == f.lost {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		_, _ = fmt.Fprintf(w, `{"results": {"US": %s}}`, cmp.Or(f.offers[id], f.places))
 	default:
 		id, _ := strconv.Atoi(path[1])
@@ -320,6 +325,24 @@ func TestASlowTMDBHoldsNobodyUp(t *testing.T) {
 		}
 		soon(t, begin)
 	})
+	t.Run("silent about what friends want", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, 100)
+		server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+		defer server.Close()
+		w.url = server.URL
+		w.restart()
+		for _, id := range from(1, 500) {
+			w.shelf.movies[id] = movie{ID: id, Title: "New", Released: "2026-12-18", Fetched: w.now}
+		}
+		begin := time.Now()
+		same(t, "shown", w.wants(from(1, 500)...), []int{})
+		// The deck goes on with these.
+		if _, err := w.popular(t.Context(), 0, 20, map[int]bool{}); !errors.Is(err, errTMDB) {
+			t.Errorf("got %v", err)
+		}
+		soon(t, begin)
+	})
 	t.Run("silent after the first page of a search", func(t *testing.T) {
 		t.Parallel()
 		w := newWorld(t, 100)
@@ -360,6 +383,23 @@ func TestASlowTMDBHoldsNobodyUp(t *testing.T) {
 		}
 		soon(t, begin)
 	})
+}
+
+// Everyone's requests wait in the same line.
+func TestARequestThatWasGivenUpTakesNoTurn(t *testing.T) {
+	w := newWorld(t, 100)
+	given, up := context.WithCancel(t.Context())
+	up()
+	for range 200 {
+		if _, err := w.library.tmdb.movie(given, 1); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	}
+	begin := time.Now()
+	same(t, "the next one", w.titles(1), []string{"Movie 1"})
+	if took := time.Since(begin); took > 2*time.Second {
+		t.Errorf("took %v", took)
+	}
 }
 
 func TestPlacesAreFetchedAgainAfterADay(t *testing.T) {
