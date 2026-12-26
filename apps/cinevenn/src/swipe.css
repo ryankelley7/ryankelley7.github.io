@@ -25,6 +25,12 @@
   padding-block: 0.5rem;
 }
 
+/* The line around it would be half behind the header's hem. */
+.genre:focus-within {
+  position: relative;
+  z-index: 5;
+}
+
 .stage {
   position: relative;
   flex: 1;

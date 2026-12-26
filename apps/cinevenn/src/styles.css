@@ -673,6 +673,21 @@ form.buttons {
   }
 }
 
+/* Paper leaves out backgrounds too, and letters made for velvet are too pale without it. */
+@media print {
+  .site-header {
+    --text: var(--board-text);
+    --muted: var(--board-text);
+
+    background: none;
+    color: var(--board-text);
+  }
+
+  .site-header::after {
+    display: none;
+  }
+}
+
 /* A device that forces its own colours leaves out backgrounds, so what is chosen needs another sign. */
 @media (forced-colors: active) {
   .mark[aria-pressed='true'] {

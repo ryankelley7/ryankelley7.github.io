@@ -346,3 +346,12 @@
     margin-bottom: 0.5rem;
   }
 }
+
+/* As for the header, in styles.css. */
+@media print {
+  .marquee,
+  .brand {
+    background: none;
+    color: var(--board-text);
+  }
+}
