@@ -1,26 +1,57 @@
-/* The colours this app adds to the shared ones, each written once for both themes, as in
-   shared/base.css. Nothing else in the app names a colour, apart from its icon in public/. */
+/* The app's colours: its own values for the shared ones in shared/base.css, then those only this app
+   has. Each is written once, for both themes. Nothing else in the app names a colour, apart from its
+   icon in public/. The light theme is a scorecard, the dark one the course after dusk. */
 
 :root {
-  /* One for each region. regions.ts says which is whose. */
+  --bg: light-dark(#f0f5ec, #0d1611);
+  --card: light-dark(#ffffff, #15221a);
+  --text: light-dark(#14241b, #ebf1e6);
+  --muted: light-dark(#4d6154, #a2b4a6);
+  --rule: light-dark(#ccd8ca, #2a3c30);
+  --edge: light-dark(#75877a, #73877a);
+  --accent: light-dark(#1a6b3c, #86cf8f);
+  --on-accent: light-dark(#ffffff, #0c2013);
+
+  /* Labels on a scorecard, and every other row of the table, like mown strips of fairway. */
+  --band: light-dark(#dfeadb, #1d2f24);
+  --stripe: light-dark(#e7efe2, #121e17);
+
+  /* The scoreboard: the header, the wall of logos and the head of the table. */
+  --board: light-dark(#12402a, #143a27);
+  --board-line: light-dark(#3a6a50, #37634b);
+  --board-text: #f7f6ea;
+  --board-muted: #bfd3c3;
+
+  /* The number plates that hang on it. */
+  --plate: light-dark(#fbfaf0, #e9ecdf);
+  --plate-text: #14241b;
+
+  /* A yellow pin flag: the ring around a played course, and the chosen filter. */
+  --pin: #f5c832;
+  --on-pin: #14241b;
+
+  /* One for each region's flag. regions.ts says which is whose. */
+  --region-all: light-dark(#4d6154, #617667);
   --region-long-island: light-dark(#1f5a7a, #2f7499);
-  --region-new-jersey: light-dark(#56691c, #6b8026);
+  --region-new-jersey: light-dark(#56691c, #657923);
   --region-connecticut: light-dark(#4a4088, #6a5fb5);
   --region-nyc: light-dark(#a03b26, #b9503a);
-  --region-hudson-valley: light-dark(#8a5a12, #9c6c1c);
+  --region-hudson-valley: light-dark(#8a5a12, #99681a);
 
   /* The landscape: a day scene and a night scene. Stars and lit windows show only at night. */
-  --sky-top: light-dark(#d5e6e6, #101c22);
-  --sky-bottom: light-dark(#f6eddc, #23363a);
-  --star: light-dark(transparent, #ece6d2);
-  --sun: light-dark(#f0b64a, #ece6d2);
-  --city: light-dark(#a9bfc3, #33484e);
-  --hill-far: light-dark(#8fb09a, #27433a);
-  --hill-mid: light-dark(#5f9168, #1f4a35);
-  --hill-near: light-dark(#2f6e47, #163626);
-  --fairway: light-dark(#7fae6d, #2f6446);
-  --sand: light-dark(#efdcae, #a5966c);
-  --flag: light-dark(#a03b26, #b9503a);
+  --sky-top: light-dark(#bfe0ea, #0b1a24);
+  --sky-bottom: light-dark(#eef6e4, #1d3a40);
+  --star: light-dark(transparent, #f3eccb);
+  --sun: light-dark(#f8c93c, #f3eccb);
+  --city: light-dark(#93b3bd, #30474f);
+  --hill-far: light-dark(#8fc08b, #22483a);
+  --hill-mid: light-dark(#57a05f, #1b4a33);
+  --hill-near: light-dark(#2f7d45, #143d28);
+  --hill-near-mown: light-dark(#378a4e, #17462e);
+  --fairway: light-dark(#7cc26a, #2c6b45);
+  --fairway-mown: light-dark(#92d07e, #347a50);
+  --sand: light-dark(#f3e2b3, #a5966c);
+  --flag: light-dark(#d2321e, #d2452f);
   --flagpole: light-dark(#1b1b19, #ecebe7);
   --ball: #ffffff;
 
@@ -28,6 +59,6 @@
      both themes; for initials; and for every logo on the wall before its course is played. */
   --tile-light: #ffffff;
   --tile-dark: #1d5c3f;
-  --tile-initials: light-dark(#e8f0ea, #1d2b23);
-  --tile-unplayed: light-dark(#fdfdfc, #8f8e89);
+  --tile-initials: light-dark(#dfeadb, #1d3427);
+  --tile-unplayed: light-dark(#b9cbbd, #84998b);
 }
