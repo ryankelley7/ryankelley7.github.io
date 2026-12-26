@@ -97,7 +97,7 @@ A deploy ends with the API's address, the "Service URL". To see that the API wor
 
 Ryan sets this up once, after the first deploy:
 
-1. In the Google Cloud console, open [Cloud Build > Repositories](https://console.cloud.google.com/cloud-build/repositories) with the project of CineVenn chosen. Choose the tab "2nd gen" and press Create host connection. Choose GitHub, the region `us-east1` and the name `github`, then press Connect.
+1. In the Google Cloud console, open [Cloud Build > Repositories](https://console.cloud.google.com/cloud-build/repositories) with the project of CineVenn chosen. Choose the tab "2nd gen" and press Create host connection. Choose GitHub, the region `us-east1` and the name `GitHub`, then press Connect.
 2. Approve it on GitHub. When you install the app, choose "Only select repositories" and only `ryankelley7.github.io`. Google keeps the token for this in Secret Manager.
 3. In Cloud Shell, run the lines below. They give the deploys an account of their own, with the roles that Google asks for: to [deploy from source](https://docs.cloud.google.com/run/docs/deploying-source-code), to write logs, and to act as the accounts that build and run the API. Then they link the repository, create the trigger and run it once, which deploys what is on main.
 4. Open [Cloud Build > History](https://console.cloud.google.com/cloud-build/builds), choose the region `us-east1` and wait until the build of `cinevenn-api` has succeeded. The last of the lines only starts it, so an error shows only there.
@@ -113,10 +113,10 @@ gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$DEPL
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$DEPLOY" --role roles/logging.logWriter --condition None
 gcloud iam service-accounts add-iam-policy-binding "$API" --member "serviceAccount:$DEPLOY" --role roles/iam.serviceAccountUser
 gcloud iam service-accounts add-iam-policy-binding "$BUILD" --member "serviceAccount:$DEPLOY" --role roles/iam.serviceAccountUser
-gcloud builds repositories create site --connection github --region us-east1 \
+gcloud builds repositories create site --connection GitHub --region us-east1 \
   --remote-uri https://github.com/ryankelley7/ryankelley7.github.io.git
 gcloud builds triggers create github --name cinevenn-api --region us-east1 \
-  --repository "projects/$PROJECT/locations/us-east1/connections/github/repositories/site" --branch-pattern '^main$' \
+  --repository "projects/$PROJECT/locations/us-east1/connections/GitHub/repositories/site" --branch-pattern '^main$' \
   --included-files 'apps/cinevenn/api/**,apps/cinevenn/cloudbuild.yaml' \
   --build-config apps/cinevenn/cloudbuild.yaml \
   --service-account "projects/$PROJECT/serviceAccounts/$DEPLOY"
@@ -125,7 +125,7 @@ gcloud builds triggers run cinevenn-api --region us-east1 --branch main
 
 New accounts and roles can take a few minutes to be known everywhere. When a line says that an account doesn't exist, or the first build fails because a permission is missing, wait a little, then run that line and the ones after it again. If the build still fails, Google's page on [build errors](https://docs.cloud.google.com/build/docs/troubleshooting) says which role each message is about.
 
-To stop it, open Cloud Build and then Triggers, and disable `cinevenn-api`. Deploying by hand still works then.
+To stop it, open Cloud Build and then Triggers, choose the region `us-east1`, and disable `cinevenn-api`. Deploying by hand still works then.
 
 ## Publishing the access rules
 
