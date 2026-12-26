@@ -97,4 +97,4 @@ All of this happens in the Firebase console:
 
 ## Working on this app
 
-Instructions for coding agents are in this folder's AGENTS.md and the root AGENTS.md. The feature spec is SPEC.md, and the reviewer brief is the root REVIEW.md.
+Instructions for coding agents are in this folder's AGENTS.md and the root AGENTS.md. The feature spec is SPEC.md, ideas for later are in TODO.md, and the reviewer brief is the root REVIEW.md.

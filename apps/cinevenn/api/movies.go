@@ -209,9 +209,9 @@ func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) erro
 	return reply(w, r, http.StatusOK, map[string]any{"movies": answers(deck)})
 }
 
-// wantedByFriends returns up to one deck of movies that these friends want and that aren't in `used`,
-// and adds them to it. The movies that the most friends want come first, then the newest marks. One
-// without details is left out, because a card with nothing on it helps nobody.
+// wantedByFriends returns up to one deck of movies that these friends want, that can be watched at home
+// and that aren't in `used`, and adds them to it. The movies that the most friends want come first, then
+// the newest marks. One without details is left out, because a card with nothing on it helps nobody.
 func (s *server) wantedByFriends(ctx context.Context, theirs []marks, genre int, used map[int]bool) ([]movie, error) {
 	wanted := wantedBy(theirs)
 	newest := map[int]time.Time{}
@@ -233,19 +233,31 @@ func (s *server) wantedByFriends(ctx context.Context, theirs []marks, genre int,
 
 	var deck []movie
 	enough := time.Now().Add(refreshTime)
+	limited, stop := context.WithDeadline(ctx, enough)
+	defer stop()
 	for some := range slices.Chunk(ids, 100) {
 		details, err := s.library.details(ctx, some)
 		if err != nil {
 			return nil, err
 		}
+		var fitting []movie
 		for _, id := range some {
-			m, ok := details[id]
-			if !ok || genre != 0 && !m.hasGenre(genre) {
-				continue
+			if m, ok := details[id]; ok && (genre == 0 || m.hasGenre(genre)) {
+				fitting = append(fitting, m)
 			}
-			used[id] = true
-			if deck = append(deck, m); len(deck) == deckSize {
-				return deck, nil
+		}
+		for few := range slices.Chunk(fitting, deckSize) {
+			home, err := s.library.atHome(limited, few)
+			if err != nil && limited.Err() == nil {
+				log.Printf("a deck goes on without some of what friends want: %v", err)
+				// TMDB counts as down. This keeps the rest from asking it too.
+				stop()
+			}
+			for _, m := range home {
+				used[m.ID] = true
+				if deck = append(deck, m); len(deck) == deckSize {
+					return deck, nil
+				}
 			}
 		}
 		if time.Now().After(enough) {

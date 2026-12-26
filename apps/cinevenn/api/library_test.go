@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +27,10 @@ type fakeTMDB struct {
 	title  string // what every movie is called, with its number behind it
 	places string // the answer for the US about where to watch a movie
 	asked  []string
+
+	released map[int]string // when a movie came out, if not in 1999
+	offers   map[int]string // like places, for one movie
+	query    url.Values     // what the last request for the popular movies said
 }
 
 const listSize = 20
@@ -38,13 +44,20 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	full := func(id int) map[string]any {
-		return map[string]any{"id": id, "title": fmt.Sprintf("%s %d", f.title, id), "release_date": "1999-03-31", "vote_average": 7.5}
+		released, ok := f.released[id]
+		if !ok {
+			released = "1999-03-31"
+		}
+		return map[string]any{"id": id, "title": fmt.Sprintf("%s %d", f.title, id), "release_date": released, "vote_average": 7.5}
 	}
 	send := func(answer any) { _ = json.NewEncoder(w).Encode(answer) }
 	switch path := strings.Split(strings.Trim(r.URL.Path, "/"), "/"); {
 	case r.URL.Path == "/genre/movie/list":
 		send(map[string]any{"genres": []genre{{35, "Comedy"}}})
-	case r.URL.Path == "/movie/popular", r.URL.Path == "/search/movie":
+	case r.URL.Path == "/discover/movie", r.URL.Path == "/search/movie":
+		if r.URL.Path == "/discover/movie" {
+			f.query = r.URL.Query()
+		}
 		if f.broken != "" && f.broken == r.URL.Query().Get("page") {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -60,7 +73,8 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		send(map[string]any{"results": results, "total_pages": (f.movies + listSize - 1) / listSize})
 	case len(path) == 4 && path[2] == "watch":
-		_, _ = fmt.Fprintf(w, `{"results": {"US": %s}}`, f.places)
+		id, _ := strconv.Atoi(path[1])
+		_, _ = fmt.Fprintf(w, `{"results": {"US": %s}}`, cmp.Or(f.offers[id], f.places))
 	default:
 		id, _ := strconv.Atoi(path[1])
 		if id > f.movies {
@@ -446,6 +460,30 @@ func TestPopularGoesOnWithoutAPageThatFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, "with the second page", ids(found), from(26, 40))
+}
+
+// Without these TMDB's list has movies that are still in theaters, or not even there yet.
+func TestPopularAsksOnlyForWhatIsOutAtHome(t *testing.T) {
+	w := newWorld(t, 100)
+	for _, genre := range []int{0, 35} {
+		if _, err := w.popular(t.Context(), genre, 1, map[int]bool{}); err != nil {
+			t.Fatal(err)
+		}
+		want := url.Values{
+			"watch_region":                  {"US"},
+			"with_watch_monetization_types": {"flatrate|free|ads|rent"},
+			"primary_release_date.lte":      {"2027-01-01"},
+			"sort_by":                       {"popularity.desc"},
+			"include_adult":                 {"false"},
+			"page":                          {"1"},
+		}
+		if genre != 0 {
+			want.Set("with_genres", strconv.Itoa(genre))
+		}
+		if got := w.tmdb.query.Encode(); got != want.Encode() {
+			t.Errorf("genre %d: asked for %s, not %s", genre, got, want.Encode())
+		}
+	}
 }
 
 func TestSearchReadsMoreThanOnePage(t *testing.T) {

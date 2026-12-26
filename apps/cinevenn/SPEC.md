@@ -6,6 +6,8 @@ On 2026-12-25, after testing the matching between two users on the live app, Rya
 
 On 2026-12-26 Ryan asked for CineVenn to have a look of its own, that of a classic movie theater, instead of the style it shared with the site and the golf app. R16 and R19 say so since then. Nothing that the app does changed.
 
+Later on 2026-12-26 Ryan asked for the deck to show only movies that are out and can be watched at home. R7 and E19 say so since then. The ideas for a better order that Ryan asked to write down are in `TODO.md`.
+
 ## Goal
 
 Friends find a movie that all of them want to watch and none of them has seen. Each person marks movies by swiping or searching, connects with friends, picks who is watching, and gets the list.
@@ -37,6 +39,10 @@ Marking movies
 - **R5**: The Swipe page shows one movie at a time with its poster, title, year, genres and description. Swiping right marks it `want`, left `no` and up `seen`. Buttons and arrow keys do the same. Skip shows the next movie without marking this one, and it does not come back during that visit.
 - **R6**: Undo takes back the last mark or skip and brings that movie back, with the mark it had before. It goes one step back.
 - **R7**: The deck never shows a movie the person has marked. Movies that a friend wants come first, then popular ones. A genre filter narrows both.
+  - The deck shows only movies that are out and can be watched at home in the United States: streamed with a subscription, free or with ads, or rented. A movie that is only for sale is left out, because TMDB lists pre-orders of movies that are still in theaters the same way.
+  - What a friend wants is checked for that during its first year. An older movie, or one without a release date, always shows, even when no service has it.
+  - Among what friends want, the movies that the most friends want come first, then the newest marks. The popular ones are in the order of TMDB's popularity score, which is the same for everyone.
+  - Search still finds every movie, so someone can mark what they saw in a theater. My movies, a friend's lists and the matches show every marked movie, out at home or not.
 - **R8**: The My movies page lists the person's movies under Want, Seen and Not interested, newest mark first. Search finds any movie by title, and each result can be marked, changed or cleared there.
 - **R22**: The Swipe page shows someone new how to swipe. A guide on top of the card's poster names the three ways with arrows, right for "Want to watch", left for "Not interested" and up for "Seen", and a drawn hand makes the movement.
   - It never stands in the way. While it shows, the card can be swiped, the buttons and keys work, and the movie's title stays readable.
@@ -86,6 +92,7 @@ Look
 - The TMDB token exists only on the server, as the variable `TMDB_TOKEN`. The API is the only thing that calls TMDB. Posters load from TMDB's image address.
 - Movie details are kept for at most 30 days and then fetched again. TMDB's terms allow 6 months at most. Marks store only the movie's TMDB id, the mark and its time.
 - One document per person holds all their marks, up to 10,000, so a match reads one document per person instead of thousands. Changes to it run in a transaction.
+- TMDB filters the popular movies itself: `/discover/movie` with the region `US`, the ways to watch `flatrate|free|ads|rent` and a release date up to today. Looking at its website with the same filters on 2026-12-26, the 20 most popular movies had none that was only in theaters. With `buy` added, they had one that had come to theaters the day before.
 - Where a movie can be watched changes often, so it is kept for at most a day. The page asks for it after the matches are on the screen, so a slow answer never holds them up.
 - TMDB reserves machine learning use, so the deck's order is the plain rule in R7.
 - Many apps match movies by swiping, among them FLIX, ReelMatch, MatchWatch and MovieMates. Write all code, text and drawings for this app. Don't copy theirs, take their screenshots as a model, or add their named features, such as FLIX's "taste print". The name "Flix" appears nowhere on the page.
@@ -101,7 +108,7 @@ Running the tests
 - `go build .` in `api/` makes the server. These variables set it up: `PORT`, `TMDB_TOKEN`, `TMDB_BASE_URL` (default `https://api.themoviedb.org/3`), `OWNER_EMAIL`, `FIREBASE_PROJECT_ID`, `ALLOWED_ORIGINS` (separated by commas), and the emulators' own `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST`.
 - `npm run build` runs `vite build`. In the mode `emulators` the page takes the API's address from `VITE_API_URL` and the Auth emulator's from `VITE_AUTH_EMULATOR_URL`. There, and in `npm run dev`, a form with the field "Test account email" and the button "Sign in" stands in for Google's window, which needs Google. It signs in to the emulator as a Google account with that address, named after the part before the @. A production build does not contain this form.
 - Signing in by email works in the mode `emulators` as on the live site, except that the Auth emulator sends nothing. It prints each link, and lists them at `/emulator/v1/projects/demo-cinevenn/oobCodes`.
-- The API uses only these parts of TMDB: `/movie/popular`, `/discover/movie`, `/search/movie`, `/movie/{id}`, `/movie/{id}/watch/providers` and `/genre/movie/list`, with the token as a Bearer header.
+- The API uses only these parts of TMDB: `/discover/movie`, `/search/movie`, `/movie/{id}`, `/movie/{id}/watch/providers` and `/genre/movie/list`, with the token as a Bearer header.
 
 The API answers in JSON. Every request carries the ID token as `Authorization: Bearer TOKEN`. An error is `{ "error": CODE }`.
 
@@ -162,12 +169,13 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 - **E16**: The email can't be sent, because the address isn't one, there is no connection, or Firebase's limit is reached: the page says which, keeps what was typed, and for the limit suggests Google.
 - **E17**: Someone signs in with another address than the one they joined with: the pages that ask for an invite link or a name say which address is signed in and that an account belongs to the address it was made with, and offer to sign out.
 - **E18**: There is no card yet, because the deck is loading, empty or unavailable: the guide waits until there is one.
+- **E19**: TMDB can't say right now whether a new movie that a friend wants can be watched at home: the deck leaves it out until TMDB can.
 
 ## Out of scope
 
 - Importing history from Netflix, HBO Max, Apple or Letterboxd. Netflix comes first when this is added: it offers a download for a profile. Its titles have to be matched to movies.
 - Live watch parties, chat, and voting.
-- "You may like" suggestions beyond the order in R7.
+- "You may like" suggestions beyond the order in R7. `TODO.md` has the ideas for them.
 - TV shows, ratings, reviews and trailers.
 - Filtering by the streaming services someone has, and countries other than the US.
 - Notifications, a native app, and installing CineVenn on the home screen.
@@ -185,6 +193,7 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 | R1 | Acceptance tests, and look at the page in both themes on a phone and a computer: someone new can say what CineVenn does |
 | R2, R3, R5, R9, R10, R13, R16, R17 | Acceptance tests in `api.test.ts` and `page.test.ts` |
 | R4, R7, R8, R11, R12, R14, R15 | Acceptance tests in `api.test.ts`. The build tests that the page shows and changes these |
+| R7, E19, only movies out at home | Build tests: what TMDB is asked for, and which of a friend's movies show. After the API is deployed, look at the first 20 cards on the live site |
 | R5, reduced motion | Build test: no card animation when reduced motion is set |
 | R8 | Build test: search, then mark, change and clear a result |
 | R9, R12 | Build test: copy and replace the link, and remove a friend after the confirmation |

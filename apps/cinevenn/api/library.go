@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"strconv"
@@ -27,6 +28,8 @@ const (
 	keepPages  = time.Hour
 	keepGenres = day
 	keepPlaces = day
+	// For this many years after a movie came out, atHome asks where it can be watched.
+	newYears = 1
 	// The most that is kept in memory, at about a kilobyte for each movie.
 	maxKnown  = 20_000
 	maxPages  = 500
@@ -43,9 +46,10 @@ const (
 // movie is what is saved about a movie. The marks hold only its id.
 type movie struct {
 	ID       int       `firestore:"id"`
-	Title    string    `firestore:"title"`  // empty when nothing is known about the movie
-	Year     int       `firestore:"year"`   // 0 when TMDB doesn't say
-	Poster   string    `firestore:"poster"` // the picture's path at TMDB, or empty
+	Title    string    `firestore:"title"`    // empty when nothing is known about the movie
+	Year     int       `firestore:"year"`     // 0 when TMDB doesn't say
+	Released string    `firestore:"released"` // the day, as in 2006-01-02, or empty when TMDB doesn't say
+	Poster   string    `firestore:"poster"`   // the picture's path at TMDB, or empty
 	Genres   []genre   `firestore:"genres"`
 	Overview string    `firestore:"overview"`
 	Rating   float64   `firestore:"rating"`
@@ -138,7 +142,7 @@ func makeRoom[K comparable, V any](kept map[K]V, most int) {
 func (l *library) fromTMDB(found tmdbMovie, names map[int]string) movie {
 	m := movie{
 		ID: found.ID, Title: found.Title, Poster: found.PosterPath, Genres: found.Genres,
-		Overview: found.Overview, Rating: found.VoteAverage, Fetched: l.now(),
+		Overview: found.Overview, Rating: found.VoteAverage, Released: found.ReleaseDate, Fetched: l.now(),
 	}
 	if len(found.ReleaseDate) >= 4 {
 		m.Year, _ = strconv.Atoi(found.ReleaseDate[:4])
@@ -381,17 +385,17 @@ func (l *library) popular(ctx context.Context, genre, count int, used map[int]bo
 	return found, nil
 }
 
-// atOnce asks for the pages from `first` to `last` at the same time. It returns them in their order, with
-// an empty one in place of each that failed, and what went wrong.
+// atOnce asks for everything from number `first` to `last`, such as pages, at the same time. It returns
+// the answers in their order, with an empty one in place of each that failed, and what went wrong.
 func atOnce[T any](first, last int, ask func(number int) (T, error)) ([]T, error) {
-	pages := make([]T, max(0, last-first+1))
-	problems := make([]error, len(pages))
+	answers := make([]T, max(0, last-first+1))
+	problems := make([]error, len(answers))
 	var requests sync.WaitGroup
-	for index := range pages {
-		requests.Go(func() { pages[index], problems[index] = ask(first + index) })
+	for index := range answers {
+		requests.Go(func() { answers[index], problems[index] = ask(first + index) })
 	}
 	requests.Wait()
-	return pages, errors.Join(problems...)
+	return answers, errors.Join(problems...)
 }
 
 func (l *library) popularPage(ctx context.Context, key pageKey) (page, error) {
@@ -401,7 +405,7 @@ func (l *library) popularPage(ctx context.Context, key pageKey) (page, error) {
 	if ok && l.younger(kept.fetched, keepPages) {
 		return kept, nil
 	}
-	list, err := l.tmdb.popular(ctx, key.genre, key.number)
+	list, err := l.tmdb.popular(ctx, key.genre, key.number, l.now().UTC().Format(time.DateOnly))
 	if err != nil {
 		return page{}, err
 	}
@@ -450,6 +454,7 @@ type places struct {
 	stream  []string // with a subscription, free or with ads
 	rent    []string // for rent or for sale
 	link    string   // TMDB's page about it
+	atHome  bool     // it can be watched now, and not only be ordered for later
 	fetched time.Time
 }
 
@@ -468,6 +473,7 @@ func (l *library) placesOf(ctx context.Context, id int) (places, error) {
 		stream:  services(found.Flatrate, found.Free, found.Ads),
 		rent:    services(found.Rent, found.Buy),
 		link:    found.Link,
+		atHome:  found.atHome(),
 		fetched: l.now(),
 	}
 	l.mu.Lock()
@@ -475,6 +481,40 @@ func (l *library) placesOf(ctx context.Context, id int) (places, error) {
 	makeRoom(l.places, maxPlaces)
 	l.places[id] = kept
 	return kept, nil
+}
+
+// atHome returns those of these movies that are out and can be watched at home. It asks TMDB only about
+// the new ones, because a movie that has been out for longer has left the theaters. One that TMDB can't
+// tell about right now is missing, and then there is an error too.
+func (l *library) atHome(ctx context.Context, movies []movie) ([]movie, error) {
+	now := l.now().UTC()
+	today, old := now.Format(time.DateOnly), now.AddDate(-newYears, 0, 0).Format(time.DateOnly)
+	home, err := atOnce(0, len(movies)-1, func(index int) (bool, error) {
+		m := movies[index]
+		if m.Released > today {
+			return false, nil
+		}
+		released := m.Released
+		if released == "" && m.Year != 0 {
+			// These details were saved before the day was. Until they are fetched again, the year has to do.
+			released = fmt.Sprintf("%d-12-31", m.Year)
+		}
+		if released <= old {
+			return true, nil
+		}
+		found, err := l.placesOf(ctx, m.ID)
+		if errors.Is(err, errNoMovie) {
+			return false, nil
+		}
+		return found.atHome, err
+	})
+	var kept []movie
+	for index, m := range movies {
+		if home[index] {
+			kept = append(kept, m)
+		}
+	}
+	return kept, err
 }
 
 // services returns the names in these lists in TMDB's order, each one once.
