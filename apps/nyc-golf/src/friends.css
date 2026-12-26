@@ -81,11 +81,11 @@
   line-height: 1.05;
 }
 
-/* A name that opens nothing keeps the height of one that does. */
 .group-self .small {
   font-weight: 400;
 }
 
+/* A name that opens nothing keeps the height of one that does. */
 .group-self {
   display: flex;
   flex-wrap: wrap;
