@@ -355,3 +355,33 @@
     color: var(--board-text);
   }
 }
+
+/* On a small phone both ways to sign in have to fit, also below an invite and what is wrong with a link. */
+@media (width < 48rem) and (height < 45rem) {
+  .welcome {
+    padding-top: 1rem;
+  }
+
+  .welcome-top {
+    gap: 0.75rem;
+  }
+
+  .brand {
+    padding-block: 0;
+    font-size: 2.25rem;
+  }
+
+  .lead {
+    padding-block: 0.125rem;
+    background-position: 0 0.125rem, 0 0;
+    font-size: 1.25rem;
+  }
+
+  .sign-in {
+    gap: 0.5rem;
+  }
+
+  .sign-in .link-form {
+    margin-top: 0.25rem;
+  }
+}
