@@ -5,7 +5,7 @@ Friends mark movies they want to watch or have seen, and CineVenn shows what a g
 It has two parts:
 
 - **The page**, in TypeScript and Vite, served at https://ryankelley7.github.io/cinevenn/ by the repo's deploy workflow, which publishes on every merge to main.
-- **The API**, in Go in `api/`, on Google Cloud Run. It checks who is asking with Firebase Authentication, keeps people and their marks in Firestore, and gets movies from [TMDB](https://www.themoviedb.org). Ryan deploys it by hand.
+- **The API**, in Go in `api/`, on Google Cloud Run. It checks who is asking with Firebase Authentication, keeps people and their marks in Firestore, and gets movies from [TMDB](https://www.themoviedb.org). A merge to main that changes it deploys it.
 
 The live addresses are in `src/live.ts`. Without them, the site says that CineVenn isn't open yet.
 
@@ -45,19 +45,30 @@ Ryan does this once. CineVenn has a Firebase project of its own, `cinevenn-ffe1e
 6. In the [Google Cloud console](https://console.cloud.google.com), choose the same project and create a secret named `tmdb-token` in Secret Manager, with the token as its value. If it asks for a type, choose Other.
 7. Deploy the API for the first time, as below. The address it prints goes in `src/live.ts` too.
 8. Limit what Cloud Run can cost: in the Google Cloud console, under Billing and then Budgets & caps, create a budget of the type "Spend cap enforcement" for this project and the service Cloud Run, for example $5 a month. When the API reaches it, Google pauses the API until the next month. Google notices with some delay, so the bill can end a little higher. Firestore can't be capped that way: it has only the alert.
+9. Let every merge that changes the API deploy it, as below.
 
 ## Deploying the API
 
-Merging to main deploys only the page. After a change in `api/`, open Cloud Shell in the [Google Cloud console](https://console.cloud.google.com) (the `>_` button at the top), with the project of CineVenn chosen, and run:
+A merge to main that changes `api/` deploys the API too, a few minutes after the page. A trigger in Google Cloud Build sees the merge and runs `cloudbuild.yaml`. Its builds are in the Google Cloud console under Cloud Build and then History. When one fails, the version before keeps running.
+
+The page and the API go live separately: neither waits for the other, and people keep a page open for days. So a new page has to work with the API before it, and a new API with the page before it. When a page needs something new from the API, merge the API's part first, in a pull request of its own, and wait until its build has finished.
+
+### By hand
+
+To deploy without a merge, open Cloud Shell in the [Google Cloud console](https://console.cloud.google.com) (the `>_` button at the top), with the project of CineVenn chosen, and run:
 
 ```sh
 cd "$(mktemp -d)" && git clone --depth 1 --branch main https://github.com/ryankelley7/ryankelley7.github.io .
 gcloud run deploy cinevenn-api --source apps/cinevenn/api --region us-east1
 ```
 
-This deploys what is on main. For a pull request that isn't merged yet, write the name of its branch in place of `main`.
+This deploys what is on main. For a pull request that isn't merged yet, write the name of its branch in place of `main`. The next merge that changes `api/` replaces it.
 
-The second line keeps the settings of the version before. The first time, run the first line as above, then the lines below in place of the second. They give the API an account of its own, which may use the database and the token and nothing else. Put your own email address in the first line: it is the one person who gets in without an invite.
+The second line keeps the settings of the version before.
+
+### The first time
+
+Before there is a service, run the first line as above, then the lines below in place of the second. They give the API an account of its own, which may use the database and the token and nothing else. Put your own email address in the first line: it is the one person who gets in without an invite.
 
 ```sh
 OWNER=you@example.com
@@ -80,7 +91,34 @@ A deploy ends with the API's address, the "Service URL". To see that the API wor
 
 "Unauthenticated" is about Google Cloud's own accounts, which friends don't have. The API itself asks for a sign-in on every request.
 
-The page and the API go live separately, and people keep a page open for days. So when both change, a new API has to work with the page before it too, and it is deployed first: from the pull request's branch, before the merge.
+### Deploying on every merge
+
+Ryan sets this up once, after the first deploy:
+
+1. In the Google Cloud console, open [Cloud Build > Repositories](https://console.cloud.google.com/cloud-build/repositories) with the project of CineVenn chosen. Choose the tab "1st gen" and press Connect repository. If it asks for a region, choose `global`.
+2. Choose "GitHub (Cloud Build GitHub App)" and sign in to GitHub. When you install the app, choose "Only select repositories" and only `ryankelley7.github.io`. Back in the console, choose that repository, press Connect and then Done, without creating a trigger there.
+3. In Cloud Shell, run the lines below. They give the deploys an account of their own, with the roles that [Google asks for](https://docs.cloud.google.com/run/docs/deploying-source-code) and no others. Then they create the trigger and run it once, which deploys what is on main.
+
+```sh
+PROJECT=$(gcloud config get project)
+API=cinevenn-api@$PROJECT.iam.gserviceaccount.com
+DEPLOY=cinevenn-deploy@$PROJECT.iam.gserviceaccount.com
+gcloud iam service-accounts create cinevenn-deploy
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$DEPLOY" --role roles/run.sourceDeveloper --condition None
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$DEPLOY" --role roles/serviceusage.serviceUsageConsumer --condition None
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$DEPLOY" --role roles/logging.logWriter --condition None
+gcloud iam service-accounts add-iam-policy-binding "$API" --member "serviceAccount:$DEPLOY" --role roles/iam.serviceAccountUser
+gcloud builds triggers create github --name cinevenn-api --region global \
+  --repo-owner ryankelley7 --repo-name ryankelley7.github.io --branch-pattern '^main$' \
+  --included-files 'apps/cinevenn/api/**,apps/cinevenn/cloudbuild.yaml' \
+  --build-config apps/cinevenn/cloudbuild.yaml \
+  --service-account "projects/$PROJECT/serviceAccounts/$DEPLOY"
+gcloud builds triggers run cinevenn-api --region global --branch main
+```
+
+New accounts and roles can take a few minutes to be known everywhere. When a line says that an account doesn't exist, or the first build fails because a permission is missing, wait a little, then run that line and the ones after it again.
+
+To stop it, open Cloud Build and then Triggers, and disable `cinevenn-api`. Deploying by hand still works then.
 
 ## Publishing the access rules
 
