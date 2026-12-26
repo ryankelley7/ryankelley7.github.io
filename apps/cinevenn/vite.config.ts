@@ -9,7 +9,7 @@ const agentWorktrees = fileURLToPath(new URL("./.claude/worktrees/", import.meta
 export default defineConfig(({ command, mode }) => ({
   // GitHub Pages serves the app at https://ryankelley7.github.io/cinevenn/, so assets load from under that path.
   base: "/cinevenn/",
-  plugins: [sharedStyle({ app: "CineVenn" })],
+  plugins: [sharedStyle({ app: "CineVenn", font: { file: "bebas-neue", licence: new URL("./src/fonts/bebas-neue-OFL.txt", import.meta.url) } })],
   // False only in a production build, the one copy of the page that may use the live addresses. The
   // build drops everything behind it, such as the form that stands in for Google's window.
   define: { __EMULATORS__: JSON.stringify(command !== "build" || mode !== "production") },

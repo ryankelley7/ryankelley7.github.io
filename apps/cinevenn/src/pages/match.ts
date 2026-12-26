@@ -79,7 +79,7 @@ export function matchPage(session: Session): View {
   }
 
   function part(name: string, count: number, about: string, content: Child[]): HTMLElement {
-    return el("section", { "aria-label": name }, el("h2", {}, name, " ", count > 0 && el("span", { class: "count" }, String(count))), count > 0 && el("p", { class: "small" }, about), ...content);
+    return el("section", { "aria-label": name, class: name === "Matches" && "tickets" }, el("h2", {}, name, " ", count > 0 && el("span", { class: "count" }, String(count))), count > 0 && el("p", { class: "small" }, about), ...content);
   }
 
   const wanting = (people: Named[]) => `Wanted by ${together.format(people.map(({ id, name }) => (id === session.me.id ? "you" : name)))}`;

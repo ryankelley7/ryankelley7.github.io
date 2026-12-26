@@ -39,8 +39,8 @@
   flex-direction: column;
   justify-content: flex-end;
   overflow: hidden;
-  border: 1px solid var(--rule);
-  border-radius: 18px;
+  border: 3px solid var(--gold);
+  border-radius: 0.5rem;
   background: var(--card);
   cursor: grab;
   /* The finger moves the card, never the page. */
@@ -147,13 +147,13 @@
 
 .stamp[data-mark='no'] {
   right: 1rem;
-  color: var(--error-text);
+  color: var(--no);
   transform: rotate(8deg);
 }
 
 .stamp[data-mark='seen'] {
   left: 50%;
-  color: var(--warning-text);
+  color: var(--seen);
   transform: translateX(-50%);
 }
 
@@ -198,12 +198,12 @@
 .guide-seen {
   grid-column: 1 / -1;
   justify-self: center;
-  color: var(--warning-text);
+  color: var(--seen);
 }
 
 .guide-no {
   justify-self: start;
-  color: var(--error-text);
+  color: var(--no);
 }
 
 .guide-want {
@@ -293,11 +293,11 @@
 }
 
 .action-no .icon {
-  color: var(--error-text);
+  color: var(--no);
 }
 
 .action-seen .icon {
-  color: var(--warning-text);
+  color: var(--seen);
 }
 
 .action-want {
@@ -514,6 +514,35 @@
     height: clamp(20rem, 100svh - 20rem, 36rem);
   }
 
+  /* The card is on a stage, between two curtains. */
+  .app[data-page='swipe'] .view {
+    position: relative;
+  }
+
+  .app[data-page='swipe'] .view::before,
+  .app[data-page='swipe'] .view::after {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: calc(50% - 15rem);
+    border-right: 3px solid var(--gold);
+    border-bottom-right-radius: 100% 60%;
+    background: var(--folds);
+    content: '';
+    pointer-events: none;
+  }
+
+  /* A card that is dragged goes in front of both. */
+  .app[data-page='swipe'] .view > * {
+    z-index: 1;
+  }
+
+  .app[data-page='swipe'] .view::after {
+    right: 0;
+    left: auto;
+    transform: scaleX(-1);
+  }
 }
 
 /* Only a device with a mouse is likely to have a keyboard. */

@@ -1,19 +1,49 @@
-/* The colours this app adds to the shared ones, each written once for both themes, as in
-   shared/base.css. Nothing else in the app writes a colour out, apart from its icon in public/ and
-   TMDB's own logo. */
+/* CineVenn's own colours, those of a classic movie theater: red velvet, brass, warm bulbs and a lit
+   white sign. The light theme is the lobby, the dark one the auditorium. Each is written once for both
+   themes, as in shared/base.css, whose names come first here with values of their own. Nothing else in
+   the app writes a colour out, apart from its icon in public/ and TMDB's own logo. */
 
 :root {
+  /* The shared names */
+  --bg: light-dark(#fbf3e4, #170a0c);
+  --card: light-dark(#fffcf5, #26130f);
+  --text: light-dark(#2b1512, #f8ecd6);
+  --muted: light-dark(#6e5146, #c8a999);
+  --rule: light-dark(#e8d6b9, #45271f);
+  --edge: light-dark(#957a63, #947061);
+  --accent: light-dark(#a3141f, #f4c04f);
+  --on-accent: light-dark(#fff8ea, #2b1106);
+
+  /* The marks Seen and Not interested. Want to watch has the accent. */
+  --seen: light-dark(#0b5f66, #7fd0d2);
+  --seen-bg: light-dark(#d9eeec, #123638);
+  --no: light-dark(#5d4a42, #e6b9a8);
+  --no-bg: light-dark(#ecdfd0, #47291f);
+
+  --spotlight: light-dark(#a3141f, #ff5a4d); /* one of the example's two circles. The other one is gold */
+  --ticket: light-dark(#f7e2b4, #3b1e16); /* the stub that a match is printed on */
+
+  /* The theater itself, which looks the same with the lights on or off */
+  --velvet: #7d0f1a;
+  --velvet-fold: #5c0911;
+  --velvet-text: #fff3dc;
+  --velvet-muted: #f0c9b4;
+  --gold: #f4c04f;
+  --board: #fff9e8;
+  --board-text: #1d1210;
+  --board-rail: #e4d6b8;
+
   --clear: transparent; /* no colour, where a poster fades into its card */
 
-  /* What the posters on the welcome page are drawn in. A poster looks the same in both themes, so the
-     shared colours don't fit. */
-  --ink-green: #1d5c3f;
+  /* What the posters on the welcome page are drawn in */
+  --ink-teal: #0d5a63;
   --ink-white: #ffffff;
-  --ink-cream: #fbf3db;
-  --ink-brown: #5c4400;
-  --ink-red: #8a2a28;
-  --ink-pink: #fdebec;
+  --ink-cream: #fbe9c0;
+  --ink-brown: #6b3f08;
+  --ink-red: #7d1420;
+  --ink-pink: #fbe3dc;
 
+  --glow: light-dark(#a3141f33, #f4c04f40); /* the light around a sign */
   --veil: color-mix(in srgb, var(--card) 80%, transparent); /* over a poster, so that the guide can be read on it */
-  --shade: light-dark(#00000066, #000000a6); /* what a window over the page darkens */
+  --shade: light-dark(#2b151280, #000000b3); /* what a window over the page darkens */
 }

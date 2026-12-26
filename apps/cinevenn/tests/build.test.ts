@@ -89,7 +89,8 @@ describe("the files", () => {
   });
 
   it("carry the font's licence beside the font", () => {
-    expect(live.get("assets/newsreader-OFL.txt")?.toString()).toBe(readFileSync(`${root}../../shared/fonts/newsreader-OFL.txt`, "utf8"));
+    expect(live.get("assets/bebas-neue-OFL.txt")?.toString()).toBe(readFileSync(`${root}src/fonts/bebas-neue-OFL.txt`, "utf8"));
+    expect([...live.keys()].filter((name) => /\.woff2$/.test(name))).toEqual([expect.stringMatching(/bebas-neue/)]);
   });
 
   it("never call TMDB, and never use the app's first name", () => {
