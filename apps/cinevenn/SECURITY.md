@@ -30,10 +30,9 @@ Read this before you change or review who can sign in, who sees whose lists, wha
 | The TMDB token leaves the server | It comes from Secret Manager and goes only into a header, never into an address, an answer or a log |
 | Test tools open the live app | `readSettings` refuses the emulators, whose tokens anyone can write, unless the project's name starts with `demo-` |
 
-## Open gaps
+## What one account can use up
 
-1. **A few accounts can run up the Firestore bill.** The limit in `api/pace.go` counts requests, not what they read. Ten accounts with 10,000 different `want` marks each, in one party, make every opening of its page read about 80,000 saved movies, and that counts as 1. At $0.03 for 100,000 reads this is about 2.4 cents each time. The cap on Cloud Run doesn't count that money, and Firestore can't be capped. To close it, count what a request reads against the person's allowance, and limit how many movies and people one answer looks up.
-2. **A few accounts can take movie data away from everyone.** All requests to TMDB wait in one line of 40 a second. `GET /api/movies/ID/where` can ask TMDB each time but counts as 1, so about eight accounts that ask for ever new movies keep the line full. To close it, count it as the deck and search are counted, and leave room in the line for others.
+`api/pace.go` gives each account an allowance. Every request counts against it, and so do the documents it reads and its questions to TMDB. A new route that reads documents or asks TMDB has to count them the same way (`spendReads`, `spentReads` and `spend`), or a few accounts can run up the bill or keep others from getting movies.
 
 ## Risks that are left, if Ryan agrees
 
@@ -42,6 +41,7 @@ Read this before you change or review who can sign in, who sees whose lists, wha
 - Everyone in a party sees much of what the others want, and they may be strangers to each other. The page says so before anyone joins.
 - Someone can make a Firebase account for another person's address and link their own Google account to it. When the owner first signs in with a link by email, the page unlinks it, but for about a second that Google account could get in, and longer if the page is closed right then. It has to be prepared before the owner's first visit.
 - Whoever knows a username can see the name that goes with it and send a request. There is no blocking.
+- One account can cost about $3 a day at Firestore at most, but nothing limits how many accounts there are, and Firestore has only the budget alert. About sixteen accounts that never stop can keep the line to TMDB full, and a burst from one makes others wait up to 4 seconds.
 - A flood of requests can use up the spending cap of Cloud Run. Then CineVenn is down until the next month or until the cap is raised.
 - A disabled account keeps working for up to an hour, until its token ends.
 - The apps share an origin, so CineVenn is only as safe as the weakest page there. A domain of its own would end that.
