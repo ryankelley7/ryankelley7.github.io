@@ -49,7 +49,7 @@ Ryan does this once. CineVenn has a Firebase project of its own, `cinevenn-ffe1e
 
 ## Deploying the API
 
-A merge to main that changes `api/` deploys the API too, a few minutes after the page. A trigger in Google Cloud Build sees the merge and runs `cloudbuild.yaml`. Its builds are in the Google Cloud console under Cloud Build and then History, in the region `us-east1`. When one fails, the version before keeps running.
+A merge to main that changes `api/` deploys the API too, a few minutes before or after the page. A trigger in Google Cloud Build sees the merge and runs `cloudbuild.yaml`. Its builds are in the Google Cloud console under Cloud Build and then History, in the region `us-east1`. When one fails, the version before keeps running.
 
 The page and the API go live separately: neither waits for the other, and people keep a page open for days. So a new page has to work with the API before it, and a new API with the page before it. When a page needs something new from the API, merge the API's part first, in a pull request of its own, and wait until its build has succeeded.
 

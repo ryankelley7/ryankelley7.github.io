@@ -1,9 +1,12 @@
 name: deploy
-# Builds every app with scripts/build-site and publishes the assembled site to GitHub Pages on every push to main.
+# Builds every app with scripts/build-site and publishes the assembled site to GitHub Pages, once ci has
+# passed on main. When ci fails there, nothing is published and the site stays as it was.
 # Pages must be enabled once with "GitHub Actions" as its source: Settings, Pages, Source.
 # Do that before the first merge to main, or the first deploy fails and has to be re-run.
 on:
-  push:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
 permissions:
   contents: read
@@ -14,10 +17,15 @@ concurrency:
 jobs:
   build:
     name: build
+    # A pull request's run also has "main" as its branch when it comes from a fork's main, so check the event too.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The commit that ci checked, which may not be the newest one on main.
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -42,3 +50,23 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  smoke:
+    name: smoke
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      # The routes come from scripts/build-site, so a new app is covered without a change here.
+      - name: Open every app on the live site
+        run: |
+          routes=$(sed -n 's/^app [^ ]* \(\/.*\)$/\1/p' scripts/build-site)
+          [ -n "$routes" ] || { echo "::error::No routes found in scripts/build-site."; exit 1; }
+          for route in $routes; do
+            url="https://ryankelley7.github.io$route"
+            echo "$url"
+            curl -fsS --retry 5 --retry-delay 5 --retry-all-errors -o /dev/null "$url"
+          done

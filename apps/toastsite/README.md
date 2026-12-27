@@ -34,7 +34,7 @@ The tests and the budgets drive the Google Chrome installed on your machine. If 
 
 ## Deploy
 
-Every push to main runs the root deploy workflow, which builds this app with the root `scripts/build-site`, places it at `/`, and publishes the whole site to GitHub Pages.
+Once `ci` has passed on a push to main, the root deploy workflow runs. It builds this app with the root `scripts/build-site`, places it at `/`, and publishes the whole site to GitHub Pages.
 
 ## Working on this repo
 

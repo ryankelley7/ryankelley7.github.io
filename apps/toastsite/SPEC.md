@@ -84,7 +84,7 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 
 ### Deploy
 
-- A separate workflow builds the site and deploys it to GitHub Pages on every push to main. Ryan approved automatic deploys on merge on 2026-12-12. Manual check: after a merge, the deploy run in the repo's Actions tab succeeds.
+- A separate workflow builds the site and deploys it to GitHub Pages on every push to main, once `ci` has passed there. Then it opens every app on the live site. Ryan approved automatic deploys on merge on 2026-12-12. Manual check: after a merge, the deploy run in the repo's Actions tab succeeds.
 - Writing that workflow is in scope and is not itself a deploy. The agent does not merge, run the workflow by hand or deploy any other way; the first deploy happens when Ryan merges the pull request.
 - Ryan enables Pages with "GitHub Actions" as the source himself; the agent shows him the command or setting and does not run it.
 - This app builds nothing at `/nyc-golf/` or `/cinevenn/`. Those paths belong to `apps/nyc-golf/` and `apps/cinevenn/`, which the root `scripts/build-site` places there.
