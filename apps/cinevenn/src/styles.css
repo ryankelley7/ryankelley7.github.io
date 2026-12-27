@@ -734,12 +734,17 @@ form.buttons {
   line-height: 1.4;
 }
 
+/* Side by side also where the device's font is wide: a second row would cover the title of the movie below. */
 .match-box .buttons {
+  flex-wrap: nowrap;
   grid-column: 1 / -1;
 }
 
 .match-box .button {
   flex: 1 1 auto;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.2;
 }
 
 @keyframes match-in {

@@ -28,6 +28,13 @@ const rows = (page: Page, name: string) => page.$$eval(`ul[aria-label="${name}"]
 /** Presses the button in the window over the page. */
 const confirm = (page: Page, name: string) => page.locator(`dialog ::-p-aria([name="${name}"][role="button"])`).click();
 const newsAsked = () => app.api.requests.filter((request) => request.endsWith("/news")).length;
+/** Goes to another party's page. Its name can be the same as before, so this waits until the page follows that one. */
+async function visit(page: Page, { id }: Party): Promise<void> {
+  const asked = () => app.api.requests.filter((request) => request === `GET /parties/${id}/news`).length;
+  const before = asked();
+  await page.evaluate((id) => (location.hash = `#/party/${id}`), id);
+  await expect.poll(asked, { timeout: 5_000 }).toBeGreaterThan(before);
+}
 /** Lets the page go out of sight, or come back. */
 const hide = (page: Page, hidden: boolean) =>
   page.evaluate((hidden) => {
@@ -477,11 +484,10 @@ describe("a match", () => {
     await expect.poll(newsAsked).toBeGreaterThan(0);
     party.others.delete(dana);
     await reads(page, "Movie 30", NEWS);
-    await page.evaluate((id) => (location.hash = `#/party/${id}`), other.id);
-    await calls(page, "Party with Ben");
+    await visit(page, other);
     app.api.mark(ben, "want", 31);
     await reads(page, "You and Ben both want to watch Movie 31.", NEWS);
-    await page.evaluate((id) => (location.hash = `#/party/${id}`), party.id);
+    await visit(page, party);
     await reads(page, "You and Ben both want to watch Movie 31.", NEWS);
   });
 

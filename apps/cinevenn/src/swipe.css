@@ -86,12 +86,20 @@
 
 /* On a small or a sideways phone the title of the movie below stays free only without the poster. */
 @media (height < 38rem) {
+  .swipe .match-box {
+    padding-block: 0.5rem;
+  }
+
   .swipe .match-box .poster {
     display: none;
   }
 
   .swipe .match-text {
     grid-column: 1 / -1;
+  }
+
+  .swipe .match-text p {
+    font-size: 0.875rem;
   }
 
   .swipe .match-box .buttons {
