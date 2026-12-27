@@ -1,7 +1,7 @@
 // What SPEC.md asks of the API, checked from the outside. The names start with the cases they check.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Api, call, clearEmulators, FIRESTORE, forged, googleToken, ids, joinAs, type Me, type Movie, OWNER, type Person, PROJECT, startApi, unverifiedToken } from "./helpers";
-import { ACTION, COMEDY, type FakeTmdb, HTML_TITLE, MOVIE_COUNT, OBSCURE, startTmdb, WATCH_LINK } from "./tmdb";
+import { ACTION, COLON, COMEDY, DUST_1984, DUST_2021, type FakeTmdb, HTML_TITLE, MOVIE_COUNT, OBSCURE, startTmdb, TWIN_1990, TWIN_2005, WATCH_LINK } from "./tmdb";
 
 const ORIGIN = "http://127.0.0.1:5173";
 let tmdb: FakeTmdb;
@@ -219,6 +219,99 @@ describe("marking movies", () => {
     expect((await owner.marks()).want).toMatchObject([{ id: 1, title: "Movie 01" }]);
     expect((await owner.matches(ben)).matches).toMatchObject([{ id: 1, title: "Movie 01" }]);
     expect((await owner.request("DELETE", "/marks/1")).status).toBe(204);
+  });
+});
+
+describe("importing from Netflix", () => {
+  type Looked = { titles: { movies: (Movie & { mark: string | null; opinion?: string; since?: boolean; votes: number })[]; sure: boolean }[] };
+  type Imported = { added: number[]; changed: number[] };
+  const TODAY = new Date().toISOString().slice(0, 10);
+  const look = async (...titles: [title: string, date: string][]) => (await owner.ok<Looked>("POST", "/import/titles", { titles: titles.map(([title, date]) => ({ title, date })) })).titles;
+  const take = (...movies: [id: number, date: string][]) => owner.ok<Imported>("POST", "/import", { movies: movies.map(([id, date]) => ({ id, date })) });
+  const lists = async () => {
+    const { want, seen, no } = await owner.marks();
+    return [ids(want), ids(seen), ids(no)];
+  };
+
+  it("R32: finds the movie that a title means", async () => {
+    const found = await look(["Movie 05", "2020-03-02"], ["mOVIE 06", "2020-03-02"], ["Night Train: Homecoming", "2020-03-02"], ["Dust", "2022-03-02"], ["Dust", "1999-03-02"]);
+    expect(found.map(({ movies, sure }) => [movies[0]?.id, sure])).toEqual([[5, true], [6, true], [COLON, true], [DUST_2021, true], [DUST_1984, true]]);
+    expect(found[0]?.movies[0]).toMatchObject({ title: "Movie 05", year: 1985, genres: ["Comedy"], mark: null, votes: 100 });
+  });
+
+  it("R32: isn't sure when several movies fit, or only a similar name does", async () => {
+    const [twins, similar] = await look(["Twin Lakes", "2022-03-02"], ["Night Train", "2022-03-02"]);
+    expect([ids(twins?.movies ?? []), twins?.sure]).toEqual([[TWIN_2005, TWIN_1990], false]);
+    expect([ids(similar?.movies ?? []), similar?.sure]).toEqual([[COLON], false]);
+  });
+
+  it("R32: finds nothing for an episode, or for a movie that wasn't out yet", async () => {
+    // Movie 41 came out in 2021.
+    expect(await look(["Some Show: Pilot", "2020-03-02"], ["Movie 41", "2020-03-02"])).toEqual([
+      { movies: [], sure: false },
+      { movies: [], sure: false },
+    ]);
+  });
+
+  it("R33: says which mark a movie has, and whether it was on the Want list before", async () => {
+    await owner.mark("want", 1);
+    await owner.ok("PUT", "/marks/2", { mark: "liked" });
+    const found = await look(["Movie 01", TODAY], ["Movie 01", "2020-03-02"], ["Movie 02", TODAY]);
+    expect(found.map(({ movies: [movie] }) => [movie?.mark, movie?.opinion, movie?.since ?? false])).toEqual([["want", undefined, true], ["want", undefined, false], ["seen", "liked", false]]);
+  });
+
+  it("R31: refuses titles it can't use, and says when TMDB is down", async () => {
+    const one = { title: "Movie 01", date: "2020-03-02" };
+    for (const titles of [undefined, [], Array.from({ length: 21 }, () => one), [{ ...one, title: " " }], [{ ...one, title: "x".repeat(1000) }], [{ ...one, date: "3/2/20" }], [{ ...one, date: "2020-02-31" }]]) {
+      const { status, body } = await owner.request("POST", "/import/titles", { titles });
+      expect([status, body.error]).toEqual([400, "bad-titles"]);
+    }
+    tmdb.down = true;
+    const { status, body } = await owner.request("POST", "/import/titles", { titles: [one] });
+    expect([status, body.error]).toEqual([503, "movie-data"]);
+  });
+
+  it("R34, R33: marks movies as seen on the day they were watched, and leaves other marks alone", async () => {
+    const ben = await join("Ben", owner);
+    await owner.mark("want", 1, 2);
+    await owner.mark("no", 3);
+    const { added, changed } = await take([1, "2020-01-01"], [2, TODAY], [3, "2020-01-01"], [4, "2019-05-05"], [5, "2021-05-05"], [123456, "2020-01-01"]);
+    expect([added.sort(), changed]).toEqual([[4, 5], [2]]);
+    // The last day comes first.
+    expect(await lists()).toEqual([[1], [2, 5, 4], [3]]);
+    expect(ids((await ben.ok<{ seen: Movie[] }>("GET", `/friends/${owner.id}`)).seen)).toEqual([2, 5, 4]);
+    expect(ids(await owner.deck()).filter((id) => id <= 5)).toEqual([]);
+
+    // The same file again, with one more movie in it.
+    expect(await take([4, "2019-05-05"], [5, "2021-05-05"], [6, "2020-05-05"])).toEqual({ added: [6], changed: [] });
+    expect(await lists()).toEqual([[1], [2, 5, 6, 4], [3]]);
+  });
+
+  it("R34, E39: takes an import back, but not what was marked in another way since", async () => {
+    await owner.mark("want", 2);
+    const imported = await take([2, TODAY], [4, "2019-05-05"], [5, "2021-05-05"], [6, "2020-05-05"]);
+    await owner.ok("PUT", "/marks/4", { mark: "liked", fresh: true });
+    await owner.mark("no", 5);
+    expect((await owner.request("POST", "/import/undo", imported)).status).toBe(204);
+    expect(await lists()).toEqual([[2], [], [5]]);
+  });
+
+  it("R35, R26: moves a movie up for an opinion that counts from now, and for no other", async () => {
+    await take([4, "2019-05-05"], [5, "2021-05-05"]);
+    await owner.ok("PUT", "/marks/4", { mark: "liked" });
+    expect(await lists()).toEqual([[], [5, 4], []]);
+    await owner.ok("PUT", "/marks/4", { mark: "liked", fresh: true });
+    expect(await lists()).toEqual([[], [4, 5], []]);
+    expect((await owner.marks()).seen[0]).toMatchObject({ id: 4, opinion: "liked" });
+  });
+
+  it("R34: refuses an import it can't use, and marks nothing then", async () => {
+    const one = { id: 1, date: "2020-01-01" };
+    for (const movies of [undefined, [], Array.from({ length: 501 }, () => one), [one, { id: 0, date: "2020-01-01" }], [one, { id: 2, date: "1/1/20" }]]) {
+      const { status, body } = await owner.request("POST", "/import", { movies });
+      expect([status, body.error]).toEqual([400, "bad-movies"]);
+    }
+    expect(await lists()).toEqual([[], [], []]);
   });
 });
 
