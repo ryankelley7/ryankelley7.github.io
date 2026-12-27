@@ -1,10 +1,11 @@
-import type { Found, Lists, Mark, Movie } from "../api";
+import { type Found, type Judged, type Kind, kindOf, type Lists, type Mark, type Movie, type Opinion, opinionOf, OPINIONS } from "../api";
 import { el, newId, put } from "../dom";
+import { ICONS } from "../icons";
 import { movieRow, STEP } from "../movie";
 import { fill, loading, MARK_NAMES, notSaved, outOfDate, problem, titleOf, wordsFor } from "../notices";
 import type { Session, View } from "../session";
 
-const LISTS: [Mark, string, string][] = [
+const LISTS: [Kind, string, string][] = [
   ["want", "Want", "Movies you want to watch are listed here. Mark some on Swipe, or find one by its title above."],
   ["seen", "Seen", "Movies you have seen are listed here. Marking them keeps them out of your matches."],
   ["no", "Not interested", "Movies you are not interested in are listed here. Only you can see this list."],
@@ -12,7 +13,7 @@ const LISTS: [Mark, string, string][] = [
 /** The pause after the last letter before the search starts. */
 const TYPING = 300;
 
-/** A movie's row with its three buttons, which show its mark. */
+/** A movie's row with its three buttons, which show its mark, and three more for one that was seen. */
 interface Row {
   movie: Movie;
   element: HTMLElement;
@@ -54,6 +55,8 @@ export function moviesPage(session: Session): View {
   let found: Found[] | null = null;
   /** The movies whose marks are being saved, each with the button that was pressed last. */
   const saving = new Map<number, { button: Mark }>();
+  /** Puts a movie on top of a list. One that is there already keeps its place, as it does in the API. */
+  const add = (movies: Judged[], movie: Judged) => (movies.some(({ id }) => id === movie.id) ? movies.map((other) => (other.id === movie.id ? movie : other)) : [movie, ...movies]);
   const rows = new Map<number, Row>();
 
   const says = el("p", { class: "visually-hidden", role: "status" });
@@ -72,19 +75,21 @@ export function moviesPage(session: Session): View {
 
   // --- The marks ---
 
-  function markOf(id: number): Mark | null {
+  function markOf(id: number): Kind | null {
     // The search can know of a newer mark than the lists do, such as one from another device.
     const result = found?.find((movie) => movie.id === id);
     if (result) return result.mark;
     return LISTS.find(([kind]) => lists[kind].some((movie) => movie.id === id))?.[0] ?? null;
   }
+  const judged = (id: number): Opinion | undefined => (found?.find((movie) => movie.id === id) ?? lists.seen.find((movie) => movie.id === id))?.opinion;
 
-  /** A button sets its mark, or takes it away when the movie has it. */
+  /** A button sets its mark, or takes it away when the movie has it. An opinion that is taken away leaves the movie seen. */
   function press(movie: Movie, button: Mark): void {
     const last = saving.get(movie.id);
     // Until that one is saved, the buttons show the mark from before. The same button again is a double tap.
     if (last?.button === button) return;
-    void save(movie, !last && markOf(movie.id) === button ? null : button, button);
+    const has = !last && (opinionOf(button) ? judged(movie.id) : markOf(movie.id)) === button;
+    void save(movie, has ? (opinionOf(button) ? "seen" : null) : button, button);
   }
 
   /** Saves a mark, or its removal, and shows it only then. */
@@ -99,9 +104,11 @@ export function moviesPage(session: Session): View {
       await saved;
       // This one goes on top of an earlier one that failed while it was waiting.
       troubles.settle(movie.id);
-      for (const [kind] of LISTS) lists[kind] = lists[kind].filter(({ id }) => id !== movie.id);
-      if (mark) lists[mark] = [movie, ...lists[mark]];
-      found = found && found.map((other) => (other.id === movie.id ? { ...other, mark } : other));
+      const now = mark && kindOf(mark);
+      const opinion = opinionOf(mark);
+      for (const [kind] of LISTS) if (kind !== now) lists[kind] = lists[kind].filter(({ id }) => id !== movie.id);
+      if (now) lists[now] = add(lists[now], { ...movie, opinion });
+      found = found && found.map((other) => (other.id === movie.id ? { ...other, opinion, mark: now } : other));
       says.textContent = mark ? `${titleOf(movie)} is marked as ${MARK_NAMES[mark]}.` : `The mark on ${titleOf(movie)} is removed.`;
     } catch (error) {
       troubles.add({ about: movie.id, mark, words: notSaved(movie, mark, error), retry: () => void save(movie, mark, button) });
@@ -113,11 +120,16 @@ export function moviesPage(session: Session): View {
 
   function rowFor(movie: Movie): Row {
     const buttons = LISTS.map(([kind, name]) => el("button", { type: "button", class: "mark", "data-kind": kind, onclick: () => press(movie, kind) }, name));
-    const element = movieRow(movie, { across: el("div", { class: "marks", role: "group", "aria-label": `Your mark on ${titleOf(movie)}` }, ...buttons) });
+    const opinions = OPINIONS.map((opinion) => el("button", { type: "button", class: "opinion", "data-kind": opinion, onclick: () => press(movie, opinion) }, ICONS[opinion](), el("span", {}, MARK_NAMES[opinion])));
+    const thought = el("div", { class: "opinions", role: "group", "aria-label": `What you thought of ${titleOf(movie)}` }, ...opinions);
+    const element = movieRow(movie, { across: el("div", { class: "marked" }, el("div", { class: "marks", role: "group", "aria-label": `Your mark on ${titleOf(movie)}` }, ...buttons), thought) });
     const update = () => {
       const mark = markOf(movie.id);
+      const opinion = judged(movie.id);
       element.classList.toggle("saving", saving.has(movie.id));
       for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.kind === mark));
+      for (const button of opinions) button.setAttribute("aria-pressed", String(button.dataset.kind === opinion));
+      thought.hidden = mark !== "seen";
     };
     return { movie, element, update };
   }
@@ -136,7 +148,7 @@ export function moviesPage(session: Session): View {
 
   // --- The lists ---
 
-  function choose(kind: Mark): void {
+  function choose(kind: Kind): void {
     session.list = kind;
     marked.restart();
     draw();
@@ -236,7 +248,7 @@ export function moviesPage(session: Session): View {
   return {
     title: "My movies",
     content: [
-      el("div", { class: "column page" }, el("h1", { tabindex: -1 }, "My movies"), el("div", { class: "search", role: "search" }, el("label", { for: search.id, class: "visually-hidden" }, "Find a movie by its title"), search), results, listed, says),
+      el("div", { class: "column page" }, el("h1", { tabindex: -1 }, "My movies"), el("p", { class: "taste-link" }, "Your picks follow your marks and the genres you like. ", el("a", { href: "#/taste" }, "Change your taste")), el("div", { class: "search", role: "search" }, el("label", { for: search.id, class: "visually-hidden" }, "Find a movie by its title"), search), results, listed, says),
     ],
     ready,
     update,

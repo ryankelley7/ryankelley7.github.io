@@ -1,12 +1,12 @@
-import { type Api, codeOf, type Mark, type Movie } from "./api";
+import { type Api, type Card, codeOf, kindOf, type Mark, type Movie, type Opinion } from "./api";
 import { notSaved } from "./notices";
-import type { Skips } from "./remembered";
+import type { Place, Skips } from "./remembered";
 import type { Saver } from "./saver";
 import type { Troubles } from "./troubles";
 
 /** What the person did last on the Swipe page: a mark, or a skip when `mark` is null. */
 interface Step {
-  movie: Movie;
+  movie: Card;
   mark: Mark | null;
 }
 
@@ -29,14 +29,30 @@ interface Known {
 /** After these the API may have made the change all the same. After any other error it hasn't. */
 const UNCLEAR = ["unreachable", "server"];
 
+/** Whom the deck is for besides the person: the others in a party. */
+export interface Company {
+  id: string;
+  /** Who they are, in words. Empty when nobody is, or until the page knows. */
+  names: string;
+  /** The same for comparing. Missing until the page knows. */
+  people?: string;
+}
+
 /** With fewer movies than this left, the next ones are fetched. */
 const LOW = 8;
+/** In a party the others mark movies meanwhile, and what they want comes first. So only a few are taken at a time, and new ones sooner. */
+const LOW_TOGETHER = 4;
+const TOGETHER = 8;
 
 /** The movies to swipe through. It knows what to show, and nothing about how the page shows it. */
 export class Deck {
   /** The movies to come. The first one is showing. */
-  cards: Movie[] = [];
+  cards: Card[] = [];
   genre: number | null = null;
+  /** The party that the movies are for, or null when they are for the person alone. */
+  company: Company | null = null;
+  /** The party that ended, or that the person is no longer in, while the deck was for it. The page says so until the next choice. */
+  ended: Company | null = null;
   /** There are no more movies, or no more of this genre. */
   over = false;
   /** Why no more movies could be fetched. */
@@ -45,8 +61,10 @@ export class Deck {
   onChange: (() => void) | null = null;
 
   private last: Step | null = null;
+  /** The step that the page asks about: a movie that was just marked as seen. */
+  private question: Step | null = null;
   /** The movies at the front whose marks could not be saved, in the order they were marked. */
-  private returned: Movie[] = [];
+  private returned: Card[] = [];
   /** The movies skipped at this visit. They don't come back before the next one. */
   private readonly skipped = new Set<number>();
   /** The movies skipped at earlier visits. They come after all others. */
@@ -68,11 +86,14 @@ export class Deck {
     private readonly saver: Saver,
     private readonly troubles: Troubles,
     private readonly skips: Skips,
+    private readonly place: Place = { party: null },
   ) {
     this.earlier = new Set(skips.all());
+    const { party } = place;
+    if (party) this.company = { id: party, names: "" };
   }
 
-  get card(): Movie | null {
+  get card(): Card | null {
     return this.cards[0] ?? null;
   }
 
@@ -80,9 +101,14 @@ export class Deck {
     return this.last !== null;
   }
 
+  /** The movie that was marked as seen last, until the person says what they thought of it or does something else. */
+  get asking(): Movie | null {
+    return this.last && this.last === this.question ? this.last.movie : null;
+  }
+
   /** Fetches more movies when only a few are left. */
   async fill(): Promise<void> {
-    if (this.loading || this.over || this.cards.length >= LOW) return;
+    if (this.loading || this.over || this.cards.length >= (this.company ? LOW_TOGETHER : LOW)) return;
     this.loading = true;
     this.error = null;
     const request = (this.request += 1);
@@ -90,13 +116,14 @@ export class Deck {
       for (let added = 0; !added && !this.over; ) {
         const movies = await this.next();
         if (request !== this.request) return;
-        for (const movie of movies) added += Number(this.deal(movie));
+        for (const movie of movies) if (!this.company || added < TOGETHER) added += Number(this.deal(movie));
         if (movies.length || this.reopened) continue;
         if (this.earlier.size && !this.lastCall) this.lastCall = true;
         else this.over = true;
       }
     } catch (error) {
       if (request !== this.request) return;
+      if (this.company && codeOf(error) === "not-found") return this.goAlone(this.company);
       this.error = error;
     }
     this.loading = false;
@@ -104,7 +131,7 @@ export class Deck {
   }
 
   /** Takes a movie from the API into the deck, unless something was done with it since it was asked for. */
-  private deal(movie: Movie): boolean {
+  private deal(movie: Card): boolean {
     const { id } = movie;
     if (this.has(id) || this.skipped.has(id) || this.marked.has(id)) return false;
     // It has no mark, whatever was known or said about that before.
@@ -117,13 +144,50 @@ export class Deck {
   /** Starts over with this genre, or with all of them. */
   choose(genre: number | null): Promise<void> {
     this.genre = genre;
+    return this.startOver();
+  }
+
+  /** Starts over with movies for this party, or for the person alone. */
+  gather(company: Company | null): Promise<void> {
+    this.company = company;
+    this.place.party = company && company.id;
+    this.genre = null;
+    return this.startOver();
+  }
+
+  /** Takes in who is in this party now, or null when the person isn't in it any more. Other people make another deck. */
+  meet(id: string, now: Company | null): void {
+    const before = this.company;
+    if (before?.id !== id) return;
+    if (!now) return void this.goAlone(before);
+    this.company = now;
+    if (before.people !== undefined && before.people !== now.people) this.renew();
+    else if (before.names !== now.names) this.onChange?.();
+  }
+
+  /** The person knows that the deck is their own again. */
+  settle(): void {
+    this.ended = null;
+    this.onChange?.();
+  }
+
+  /** The party is over, or the person was taken out of it. */
+  private goAlone(from: Company): Promise<void> {
+    const over = this.gather(null);
+    this.ended = from;
+    this.onChange?.();
+    return over;
+  }
+
+  private startOver(): Promise<void> {
+    this.ended = null;
     this.restart();
     const filled = this.fill();
     this.onChange?.();
     return filled;
   }
 
-  /** Deals anew, because what friends want comes first and there are other friends now. The movie that is showing stays. */
+  /** Deals anew, because the movies depend on something that has changed, such as who the friends are. The movie that is showing stays. */
   renew(): void {
     const showing = this.onChange ? this.cards.slice(0, 1) : [];
     this.restart();
@@ -144,6 +208,20 @@ export class Deck {
 
   mark(mark: Mark): void {
     if (this.card) this.save(this.card, mark);
+  }
+
+  /** Leaves the movie at "seen", without an opinion. */
+  leaveUnsaid(): void {
+    this.question = null;
+    this.onChange?.();
+  }
+
+  /** Says what the person thought of the movie that they have just marked as seen. */
+  rate(opinion: Opinion): void {
+    const movie = this.asking;
+    if (!movie) return;
+    this.last = { movie, mark: opinion };
+    this.judge(this.last, opinion);
   }
 
   skip(): void {
@@ -208,13 +286,13 @@ export class Deck {
     return this.cards.some((card) => card.id === id);
   }
 
-  private async next(): Promise<Movie[]> {
+  private async next(): Promise<Card[]> {
     this.marked.clear();
     this.reopened = false;
     // What the API can't know: the movies that were skipped or wait here, and marks still on their way.
     const skip = [...new Set([...this.skipped, ...(this.lastCall ? [] : this.earlier), ...[...this.changes, ...this.cards].map(({ id }) => id)])];
-    const query = new URLSearchParams({ ...(this.genre === null ? {} : { genre: String(this.genre) }), ...(skip.length ? { skip: skip.join(",") } : {}) });
-    return (await this.api<{ movies: Movie[] }>("GET", `/deck?${query}`)).movies;
+    const query = new URLSearchParams({ ...(this.company ? { party: this.company.id } : {}), ...(this.genre === null ? {} : { genre: String(this.genre) }), ...(skip.length ? { skip: skip.join(",") } : {}) });
+    return (await this.api<{ movies: Card[] }>("GET", `/deck?${query}`)).movies;
   }
 
   private remove(id: number): void {
@@ -222,31 +300,47 @@ export class Deck {
     this.returned = this.returned.filter((movie) => movie.id !== id);
   }
 
-  private save(movie: Movie, mark: Mark): void {
+  private save(movie: Card, mark: Mark): void {
     const step: Step = { movie, mark };
     this.remove(movie.id);
     this.troubles.settle(movie.id);
     this.last = step;
+    this.question = mark === "seen" ? step : null;
     this.marked.add(movie.id);
     this.send({ id: movie.id, mark }, (error) => this.putBack(step, mark, error));
     void this.fill();
     this.onChange?.();
   }
 
+  /** Saves an opinion in the place of "seen". The movie stays seen when only that can't be saved. */
+  private judge(step: Step, opinion: Opinion): void {
+    const { movie } = step;
+    this.troubles.settle(movie.id);
+    this.send({ id: movie.id, mark: opinion }, (error, { now }) => {
+      if (!now.every((mark) => mark && kindOf(mark) === "seen")) return this.putBack(step, opinion, error);
+      this.troubles.add({ about: movie.id, mark: opinion, words: notSaved(movie, opinion, error), retry: () => this.judge(step, opinion) });
+      this.onChange?.();
+    });
+    this.onChange?.();
+  }
+
   /** The mark was not saved, so its movie goes back to the front. */
   private putBack(step: Step, mark: Mark, error: unknown): void {
+    // Someone who said what they thought of it hears about "seen", because that is what sent it back.
     const { movie } = step;
     if (this.last === step) this.last = null;
     this.returned.push(movie);
     const back = new Set(this.returned.map(({ id }) => id));
     this.cards = [...this.returned, ...this.cards.filter(({ id }) => !back.has(id))];
-    this.troubles.add({ about: movie.id, mark, words: notSaved(movie, mark, error), retry: () => this.save(movie, mark) });
+    this.troubles.add({ about: movie.id, mark, words: notSaved(movie, kindOf(mark), error), retry: () => this.save(movie, mark) });
     this.onChange?.();
   }
 
   private takeBack(step: Step): void {
     const { movie, mark } = step;
     if (this.last === step) this.last = null;
+    // When it can't be taken back, it is no news any more.
+    this.question = null;
     this.remove(movie.id);
     this.skipped.delete(movie.id);
     if (!mark && !this.earlier.has(movie.id)) this.skips.remove(movie.id);

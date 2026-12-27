@@ -10,13 +10,15 @@ import { DEAD_LINK, finishPage, wordsForLink } from "./pages/finish";
 import { friendPage } from "./pages/friend";
 import { friendsPage } from "./pages/friends";
 import { invitePage } from "./pages/invite";
-import { joinPage } from "./pages/join";
+import { joinPage, type Used } from "./pages/join";
 import { matchPage } from "./pages/match";
 import { moviesPage } from "./pages/movies";
+import { partyPage } from "./pages/party";
 import { swipePage } from "./pages/swipe";
+import { tastePage } from "./pages/taste";
 import { welcomePage } from "./pages/welcome";
 import { isRemembered, remember, rememberSentTo, sentTo } from "./remembered";
-import { readRoute, type Route } from "./route";
+import { isPlain, readRoute, type Route, tasteAddress } from "./route";
 import { createSession, type Session, type View } from "./session";
 import { type Person, SignInError, type SignIn } from "./signin";
 import { signInControl } from "./signin-control";
@@ -38,6 +40,9 @@ const PAGES = [
   ["match", "Match"],
 ] as const;
 
+/** The page in the bar that a page without a place there belongs to. */
+const PARENTS: Partial<Record<Route["page"], string>> = { friend: "friends", party: "match", taste: "movies" };
+
 function pageFor(route: Route, session: Session): View {
   switch (route.page) {
     case "swipe":
@@ -50,6 +55,10 @@ function pageFor(route: Route, session: Session): View {
       return friendPage(session, route.id);
     case "match":
       return matchPage(session);
+    case "party":
+      return partyPage(session, route.id);
+    case "taste":
+      return tastePage(session, route.party);
     case "invite":
       return invitePage(session, route.code);
   }
@@ -68,6 +77,13 @@ export function startApp(main: HTMLElement, env: Env): void {
   put(main, app, gate);
   const links = PAGES.map(([page, name]) => el("a", { href: `#/${page}`, "data-page": page }, ICONS[page](), el("span", {}, name)));
   const bar = el("nav", { class: "bar", "aria-label": "CineVenn" }, ...links);
+  // How many people ask to be friends, next to the name of the page that has them.
+  const badge = el("span", { class: "badge" });
+  links.find((link) => link.dataset.page === "friends")?.append(badge);
+  function showRequests(): void {
+    const count = session?.me.requests?.length ?? 0;
+    put(badge, count > 0 && String(count), count > 0 && el("span", { class: "visually-hidden" }, count === 1 ? " request" : " requests"));
+  }
 
   const loaded = env.setup && env.loadSignIn(env.setup);
   let signIn: SignIn | null = null;
@@ -298,7 +314,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     }
   }
 
-  /** Whoever is signed in has no account yet. */
+  /** Whoever is signed in has no account yet. They can join with an invite or without one. */
   async function newcomer(): Promise<void> {
     if (!api) return;
     const over = tryAnew();
@@ -308,35 +324,28 @@ export function startApp(main: HTMLElement, env: Env): void {
     const route = readRoute(address);
     let from: Invite | null = null;
     /** Goes on with someone who has joined, unless they signed out since, or are in already. */
-    const joined = (me: Me) => {
+    const joined = (me: Me, by: Used) => {
       if (mine !== turn || session) return;
       // An invite that has connected nobody still has to be asked about: this one, when they joined with
       // another one in another tab, or one that they opened here meanwhile.
-      const used = !from || me.friends.some(({ id }) => id === from?.id);
-      if (used && address === location.hash) history.replaceState(null, "", "#/swipe");
+      const party = from?.party;
+      const used = !from || by === "dropped" || (party ? by === "used" : me.friends.some(({ id }) => id === from?.id));
+      const settled = used && address === location.hash;
+      // The questions about taste come first, and lead on to the party that the invite was for.
+      if (settled) history.replaceState(null, "", me.taste ? "#/swipe" : party && by === "used" ? tasteAddress(party.id) : "#/taste");
       begin(me);
     };
     const options = { api, suggested: who?.name ?? "", joined };
+    const ask = (invite: { code: string; from: Invite } | null, dead = false) => show("plain", "Join", joinPage({ ...options, invite, dead }), account());
+    if (route.page !== "invite") return ask(null);
     show("plain", "", plain(loading()));
     try {
-      if (route.page === "invite") {
-        from = await api<Invite>("GET", `/invites/${encodeURIComponent(route.code)}`);
-        if (!over()) show("plain", "Join", joinPage({ ...options, invite: { code: route.code, from } }), account());
-        return;
-      }
-      // The API answers an empty name with "bad-name" only when this person may join without an invite.
-      await api("POST", "/me", { name: "" });
+      from = await api<Invite>("GET", `/invites/${encodeURIComponent(route.code)}`);
+      if (!over()) ask({ code: route.code, from });
     } catch (error) {
       if (over()) return;
-      const code = codeOf(error);
-      // They have joined in another tab.
-      if (code === "already-joined") return enter();
-      if (code === "bad-name") show("plain", "Join", joinPage({ ...options, invite: null }), account());
-      else if (code === "invite-needed" || code === "invite-invalid") {
-        const title = code === "invite-invalid" ? "This invite link no longer works" : "You need an invite link";
-        const words = "CineVenn is by invitation. Ask a friend who uses it for their invite link, then open the link on this phone or computer.";
-        show("plain", "Invite needed", plain(el("h1", {}, title), el("p", {}, words)), account());
-      } else show("plain", "", plain(problem(wordsFor(error), () => void newcomer())));
+      if (codeOf(error) === "invite-invalid") ask(null, true);
+      else show("plain", "", plain(problem(wordsFor(error), () => void newcomer())));
     }
   }
 
@@ -352,13 +361,21 @@ export function startApp(main: HTMLElement, env: Env): void {
     follow();
   }
 
+  /** Opens the app. */
   function begin(me: Me): void {
     attempt += 1;
     joining = false;
     session = createSession({ api: api as Api, me, email: who?.email ?? "", signOut });
+    // Whoever comes to the app itself is asked once. Every other address opens what it names.
+    if (!me.taste && isPlain(location.hash)) history.replaceState(null, "", "#/taste");
     session.troubles.onChange = showTroubles;
     const mine = turn;
-    session.onNews = () => mine === turn && page?.news?.();
+    session.onNews = () => {
+      if (mine !== turn) return;
+      showRequests();
+      page?.news?.();
+    };
+    showRequests();
     // The bar comes with the first page, once that has something to show.
     void open().finally(() => mine === turn && document.body.prepend(bar));
   }
@@ -375,8 +392,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     page = next;
     for (const link of links) {
       if (link.dataset.page === route.page) link.setAttribute("aria-current", "page");
-      // A friend's page belongs to Friends.
-      else if (link.dataset.page === "friends" && route.page === "friend") link.setAttribute("aria-current", "true");
+      else if (link.dataset.page === PARENTS[route.page]) link.setAttribute("aria-current", "true");
       else link.removeAttribute("aria-current");
     }
     await next.ready;
@@ -386,11 +402,16 @@ export function startApp(main: HTMLElement, env: Env): void {
     if (session) {
       void open();
       view.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
-    } else if (joining) void newcomer();
+    } else if (joining) void enter();
     else if (!who && welcomed) {
       welcomed = null;
       welcome();
     }
+  });
+
+  // Somebody may have asked to be friends, or accepted, while the page was out of sight.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) session?.refresh().catch(() => undefined);
   });
 
   // --- The start ---

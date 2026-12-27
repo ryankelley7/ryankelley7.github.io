@@ -1,17 +1,21 @@
-import type { Mark, Movie } from "../api";
+import { type Card, type Kind, type Movie, OPINIONS } from "../api";
 import { openDialog } from "../dialog";
-import { el, newId, put } from "../dom";
+import { el, newId, put, redraw } from "../dom";
 import { draggable, type Drag } from "../drag";
 import { swipeGuide } from "../guide";
 import { ICONS } from "../icons";
+import { matchBox } from "../match-box";
 import { facts, poster } from "../movie";
 import { loading, MARK_NAMES, problem, titleOf, wordsFor } from "../notices";
+import { companyOf } from "../parties";
 import { knowsSwiping, rememberSwiping } from "../remembered";
+import { partyAddress } from "../route";
 import type { Session, View } from "../session";
+import { type Watch, watchParty } from "../watch";
 
-const KEYS: Record<string, Mark> = { ArrowRight: "want", ArrowLeft: "no", ArrowUp: "seen" };
+const KEYS: Record<string, Kind> = { ArrowRight: "want", ArrowLeft: "no", ArrowUp: "seen" };
 /** Where a card goes with each mark, in card widths and heights. A skipped card just fades. */
-const WAYS: Record<Mark, [number, number]> = { want: [1.3, 0.1], no: [-1.3, 0.1], seen: [0, -1.2] };
+const WAYS: Record<Kind, [number, number]> = { want: [1.3, 0.1], no: [-1.3, 0.1], seen: [0, -1.2] };
 
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -19,7 +23,14 @@ export function swipePage(session: Session): View {
   const { deck } = session;
   const stage = el("div", { class: "stage" });
   const says = el("p", { class: "visually-hidden", role: "status" });
-  const page = el("div", { class: "column swipe" }, el("h1", { class: "visually-hidden", tabindex: -1 }, "Swipe"));
+  const top = el("h1", { class: "visually-hidden", tabindex: -1 }, "Swipe");
+  const page = el("div", { class: "column swipe" }, top);
+  /** Does something that takes a part of the page away. If that had the focus, the keys go on from the top. */
+  function without(part: HTMLElement | null, change: () => void): void {
+    const focused = part?.contains(document.activeElement);
+    change();
+    if (focused) top.focus({ preventScroll: true });
+  }
 
   // --- The genres ---
 
@@ -28,11 +39,104 @@ export function swipePage(session: Session): View {
     session.genres().then(
       (all) => {
         put(genre, el("option", { value: "" }, "All genres"), ...all.map(({ id, name }) => el("option", { value: id }, name)));
-        show();
+        // They can come when another page shows already.
+        if (deck.onChange === show) show();
       },
       // The deck says what is wrong. Its own button tries this again too.
       () => undefined,
     );
+  }
+
+  // --- The party that the deck is for ---
+
+  const company = el("div", { class: "company", hidden: true });
+  /** What it says now, so that it is drawn again only when that is something else. */
+  let said = "";
+  /** How many matches the party has, or null until the page knows. */
+  let matches: number | null = null;
+  function showCompany(): void {
+    const { company: party, ended } = deck;
+    follow(party?.id ?? null);
+    const now = party ? JSON.stringify([party, matches]) : ended ? "ended" : "";
+    if (now === said) return;
+    said = now;
+    company.hidden = !now;
+    if (party) {
+      const who = party.names ? `Party with ${party.names}` : party.people === undefined ? "Your party" : "Waiting for others";
+      redraw(
+        company,
+        el("a", { href: partyAddress(party.id), id: "party", class: "company-names" }, el("span", {}, who), matches !== null && party.names !== "" && el("span", { class: "count" }, matches === 1 ? "1 match" : `${matches} matches`)),
+        el("button", { type: "button", class: "button", id: "alone", onclick: () => without(company, () => void deck.gather(null)) }, "Just me"),
+      );
+    } else without(company, () => put(company, ended && el("p", { role: "status" }, "That party is over for you."), ended && el("button", { type: "button", class: "button", onclick: () => deck.settle() }, "OK")));
+  }
+
+  const news = matchBox({
+    keep: () => without(news.element, () => news.close()),
+    all: () => {
+      if (followed) location.hash = partyAddress(followed);
+    },
+    say: (words) => (says.textContent = words),
+  });
+  let followed: string | null = null;
+  let watch: Watch | null = null;
+  /** Hears of what happens in this party for as long as the deck is for it. */
+  function follow(id: string | null): void {
+    if (id === followed) return;
+    watch?.stop();
+    news.close();
+    followed = id;
+    matches = null;
+    watch =
+      id === null
+        ? null
+        : watchParty(session, id, {
+            news: (now, fresh) => {
+              matches = now.matches.length;
+              // The strip shows that by itself only when the people are others too.
+              deck.meet(id, companyOf(id, now.others));
+              showCompany();
+              if (fresh.length) news.tell(fresh, now.others);
+            },
+            gone: () => deck.meet(id, null),
+          });
+  }
+
+  // --- The question about a movie that was seen ---
+
+  const about = el("p", { class: "verdict-about", id: newId("verdict") });
+  const verdict = el(
+    "div",
+    { class: "verdict", role: "group", "aria-label": "How was it?", "aria-describedby": about.id, hidden: true },
+    about,
+    ...OPINIONS.map((opinion) =>
+      el(
+        "button",
+        {
+          type: "button",
+          class: `opinion opinion-${opinion}`,
+          onclick: () => {
+            const movie = deck.asking;
+            without(verdict, () => deck.rate(opinion));
+            if (movie) says.textContent = `${titleOf(movie)}: ${MARK_NAMES[opinion]}`;
+          },
+        },
+        ICONS[opinion](),
+        el("span", {}, MARK_NAMES[opinion]),
+      ),
+    ),
+    el("button", { type: "button", class: "opinion verdict-close", "aria-label": "Close the question", onclick: () => without(verdict, () => deck.leaveUnsaid()) }, ICONS.no()),
+  );
+  let asked: Movie | null = null;
+  /** Shows the question, and returns it when it is a new one. */
+  function showVerdict(): string {
+    const movie = deck.asking;
+    if (movie === asked) return "";
+    asked = movie;
+    verdict.hidden = !movie;
+    if (!movie) return "";
+    put(about, el("strong", {}, titleOf(movie)), " How was it?");
+    return `How was ${titleOf(movie)}?`;
   }
 
   // --- The buttons ---
@@ -49,10 +153,13 @@ export function swipePage(session: Session): View {
 
   // --- The card ---
 
-  function cardFor(movie: Movie): HTMLElement[] {
+  /** Says which of the person's own movies this one comes from. */
+  const reason = ({ because }: Card) => because && el("p", { class: "because" }, `Because you ${because.mark === "liked" ? "liked" : "want to watch"} ${because.title}`);
+
+  function cardFor(movie: Card): HTMLElement[] {
     const words = el("p", { class: "overview" }, movie.overview);
     const more = el("button", { type: "button", class: "more", hidden: true, onclick: () => openDialog(page, titleOf(movie), facts(movie), el("p", {}, movie.overview), el("form", { method: "dialog", class: "buttons" }, el("button", { class: "button" }, "Close"))) }, "More");
-    return [poster(movie, "card"), el("div", { class: "card-text" }, el("h2", {}, titleOf(movie)), facts(movie), movie.overview !== "" && el("div", { class: "overview-box" }, words, more))];
+    return [poster(movie, "card"), el("div", { class: "card-text" }, el("h2", {}, titleOf(movie)), facts(movie), reason(movie), movie.overview !== "" && el("div", { class: "overview-box" }, words, more))];
   }
 
   /** Shows how to swipe, on every card until the first mark or skip of this visit. */
@@ -61,13 +168,10 @@ export function swipePage(session: Session): View {
     endGuide();
   });
   function endGuide(): void {
-    const focused = guide?.contains(document.activeElement);
-    guide?.remove();
+    without(guide, () => guide?.remove());
     guide = null;
     // The description may have more room now.
     cutShort();
-    // The focus was on the guide's button. The keys go on from the top of the page.
-    if (focused) page.querySelector("h1")?.focus({ preventScroll: true });
   }
 
   let shown: Movie | null = null;
@@ -88,6 +192,10 @@ export function swipePage(session: Session): View {
     for (const made of [...marks, skip]) made.setAttribute("aria-disabled", String(!movie));
     undo.setAttribute("aria-disabled", String(!deck.canUndo));
     genre.value = String(deck.genre ?? "");
+    showCompany();
+    const question = showVerdict();
+    let news = "";
+    page.classList.toggle("bare", !movie);
     if (movie) {
       if (movie !== shown || !card?.isConnected) {
         card = el("article", { class: "movie-card" }, ...(movie === coming ? next.childNodes : cardFor(movie)), el("p", { class: "stamp", "aria-hidden": "true" }));
@@ -96,7 +204,7 @@ export function swipePage(session: Session): View {
         draggable(card, moved, released);
         put(stage, next, card);
         cutShort();
-        if (shown) says.textContent = `Now showing ${titleOf(movie)}`;
+        if (shown) news = `Now showing ${titleOf(movie)}.`;
       }
       const after = deck.cards[1];
       if (after !== coming) put(next, ...(after ? cardFor(after) : []));
@@ -112,6 +220,7 @@ export function swipePage(session: Session): View {
       else put(stage, loading());
     }
     shown = movie;
+    if (news || question) says.textContent = [news, question].filter(Boolean).join(" ");
   }
 
   function again(): void {
@@ -123,18 +232,20 @@ export function swipePage(session: Session): View {
   // --- Marking ---
 
   /** Marks the movie that is showing, and lets its card go the way of the mark. */
-  function give(mark: Mark): void {
-    if (deck.card) leaveWith(mark, () => deck.mark(mark));
+  function give(mark: Kind): void {
+    if (!deck.card) return;
+    leaveWith(mark, () => deck.mark(mark));
+    if (mark === "want") watch?.soon();
   }
 
   /** The same after a swipe or an arrow key, which shows that the person knows how. */
-  function swipe(mark: Mark): void {
+  function swipe(mark: Kind): void {
     if (deck.card) rememberSwiping();
     give(mark);
   }
 
   /** Changes the deck, and sends a copy of the old card off over the new one. */
-  function leaveWith(mark: Mark | null, change: () => void): void {
+  function leaveWith(mark: Kind | null, change: () => void): void {
     endGuide();
     const from = card;
     change();
@@ -176,13 +287,15 @@ export function swipePage(session: Session): View {
     if (!mark || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     // Not while typing, in a window over the page, or while the page asks to sign in again.
     if (event.target instanceof Element && event.target.closest("input, select, textarea")) return;
-    if (page.querySelector("dialog") || page.closest("[hidden]")) return;
+    if (page.querySelector("dialog:modal") || page.closest("[hidden]")) return;
     event.preventDefault();
     swipe(mark);
   }
 
   page.append(
-    el("div", { class: "genre" }, el("label", { for: genre.id, class: "visually-hidden" }, "Genre"), genre),
+    company,
+    el("div", { class: "genre" }, el("label", { for: genre.id, class: "visually-hidden" }, "Genre"), genre, verdict),
+    news.element,
     stage,
     el("div", { class: "actions", role: "group", "aria-label": "This movie" }, undo, ...marks, skip),
     el("p", { class: "small keys-hint" }, "Keys: ← not interested, ↑ seen, → want to watch"),
@@ -201,6 +314,7 @@ export function swipePage(session: Session): View {
     ready,
     leave: () => {
       deck.onChange = null;
+      watch?.stop();
       document.removeEventListener("keydown", onKey);
       sizes.disconnect();
     },

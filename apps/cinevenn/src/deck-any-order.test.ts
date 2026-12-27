@@ -1,7 +1,7 @@
 // Plays the deck at random, with answers that come late, are refused or get lost, and checks what has to be
 // true whatever happens. A failure names its seed and everything that led to it.
 import { expect, it } from "vitest";
-import { type Api, ApiError, type Mark, type Movie } from "./api";
+import { type Api, ApiError, type Mark, type Movie, OPINIONS } from "./api";
 import { Deck } from "./deck";
 import { Saver } from "./saver";
 import { Troubles } from "./troubles";
@@ -123,6 +123,15 @@ async function play(seed: number): Promise<void> {
       latest = id;
       deck.mark(mark);
     },
+    rate() {
+      if (!deck.asking) return;
+      const [{ id }, opinion] = [deck.asking, OPINIONS[random(3)] ?? "liked"];
+      log.push(`say what they thought of ${id}: ${opinion}`);
+      // It is on top of the mark, and Undo takes back both. The page can't know of a change on another device.
+      if (!foreign.has(id)) expect(wishes.get(id), say("the page asks about a movie that wasn't seen")).toBe("seen");
+      wishes.set(id, opinion);
+      deck.rate(opinion);
+    },
     skip() {
       if (!deck.card) return;
       const { id } = deck.card;
@@ -201,7 +210,7 @@ async function play(seed: number): Promise<void> {
       foreign.add(id);
     },
   };
-  const names = ["mark", "mark", "mark", "mark", "skip", "skip", "undo", "undo", "again", "dismiss", "renew", "genre", "elsewhere", "device"];
+  const names = ["mark", "mark", "mark", "mark", "rate", "rate", "rate", "skip", "skip", "undo", "undo", "again", "dismiss", "renew", "genre", "elsewhere", "device"];
 
   // --- What has to be true ---
 

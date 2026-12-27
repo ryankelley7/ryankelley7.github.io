@@ -9,7 +9,7 @@ Asked for by Ryan on 2026-12-26, and started on 2026-12-27 when Ryan asked for a
 - [x] **Mix them in.** What friends want stays first, because that is what makes a match. After that, for example, three similar movies and then a popular one, so that the deck doesn't narrow down to one kind.
 - [x] **Use "Not interested" too.** Show fewer movies that come up only for ones the person turned down. Only their own marks may count, and only for their own deck: friends never learn of them.
 - [x] **Start well.** Someone with fewer than about five marks gets the popular movies, as today.
-- [ ] **Say why.** A line on the card, such as "Because you've seen Heat".
+- [x] **Say why.** A line on the card, such as "Because you liked Heat".
 - [ ] **Check that it helps.** Compare how many of the cards someone marks `want`, before and after. The marks and their times are saved already, but not whether a card was a similar or a popular one.
 
 ## Limits

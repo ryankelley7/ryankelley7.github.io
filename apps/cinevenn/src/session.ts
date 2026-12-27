@@ -1,15 +1,15 @@
-import type { Api, Genre, Mark, Me, Named } from "./api";
+import { type Api, codeOf, type Genre, type Kind, type Known, type Me, type Named, type Party } from "./api";
 import { Deck } from "./deck";
 import type { Child } from "./dom";
 import { wordsFor } from "./notices";
-import { skipsOf } from "./remembered";
+import { heardBy, type Memory, placeOf, skipsOf } from "./remembered";
 import { Saver } from "./saver";
 import { Troubles } from "./troubles";
 
 /** Everything the pages share while one person uses CineVenn. */
 export interface Session {
   readonly api: Api;
-  /** The person, with their friends and their invite link as far as the page knows. */
+  /** The person, with their friends, requests and invite link as far as the page knows. */
   readonly me: Me;
   /** Called when something about that is new. */
   onNews: () => void;
@@ -21,11 +21,30 @@ export interface Session {
   /** Notes that this person is no friend any more. */
   unfriend(id: string): void;
 
+  // These two answer with what came of it, because only what was typed can be wrong. They reject when it didn't work.
+
+  /** Takes this username, and resolves with how it is saved. */
+  chooseUsername(username: string): Promise<string>;
+  /** Asks somebody to be friends, by their username or, in a party with them, by their id. They are friends at once when they had asked too. */
+  ask(whom: { username: string } | { id: string }): Promise<Known & { relation: "asked" | "friend" }>;
+
   // These go on when the person leaves the page. What can't be done shows on top of every page, as it does
   // for a mark, and they resolve all the same.
 
-  /** Connects the person with whoever's link this is. */
-  connect(code: string, from: Named): Promise<void>;
+  /** Accepts somebody's request. Resolves with whether it was still there. */
+  accept(from: Named): Promise<boolean>;
+  /** Turns down somebody's request, or takes back the one to them. */
+  drop(other: Named): Promise<void>;
+  /** Connects the person with whoever's link this is. The link of a party takes them into that instead, and then `party` is its id. */
+  connect(code: string, from: Named, party?: string): Promise<void>;
+  /** Whether the person has joined this party with such a link. */
+  hasEntered(party: string): boolean;
+  /** Ends a party that the person started, or leaves somebody else's. Resolves with whether that is done. */
+  quit(party: Party): Promise<boolean>;
+  /** Saves the genres that the person likes best. When they are changed several times in a row, only the last ones have to arrive. */
+  like(genres: number[]): Promise<void>;
+  /** Notes that they don't want to be asked about their taste. When that can't be saved, they are asked again at the next visit. */
+  skipTaste(): Promise<void>;
   /** Removes a friend. */
   remove(friend: Named): Promise<void>;
   /** Replaces the person's own link. */
@@ -35,10 +54,14 @@ export interface Session {
   readonly saver: Saver;
   readonly troubles: Troubles;
   readonly deck: Deck;
+  /** What the person knows of a party's matches. */
+  readonly memory: Memory;
   /** The genres to choose from, fetched once. */
   genres(): Promise<Genre[]>;
   /** The list that My movies shows. */
-  list: Mark;
+  list: Kind;
+  /** The movies that the questions about taste have asked about at this visit, which don't come again. */
+  readonly asked: Set<number>;
   /** The friends picked on the Match page. */
   readonly picked: Set<string>;
   /** Signs out once every change made so far is saved. When one can't be, the page says so and this resolves with false. */
@@ -47,15 +70,27 @@ export interface Session {
 
 export function createSession(options: { api: Api; me: Me; email: string; signOut: () => Promise<void> }): Session {
   const { api, email, signOut } = options;
-  let { me } = options;
+  // The API leaves out what is empty.
+  const whole = (answer: Me): Me => ({ requests: [], asked: [], ...answer });
+  let me = whole(options.me);
   /** Goes up with everything new about `me`, so that an answer from before that can be told apart. */
   let news = 0;
   const saver = new Saver(api);
   const troubles = new Troubles();
-  const deck = new Deck(api, saver, troubles, skipsOf(me.id));
+  const deck = new Deck(api, saver, troubles, skipsOf(me.id), placeOf(me.id));
   let genres: Promise<Genre[]> | null = null;
+  /** The parties that the person joined with a link. */
+  const entered = new Set<string>();
+  /** The ones that they ended or left. */
+  const quitted = new Set<string>();
+  /** The genres that the person picked last, and the ones that were saved last. */
+  let picks: number[] = [];
+  let kept: number[] | null = null;
 
   const isFriend = (id: string) => me.friends.some((friend) => friend.id === id);
+  /** The requests from others and to them, without those of this person. */
+  const without = (id: string) => ({ requests: me.requests?.filter((other) => other.id !== id), asked: me.asked?.filter((other) => other.id !== id) });
+  const isOpen = (id: string) => [...(me.requests ?? []), ...(me.asked ?? [])].some((other) => other.id === id);
 
   function learn(about: Partial<Me>): void {
     const before = me;
@@ -91,24 +126,112 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
         const before = news;
         const answer = await api<Me>("GET", "/me");
         // Something else was learned meanwhile, which this answer may not know yet.
-        if (before === news) return learn(answer);
+        if (before === news) return learn(whole(answer));
       }
     },
     onNews: () => undefined,
     isFriend,
     befriend({ id, name }) {
-      if (!isFriend(id)) learn({ friends: [...me.friends, { id, name }] });
+      if (!isFriend(id)) learn({ friends: [...me.friends, { id, name }], ...without(id) });
     },
     unfriend(id) {
       if (isFriend(id)) learn({ friends: me.friends.filter((friend) => friend.id !== id) });
     },
-    connect: (code, { id, name }) =>
-      change(
+    chooseUsername: (username) =>
+      saver.run(async () => {
+        const saved = await api<{ username: string }>("PUT", "/me/username", { username });
+        learn(saved);
+        return saved.username;
+      }),
+    ask: (whom) =>
+      saver.run(async () => {
+        const answer = await api<Known & { relation: "asked" | "friend" }>("POST", "/requests", whom);
+        const { relation, ...other } = answer;
+        if (relation === "friend") session.befriend(other);
+        else learn({ asked: [...(me.asked ?? []).filter(({ id }) => id !== other.id), other] });
+        return answer;
+      }),
+    async accept({ id, name }) {
+      let there = true;
+      await change(
         id,
         `You and ${name} could not be connected.`,
-        async () => session.befriend(await api<Named>("POST", `/invites/${encodeURIComponent(code)}/accept`)),
+        async () => {
+          try {
+            session.befriend(await api<Named>("POST", `/requests/${encodeURIComponent(id)}/accept`));
+          } catch (error) {
+            if (codeOf(error) !== "not-found") throw error;
+            there = false;
+            learn(without(id));
+          }
+        },
         () => isFriend(id),
+      );
+      return there;
+    },
+    drop: ({ id, name }) =>
+      change(
+        `request-${id}`,
+        me.asked?.some((other) => other.id === id) ? `Your request to ${name} could not be taken back.` : `The request of ${name} could not be turned down.`,
+        async () => {
+          await api("DELETE", `/requests/${encodeURIComponent(id)}`);
+          learn(without(id));
+        },
+        () => !isOpen(id),
       ),
+    connect: (code, { id, name }, party) => {
+      // They may have left it since they joined it the last time.
+      if (party) entered.delete(party);
+      return change(
+        party ?? id,
+        party ? `You could not join the party of ${name}.` : `You and ${name} could not be connected.`,
+        async () => {
+          const from = await api<Named & { party?: string }>("POST", `/invites/${encodeURIComponent(code)}/accept`);
+          if (from.party) entered.add(from.party);
+          else session.befriend(from);
+        },
+        () => (party ? entered.has(party) : isFriend(id)),
+      );
+    },
+    hasEntered: (party) => entered.has(party),
+    async quit({ id, host }) {
+      // The other way round.
+      quitted.delete(id);
+      await change(
+        `party-${id}`,
+        host.id === me.id ? "The party could not be ended." : "You could not leave the party.",
+        async () => {
+          await api("DELETE", `/parties/${encodeURIComponent(id)}`);
+          quitted.add(id);
+          troubles.tidy();
+        },
+        () => quitted.has(id),
+      );
+      return quitted.has(id);
+    },
+    like(genres) {
+      picks = genres;
+      return change(
+        "taste",
+        "The genres you like could not be saved.",
+        async () => {
+          const now = picks;
+          if (kept === now) return;
+          learn({ taste: await api<{ genres: number[] }>("PUT", "/me/taste", { genres: now }) });
+          kept = now;
+        },
+        () => me.taste !== undefined && me.taste.genres.length === picks.length && picks.every((id) => me.taste?.genres.includes(id)),
+      );
+    },
+    async skipTaste() {
+      await saver
+        .change(async () => {
+          // They may have answered on another device or in another tab, and that stays.
+          if (!me.taste) learn(whole(await api<Me>("GET", "/me")));
+          if (!me.taste) learn({ taste: await api<{ genres: number[] }>("PUT", "/me/taste", { genres: [] }) });
+        })
+        .catch(() => undefined);
+    },
     remove: ({ id, name }) =>
       change(
         id,
@@ -132,6 +255,7 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
     saver,
     troubles,
     deck,
+    memory: heardBy(me.id),
     genres() {
       genres ??= api<{ genres: Genre[] }>("GET", "/genres").then(
         (answer) => answer.genres,
@@ -143,6 +267,7 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
       return genres;
     },
     list: "want",
+    asked: new Set(),
     picked: new Set(),
     async signOut() {
       const known = new Set(troubles.all);
@@ -165,7 +290,7 @@ export interface View {
   ready?: Promise<unknown>;
   /** Called when changes that could not be saved before now are, and the page didn't do that itself. */
   update?: () => void;
-  /** Called when the person's friends or their link are not what they were. */
+  /** Called when the person's friends, requests, username or link are not what they were. */
   news?: () => void;
   /** Called when another page takes its place. */
   leave?: () => void;

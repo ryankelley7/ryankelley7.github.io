@@ -135,7 +135,7 @@ it("E9: notices a sign-in that Google no longer accepts, and goes on once the pe
     Date.now = () => now.call(Date) + later;
     Object.assign(window, { wait: (hours: number) => (later = hours * 3_600_000) });
   });
-  await page.goto(`${origin}/cinevenn/`);
+  await page.goto(`${origin}/cinevenn/#/swipe`);
   await type(page, "Test account email", OWNER);
   await press(page, "Sign in");
   await shows(page, "Movie 01");

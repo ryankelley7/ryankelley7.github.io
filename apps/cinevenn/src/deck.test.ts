@@ -27,7 +27,11 @@ async function deckOf(count: number, kept = new Set<number>()) {
     const skip = (searchParams.get("skip") ?? "").split(",").map(Number);
     const all = Array.from({ length: count }, (_, index) => index + 1);
     const left = all.filter((id) => !marks.has(id) && !skip.includes(id) && (!searchParams.has("genre") || id % 2 === 0));
+    // In the party "odd" they all want the odd ones, and no other party is there.
+    const party = searchParams.get("party");
+    if (party === "odd") left.sort((one, two) => (two % 2) - (one % 2) || one - two);
     await hold;
+    if (party && party !== "odd") throw new ApiError("not-found");
     if (broken && !made) throw new ApiError(broken);
     const id = Number(pathname.split("/")[2]);
     const before = marks.get(id) ?? null;
@@ -355,6 +359,141 @@ it("R7: goes on when the only movie that is showing gets its mark on another pag
   await elsewhere(3, null);
   await settle();
   expect(ids()).toEqual([3]);
+});
+
+describe("a party", () => {
+  const odd = { id: "odd", names: "Ben" };
+
+  it("R28: has a deck of its own, and the person's comes back after it", async () => {
+    const { deck, ids, requests, marks } = await deckOf(20);
+    await deck.choose(1);
+    await deck.gather(odd);
+    // The genre was picked for another deck.
+    expect([deck.company, deck.genre, ids()]).toEqual([odd, null, [1, 3, 5, 7, 9]]);
+    deck.mark("want");
+    await settle();
+    expect(marks.get(1)).toBe("want");
+    await deck.choose(1);
+    expect(requests.at(-1)).toBe("GET /deck?party=odd&genre=1");
+    await deck.gather(null);
+    expect([deck.company, ids()]).toEqual([null, [2, 3, 4, 5, 6]]);
+  });
+
+  it("R28: takes few movies at a time, because what the others want comes first", async () => {
+    const { deck, ids, requests } = await deckOf(20);
+    await deck.gather(odd);
+    const before = requests.length;
+    deck.skip();
+    await settle();
+    // With four left it doesn't ask yet, which it would for the person alone.
+    expect([requests.length, ids()]).toEqual([before, [3, 5, 7, 9]]);
+    deck.skip();
+    await settle();
+    expect([requests.length, ids()]).toEqual([before + 1, [5, 7, 9, 11, 13, 15, 17, 19]]);
+  });
+
+  it("R28: ignores an answer that was meant for the person alone", async () => {
+    const { deck, pause, ids } = await deckOf(20);
+    const release = pause();
+    const alone = deck.choose(null);
+    const together = deck.gather(odd);
+    release();
+    await Promise.all([alone, together]);
+    expect(ids()).toEqual([1, 3, 5, 7, 9]);
+  });
+
+  it("E24: gives way to the person's own movies when it has ended, which the page says until the next choice", async () => {
+    const { deck, ids, requests } = await deckOf(20);
+    const gone = { id: "gone", names: "Ben" };
+    await deck.gather(gone);
+    await settle();
+    expect([deck.company, deck.ended, deck.error, ids()]).toEqual([null, gone, null, [1, 2, 3, 4, 5]]);
+    expect(requests.at(-1)).not.toContain("party");
+    // It isn't news any more after that.
+    deck.settle();
+    expect(deck.ended).toBeNull();
+    await deck.gather(gone);
+    await settle();
+    await deck.choose(1);
+    expect(deck.ended).toBeNull();
+  });
+});
+
+describe("the question about a movie that was seen", () => {
+  it("R26: is about the movie that was just marked, and goes with whatever comes next", async () => {
+    const { deck } = await deckOf(20);
+    for (const next of [() => deck.mark("want"), () => deck.skip(), () => deck.undo(), () => deck.rate("liked")]) {
+      expect(deck.asking).toBeNull();
+      const id = deck.card?.id;
+      deck.mark("seen");
+      expect(deck.asking?.id).toBe(id);
+      next();
+      expect(deck.asking).toBeNull();
+      await settle();
+    }
+    deck.mark("no");
+    expect(deck.asking).toBeNull();
+  });
+
+  it("R6, R26: saves the answer in the place of Seen, and Undo takes both back", async () => {
+    const { deck, marks, changes, ids } = await deckOf(9);
+    deck.mark("seen");
+    deck.rate("disliked");
+    await settle();
+    expect(changes()).toEqual(["PUT /marks/1 seen", "PUT /marks/1 disliked"]);
+    expect(marks.get(1)).toBe("disliked");
+    deck.undo();
+    await settle();
+    expect(marks.size).toBe(0);
+    expect(ids()[0]).toBe(1);
+    expect(deck.canUndo).toBe(false);
+  });
+
+  it("R6, R26: takes back both before either has been saved", async () => {
+    const { deck, marks, pause } = await deckOf(9);
+    const release = pause();
+    deck.mark("seen");
+    deck.rate("liked");
+    deck.undo();
+    release();
+    await settle();
+    expect(marks.size).toBe(0);
+    expect(deck.card?.id).toBe(1);
+  });
+
+  it("E23: leaves the movie seen when only the answer can't be saved, and saves it on request", async () => {
+    const { deck, marks, troubles, breakApi } = await deckOf(9);
+    deck.mark("seen");
+    await settle();
+    breakApi();
+    deck.rate("liked");
+    await settle();
+    expect([marks.get(1), deck.card?.id]).toEqual(["seen", 2]);
+    expect(troubles.all.map(({ words }) => words.split(".")[0])).toEqual(["What you thought of “Movie 1” could not be saved"]);
+    breakApi(null);
+    troubles.retry();
+    await settle();
+    expect(marks.get(1)).toBe("liked");
+    expect(troubles.all).toEqual([]);
+  });
+
+  it("E23: puts the movie back when Seen itself could not be saved either", async () => {
+    const { deck, marks, troubles, breakApi, pause } = await deckOf(9);
+    const release = pause();
+    breakApi();
+    deck.mark("seen");
+    deck.rate("liked");
+    release();
+    await settle();
+    await settle();
+    expect([marks.size, deck.card?.id]).toEqual([0, 1]);
+    expect(troubles.all.map(({ words }) => words.split(".")[0])).toEqual(["“Movie 1” could not be marked as Seen"]);
+    breakApi(null);
+    troubles.retry();
+    await settle();
+    expect(marks.get(1)).toBe("liked");
+    expect(deck.card?.id).toBe(2);
+  });
 });
 
 describe("Undo", () => {

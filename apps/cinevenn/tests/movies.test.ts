@@ -284,6 +284,73 @@ describe("the lists", () => {
   });
 });
 
+describe("what someone thought of a movie", () => {
+  const opinion = (page: Page, title: string, name: string) => page.locator(`::-p-aria([name="What you thought of ${title}"][role="group"]) ::-p-aria([name="${name}"][role="button"])`);
+  const has = (page: Page, title: string, name: string, state = "true") =>
+    opinion(page, title, name)
+      .filter((element, wanted) => element.getAttribute("aria-pressed") === wanted, state)
+      .wait();
+
+  it("R26: shows for each movie they have seen, and can be given, changed and taken back", async () => {
+    const { page, olive } = await listing();
+    app.api.mark(olive, "seen", 9);
+    app.api.mark(olive, "liked", 8);
+    // Nobody is asked about a movie that they only want to watch.
+    expect(await count(page, "group", "What you thought of Movie 04")).toBe(0);
+    await go(page, "Friends");
+    await go(page, "My movies");
+    await expect.poll(() => chips(page)).toContain("Seen2");
+    await list(page, "Seen");
+    await has(page, "Movie 08", "Liked it");
+    await has(page, "Movie 09", "Liked it", "false");
+    await opinion(page, "Movie 08", "Disliked it").click();
+    await has(page, "Movie 08", "Disliked it");
+    await has(page, "Movie 08", "Liked it", "false");
+    expect(app.api.marksOf(olive)[8]).toBe("disliked");
+    // It leaves the movie where it is in the list, as in the API.
+    expect(await titles(page, "Seen")).toEqual(["Movie 09", "Movie 08"]);
+    await opinion(page, "Movie 08", "Disliked it").click();
+    await has(page, "Movie 08", "Disliked it", "false");
+    expect(app.api.marksOf(olive)[8]).toBe("seen");
+    expect(await chips(page)).toEqual(["Want3", "Seen2*", "Not interested0"]);
+  });
+
+  it("R26: goes when the movie gets another mark", async () => {
+    const { page, olive } = await listing();
+    await list(page, "Seen");
+    await opinion(page, "Movie 08", "Neutral").click();
+    await has(page, "Movie 08", "Neutral");
+    await button(page, "Movie 08", "Want").click();
+    await page.waitForFunction(() => document.querySelectorAll('ul[aria-label="Seen"] li').length === 0);
+    await list(page, "Want");
+    expect(await count(page, "group", "What you thought of Movie 08")).toBe(0);
+    expect(app.api.marksOf(olive)[8]).toBe("want");
+  });
+
+  it("R26: can be given in the search", async () => {
+    const { page, olive } = await listing();
+    await type(page, SEARCH, "movie 12", "searchbox");
+    await button(page, "Movie 12", "Seen").click();
+    await opinion(page, "Movie 12", "Liked it").click();
+    await has(page, "Movie 12", "Liked it");
+    expect(app.api.marksOf(olive)[12]).toBe("liked");
+  });
+
+  it("E23: is as before when it can't be saved, and the page says so", async () => {
+    const { page, olive } = await listing();
+    await list(page, "Seen");
+    app.api.break("PUT /marks", DOWN);
+    await opinion(page, "Movie 08", "Liked it").click();
+    await reads(page, "What you thought of “Movie 08” could not be saved.", '[role="alert"]');
+    await has(page, "Movie 08", "Liked it", "false");
+    await isPressed(page, "Movie 08", "Seen");
+    app.api.mend();
+    await press(page, "Try again");
+    await has(page, "Movie 08", "Liked it");
+    expect(app.api.marksOf(olive)[8]).toBe("liked");
+  });
+});
+
 describe("the search", () => {
   it("R8: finds a movie by its title, and marks, changes and clears it there", async () => {
     const { page, olive } = await listing();
