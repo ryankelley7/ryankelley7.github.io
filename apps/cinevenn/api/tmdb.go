@@ -153,8 +153,12 @@ func (t *tmdb) genres(ctx context.Context) ([]genre, error) {
 	return list.Genres, err
 }
 
-// get reads TMDB's JSON answer into `into`. It returns errNoMovie or errTMDB.
+// get reads TMDB's JSON answer into `into`. It returns errNoMovie or errTMDB, or errSlowDown for
+// someone who has asked for too much.
 func (t *tmdb) get(ctx context.Context, path string, query url.Values, into any) error {
+	if err := spend(ctx, paceLookup); err != nil {
+		return err
+	}
 	if err := t.wait(ctx); err != nil {
 		return fmt.Errorf("%w: %s: waiting for a turn: %w", errTMDB, path, err)
 	}

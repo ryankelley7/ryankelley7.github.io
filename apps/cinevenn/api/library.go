@@ -208,6 +208,10 @@ func (l *library) kept(ctx context.Context, ids []int) (map[int]movie, error) {
 	l.mu.Unlock()
 
 	if len(unknown) > 0 {
+		// All at once, because half a list would be of no use and would have to be read again.
+		if err := spendReads(ctx, len(unknown)); err != nil {
+			return nil, err
+		}
 		saved, err := l.shelf.load(ctx, unknown)
 		if err != nil {
 			return nil, err
@@ -263,7 +267,8 @@ func (l *library) refresh(ctx context.Context, ids []int, most time.Duration) []
 		return nil
 	}
 
-	limited, stop := context.WithTimeout(ctx, most)
+	// Reading these details has counted already, and nobody can make them grow old sooner.
+	limited, stop := context.WithTimeout(alreadyPaid(ctx), most)
 	defer stop()
 	var (
 		mu       sync.Mutex

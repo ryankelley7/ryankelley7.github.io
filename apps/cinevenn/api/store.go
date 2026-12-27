@@ -294,7 +294,7 @@ func (s *store) unfriend(ctx context.Context, uid, other string) error {
 		if err != nil {
 			return err
 		}
-		mine, err := readParties(tx.Documents(s.partiesWith(uid)))
+		mine, err := readParties(ctx, tx.Documents(s.partiesWith(uid)))
 		if err != nil {
 			return err
 		}
@@ -351,6 +351,9 @@ func (s *store) friendsWith(ctx context.Context, me person, ids []string) ([]per
 
 // peopleOf returns the people with these ids by their id. An account that was deleted is missing.
 func (s *store) peopleOf(ctx context.Context, ids []string) (map[string]person, error) {
+	if err := spendReads(ctx, len(ids)); err != nil {
+		return nil, err
+	}
 	snaps, err := s.getAll(ctx, s.people, ids)
 	if err != nil {
 		return nil, err
@@ -458,6 +461,9 @@ func readMarks(snap *firestore.DocumentSnapshot) (marks, error) {
 
 // marksOf returns the marks of each of these people, in the same order.
 func (s *store) marksOf(ctx context.Context, uids ...string) ([]marks, error) {
+	if err := spendReads(ctx, len(uids)); err != nil {
+		return nil, err
+	}
 	snaps, err := s.getAll(ctx, s.marks, uids)
 	if err != nil {
 		return nil, err

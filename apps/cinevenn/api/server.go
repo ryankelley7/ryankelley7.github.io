@@ -122,7 +122,7 @@ func (s *server) signedIn(next func(http.ResponseWriter, *http.Request, account)
 			err = errSlowDown
 		}
 		if err == nil {
-			err = next(w, r, who)
+			err = next(w, r.WithContext(s.pace.paidBy(r.Context(), who.uid)), who)
 		}
 		if err != nil {
 			refuse(w, r, err)
