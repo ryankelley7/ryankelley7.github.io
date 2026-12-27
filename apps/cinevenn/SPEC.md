@@ -87,7 +87,7 @@ Friends
   - Someone who asked sees that the other hasn't accepted yet, and can take the request back. They aren't told when it is turned down, and asking once more doesn't show it to the other again.
   - One person can have 50 requests waiting for an answer.
 - **R10**: Opening a person's link shows whose it is and asks before connecting, because both people will then see each other's lists. Accepting connects both at once, and settles any request between them.
-- **R11**: A friend's page shows their Want and Seen lists and the movies both have seen. "Not interested" is private: only its owner ever sees it. So is an opinion (R26). The page can start a party.
+- **R11**: A friend's page shows their Want and Seen lists and the movies both have seen. The list "Not interested" shows only to its owner, and so does an opinion (R26). That others can work out from a missing movie that someone turned it down is fine (R14, R28). The page can start a party.
 - **R12**: Either person can remove the other after a confirmation. Both lose access to each other's lists at once, and they are no longer in a party together: the one who started it stays, and in one that somebody else started, the person who removed the other leaves it. Such a party gets a new link, because both know the old one.
 
 Finding a movie
