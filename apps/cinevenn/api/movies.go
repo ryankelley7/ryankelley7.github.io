@@ -186,7 +186,8 @@ type cardAnswer struct {
 }
 
 // getDeck deals the movies that friends want first, and then those that fit the person's taste. For a
-// matching session the others in it take the place of the friends, and everyone's taste counts.
+// matching session the others in it take the place of the friends, and the taste of everyone who has joined
+// counts.
 func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) error {
 	genre, used, err := deckQuery(r)
 	if err != nil {
@@ -194,10 +195,11 @@ func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) erro
 	}
 	id := r.URL.Query().Get("session")
 	var others []person
+	var in session
 	if id == "" {
 		others, err = s.store.friendsOf(r.Context(), me)
 	} else {
-		others, err = s.othersIn(r.Context(), me, id)
+		in, others, err = s.othersIn(r.Context(), me, id)
 	}
 	if err != nil {
 		return err
@@ -214,14 +216,16 @@ func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) erro
 		used[id] = true
 	}
 	audience := []viewer{{me.Genres, all[0]}}
-	if id != "" {
-		for index, theirs := range all[1:] {
-			audience = append(audience, viewer{others[index].Genres, theirs.shared()})
-			// It can't become a match any more. The person is not told that it is missing, or why.
-			for id := range theirs {
-				if turnedDown(all, id) {
-					used[id] = true
-				}
+	for index, theirs := range all[1:] {
+		// Someone who was only asked has not agreed to anything yet. What they want is all that counts of theirs.
+		if !in.hasJoined(others[index].ID) {
+			continue
+		}
+		audience = append(audience, viewer{others[index].Genres, theirs.shared()})
+		// It can't become a match any more. The person is not told that it is missing, or why.
+		for id, mark := range theirs {
+			if mark.kind != want {
+				used[id] = true
 			}
 		}
 	}
@@ -316,16 +320,28 @@ func deckQuery(r *http.Request) (genre int, skip map[int]bool, err error) {
 			return 0, nil, errBadRequest
 		}
 	}
+	skipped, err := idList(query.Get("skip"))
+	if err != nil {
+		return 0, nil, err
+	}
 	skip = map[int]bool{}
-	for text := range strings.SplitSeq(query.Get("skip"), ",") {
-		if text == "" {
-			continue
-		}
-		id, err := strconv.Atoi(text)
-		if err != nil {
-			return 0, nil, errBadRequest
-		}
+	for _, id := range skipped {
 		skip[id] = true
 	}
 	return genre, skip, nil
+}
+
+// idList reads ids with commas between them.
+func idList(text string) (ids []int, err error) {
+	for one := range strings.SplitSeq(text, ",") {
+		if one == "" {
+			continue
+		}
+		id, err := strconv.Atoi(one)
+		if err != nil {
+			return nil, errBadRequest
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }

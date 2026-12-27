@@ -172,6 +172,11 @@ func (l *library) fromTMDB(found tmdbMovie, names map[int]string) movie {
 // details returns what is known about these movies. One that has no saved details, and that TMDB can't
 // tell about right now, is missing from the answer. Each id may be there only once.
 func (l *library) details(ctx context.Context, ids []int) (map[int]movie, error) {
+	return l.detailsWithin(ctx, ids, refreshTime)
+}
+
+// detailsWithin is the same with a limit of its own for the time that fetching details may take.
+func (l *library) detailsWithin(ctx context.Context, ids []int, most time.Duration) (map[int]movie, error) {
 	found, err := l.kept(ctx, ids)
 	if err != nil {
 		return nil, err
@@ -182,13 +187,13 @@ func (l *library) details(ctx context.Context, ids []int) (map[int]movie, error)
 			old = append(old, id)
 		}
 	}
-	for _, m := range l.refresh(ctx, old) {
+	for _, m := range l.refresh(ctx, old, most) {
 		found[m.ID] = m
 	}
 	return found, nil
 }
 
-// kept is the same without asking TMDB, for when it is better to know less than to wait.
+// kept is the same without asking TMDB.
 func (l *library) kept(ctx context.Context, ids []int) (map[int]movie, error) {
 	found := make(map[int]movie, len(ids))
 	var unknown []int
@@ -244,8 +249,8 @@ func (l *library) keepTidy(ctx context.Context) {
 	}
 }
 
-// refresh fetches as many of these movies from TMDB as it can in a few seconds, and saves them.
-func (l *library) refresh(ctx context.Context, ids []int) []movie {
+// refresh fetches as many of these movies from TMDB as it can in this time, and saves them.
+func (l *library) refresh(ctx context.Context, ids []int, most time.Duration) []movie {
 	l.mu.Lock()
 	var asked []int
 	for _, id := range ids {
@@ -258,7 +263,7 @@ func (l *library) refresh(ctx context.Context, ids []int) []movie {
 		return nil
 	}
 
-	limited, stop := context.WithTimeout(ctx, refreshTime)
+	limited, stop := context.WithTimeout(ctx, most)
 	defer stop()
 	var (
 		mu       sync.Mutex
@@ -535,6 +540,14 @@ func (l *library) placesOf(ctx context.Context, id int) (places, error) {
 	makeRoom(l.places, maxPlaces)
 	l.places[id] = kept
 	return kept, nil
+}
+
+// isAway says whether it is known, without asking TMDB, that this movie can't be watched at home.
+func (l *library) isAway(m movie) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	kept, ok := l.places[m.ID]
+	return ok && !kept.atHome && l.younger(kept.fetched, keepPlaces)
 }
 
 // atHome returns those of these movies that are out and can be watched at home. Unless it is `strict`, it

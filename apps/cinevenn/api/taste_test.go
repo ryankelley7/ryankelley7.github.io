@@ -3,6 +3,8 @@ package main
 import (
 	"maps"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -283,6 +285,113 @@ func TestWhatAGroupLikesGoesByTheOneWhoLikesItLeast(t *testing.T) {
 	if forAll([]float64{0, 1}) <= forAll([]float64{0, 0}) {
 		t.Error("the average doesn't decide")
 	}
+	if forAll([]float64{-0.5, 4}) >= forAll([]float64{-0.1, -0.1}) {
+		t.Error("somebody's favourite makes up for what somebody else doesn't like")
+	}
+}
+
+func TestAMovieLikeMoreOfTheirsGoesFirst(t *testing.T) {
+	w := genreWorld(t)
+	w.tmdb.places = service
+	who := w.marked(liked, 1, 2, 4, 5, 7, 8)
+	w.tmdb.alike = map[int][]int{1: {300, 299, 298}, 2: {300, 299, 298}, 4: {299, 298}, 5: {298}, 7: {298}, 8: {298}}
+	same(t, "the first cards", w.dealt(0, who)[:2], []int{298, 299})
+}
+
+// Someone comes back after two months. Nothing about their movies may be kept for that long.
+func TestTasteOutlivesTheSavedDetails(t *testing.T) {
+	w := genreWorld(t)
+	w.tmdb.alike = map[int][]int{3: {300}}
+	w.tmdb.offers = map[int]string{300: service}
+	who := w.marked(liked, 3, 6, 9, 12, 15)
+	before := w.dealt(0, who)
+	w.now = w.now.Add(60 * day)
+	if err := w.tidy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.restart()
+	cards, err := w.pick(t.Context(), []viewer{who}, 0, deckSize, who.used())
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := []int{}
+	for _, card := range cards {
+		after = append(after, card.movie.ID)
+		if card.movie.ID == 300 && (card.because == nil || card.because.Title != "Movie 3") {
+			t.Errorf("movie 300 comes with the reason %v", card.because)
+		}
+	}
+	same(t, "after two months", after, before)
+	if !slices.Contains(after, 300) {
+		t.Error("the movie like one of theirs is missing")
+	}
+}
+
+func TestMoviesLikeOlderOnesWhenTheNewestMarksSayNothing(t *testing.T) {
+	w := genreWorld(t)
+	w.tmdb.alike = map[int][]int{1: {300}}
+	w.tmdb.offers = map[int]string{300: service}
+	who := w.marked(liked, 1).and(viewer{marks: marks{}})
+	for id := 2; id <= tasteMarks+20; id++ {
+		who.marks[id] = markAs(no, w.now.Add(time.Duration(id)*time.Hour))
+	}
+	cards, err := w.pick(t.Context(), []viewer{who}, 0, deckSize, who.used())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(cards, func(card card) bool { return card.movie.ID == 300 && *card.because == reason{"Movie 1", liked} }) {
+		t.Errorf("movie 300 is missing, or its reason: %v", cards)
+	}
+}
+
+func TestMoviesThatAreNotOutAtHomeTakeNobodysPlace(t *testing.T) {
+	w := genreWorld(t)
+	// Those like the newest one come first, and none of them is out at home.
+	w.tmdb.alike = map[int][]int{7: from(200, 219), 1: from(220, 230)}
+	w.tmdb.offers = map[int]string{}
+	for id := 200; id <= 230; id++ {
+		w.tmdb.kind[id] = []int{comedy}
+		if id >= 220 {
+			w.tmdb.offers[id] = service
+		}
+	}
+	who := w.marked(liked, 1, 2, 4, 5, 7)
+	reasons := func() (count int) {
+		cards, err := w.pick(t.Context(), []viewer{who}, 0, deckSize, who.used())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, card := range cards {
+			if card.because != nil {
+				count++
+			}
+		}
+		return count
+	}
+	same(t, "cards with a reason, deck by deck", []int{reasons(), reasons(), reasons()}, []int{0, 10, 11})
+}
+
+// The popular movies that this person hasn't marked are so far down the list that one deck can't get there
+// in its time. It goes on nevertheless.
+func TestThousandsOfMarksOnAColdServer(t *testing.T) {
+	t.Parallel()
+	w := genreWorld(t)
+	w.tmdb.movies = 3000
+	for id := 1; id <= 3000; id++ {
+		w.tmdb.kind[id] = []int{comedy}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(answer http.ResponseWriter, r *http.Request) {
+		time.Sleep(250 * time.Millisecond)
+		w.tmdb.ServeHTTP(answer, r)
+	}))
+	defer server.Close()
+	w.url = server.URL
+	w.restart()
+	who := viewer{marks: marks{}}
+	for id := 1; id <= 2400; id++ {
+		who.marks[id] = at(no, int64(id))
+	}
+	same(t, "the deck", w.dealt(0, who), from(2401, 2420))
 }
 
 func TestMix(t *testing.T) {
@@ -296,9 +405,13 @@ func TestStarters(t *testing.T) {
 	for id := 200; id <= 300; id++ {
 		w.tmdb.kind[id] = []int{action}
 	}
-	starters := func(mine marks, picked ...int) []int {
+	starters := func(used []int, picked ...int) []int {
 		t.Helper()
-		found, err := w.starters(t.Context(), picked, mine)
+		without := map[int]bool{}
+		for _, id := range used {
+			without[id] = true
+		}
+		found, err := w.starters(t.Context(), picked, without)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -307,12 +420,12 @@ func TestStarters(t *testing.T) {
 	// The genres take turns: action, comedy, horror.
 	same(t, "without a genre", starters(nil), []int{200, 1, 3, 201, 2, 6, 202, 4, 9, 203, 5, 12})
 	same(t, "with one", starters(nil, horror, 999), []int{3, 6, 200, 9, 12, 1, 15, 18, 201, 21, 24, 2})
-	same(t, "without marked ones", starters(marks{3: at(liked, 1), 200: at(no, 1)}, horror), []int{6, 9, 201, 12, 15, 1, 18, 21, 202, 24, 27, 2})
+	same(t, "without some", starters([]int{3, 200}, horror), []int{6, 9, 201, 12, 15, 1, 18, 21, 202, 24, 27, 2})
 	same(t, "with every genre", starters(nil, action, comedy, horror)[:4], []int{200, 1, 3, 201})
 
 	w.restart()
 	w.tmdb.down = true
-	if found, err := w.starters(t.Context(), nil, nil); err == nil {
+	if found, err := w.starters(t.Context(), nil, map[int]bool{}); err == nil {
 		t.Errorf("with TMDB down: got %v", ids(found))
 	}
 }

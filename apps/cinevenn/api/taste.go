@@ -7,8 +7,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -30,8 +28,6 @@ const (
 	// The most of such genres, and the most movies whose like are asked for.
 	moreGenres = 3
 	moreLike   = 6
-	// The most that a movie gains because it is like others that they liked.
-	mostAlike = 2.0
 	// How many popular movies are put in order at a time, and how much the first one is ahead of the last.
 	poolSize       = 100
 	popularityLead = 0.5
@@ -41,6 +37,8 @@ const (
 	popularEvery = 4
 	// How long one deck collects movies. It goes on with those that have come by then.
 	pickTime = 5 * time.Second
+	// How long it fetches old details of the marked movies again. The next one goes on with the rest.
+	tasteTime = 2 * time.Second
 )
 
 // weights say how much a mark counts for the genres of its movie.
@@ -87,13 +85,16 @@ func (t taste) of(m movie) float64 {
 }
 
 // forAll joins what each person of a group makes of something: as much as it is worth to the one who likes
-// it least. The average decides between things that are equal there.
+// it least. The average counts a little as well, but never for something that somebody doesn't like.
 func forAll(worth []float64) float64 {
-	sum := 0.0
+	least, sum := slices.Min(worth), 0.0
+	if least < 0 {
+		return least
+	}
 	for _, one := range worth {
 		sum += one
 	}
-	return slices.Min(worth) + sum/float64(len(worth))/4
+	return least + sum/float64(len(worth))/4
 }
 
 // shared returns the marks that count for somebody else's deck: all but what this person turned down,
@@ -129,8 +130,11 @@ func sourcesOf(audience []viewer) []source {
 	each := max(1, moreLike/len(audience))
 	for who, one := range audience {
 		left := each
-		for _, id := range one.marks.recent(tasteMarks) {
-			if word := one.marks[id].word(); left > 0 && (word == liked || word == want) {
+		for _, id := range one.marks.recent(len(one.marks)) {
+			if left == 0 {
+				break
+			}
+			if word := one.marks[id].word(); word == liked || word == want {
 				all = append(all, source{id: id, who: who, word: word})
 				left--
 			}
@@ -152,13 +156,16 @@ func (l *library) pick(ctx context.Context, audience []viewer, genre, count int,
 		return cards, err
 	}
 
+	sources := sourcesOf(audience)
 	var rated []int
+	for _, from := range sources {
+		rated = append(rated, from.id)
+	}
 	for _, one := range audience {
 		rated = append(rated, one.marks.recent(tasteMarks)...)
 	}
-	slices.Sort(rated)
 	// Without the details of some, the others still say enough.
-	details, err := l.kept(ctx, slices.Compact(rated))
+	details, err := l.detailsWithin(ctx, eachOnce(rated), tasteTime)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +174,7 @@ func (l *library) pick(ctx context.Context, audience []viewer, genre, count int,
 		tastes[index] = tasteOf(one, details)
 	}
 
-	found := l.collect(ctx, tastes, sourcesOf(audience), genre, used)
+	found := l.collect(ctx, tastes, sources, genre, used)
 	order := found.order(tastes)
 	cards := make([]card, 0, count)
 	for _, id := range mix(order, found.popular, count) {
@@ -179,6 +186,16 @@ func (l *library) pick(ctx context.Context, audience []viewer, genre, count int,
 		cards = append(cards, one)
 	}
 	return cards, found.problem
+}
+
+// eachOnce returns these ids in the same order, without those that were there before.
+func eachOnce(ids []int) []int {
+	seen := make(map[int]bool, len(ids))
+	return slices.DeleteFunc(ids, func(id int) bool {
+		before := seen[id]
+		seen[id] = true
+		return before
+	})
 }
 
 // collection holds the movies that a deck can be made of.
@@ -202,7 +219,14 @@ func (l *library) collect(ctx context.Context, tastes []taste, sources []source,
 		more     [][]movie
 		work     sync.WaitGroup
 	)
-	work.Go(func() { popular, problems[0] = l.popular(limited, genre, poolSize, maps.Clone(used)) })
+	work.Go(func() {
+		popular, problems[0] = l.popular(limited, genre, poolSize, maps.Clone(used))
+		// Someone with thousands of marks has to get past all of those first. The pages so far are kept, so
+		// this goes on from there.
+		if len(popular) == 0 && limited.Err() != nil {
+			popular, problems[0] = l.popular(ctx, genre, deckSize, maps.Clone(used))
+		}
+	})
 	if genre == 0 {
 		liked := likedGenres(tastes)
 		work.Go(func() {
@@ -244,12 +268,11 @@ func (l *library) collect(ctx context.Context, tastes []taste, sources []source,
 			}
 			if found.alike[m.ID] == nil {
 				found.alike[m.ID] = make([]float64, len(tastes))
-				if _, ok := found.movies[m.ID]; !ok {
+				if _, ok := found.movies[m.ID]; !ok && !l.isAway(m) {
 					unsure = append(unsure, m)
 				}
 			}
-			worth := &found.alike[m.ID][from.who]
-			*worth = min(mostAlike, *worth+weights[from.word]/2)
+			found.alike[m.ID][from.who] += weights[from.word] / 2
 			if best := found.because[m.ID]; best == nil || weights[from.word] > weights[best.word] {
 				found.because[m.ID] = from
 			}
@@ -339,9 +362,12 @@ func (s *server) putTaste(w http.ResponseWriter, r *http.Request, me person) err
 	var sent struct {
 		Genres []int `json:"genres"`
 	}
-	read(w, r, &sent)
+	// No list is no answer, and an empty one says that they skipped it.
+	if read(w, r, &sent); sent.Genres == nil {
+		return errBadGenres
+	}
 	slices.Sort(sent.Genres)
-	genres := append([]int{}, slices.Compact(sent.Genres)...)
+	genres := slices.Compact(sent.Genres)
 	if len(genres) > 0 {
 		all, err := s.library.allGenres(r.Context())
 		if err != nil {
@@ -368,33 +394,33 @@ const startersSize = 12
 var broadGenres = []int{28, 35, 18, 878, 27, 10749, 16, 53, 12, 80, 14, 10751, 9648, 36, 10752, 10402, 37, 99}
 
 func (s *server) getStarters(w http.ResponseWriter, r *http.Request, me person) error {
-	var picked []int
-	for text := range strings.SplitSeq(r.URL.Query().Get("genres"), ",") {
-		if text == "" {
-			continue
-		}
-		id, err := strconv.Atoi(text)
-		if err != nil || id < 1 {
-			return errBadRequest
-		}
-		if !slices.Contains(picked, id) {
-			picked = append(picked, id)
-		}
+	picked, err := idList(r.URL.Query().Get("genres"))
+	if err != nil {
+		return err
+	}
+	skipped, err := idList(r.URL.Query().Get("skip"))
+	if err != nil {
+		return err
 	}
 	all, err := s.store.marksOf(r.Context(), me.ID)
 	if err != nil {
 		return err
 	}
-	movies, err := s.library.starters(r.Context(), picked, all[0])
+	used := map[int]bool{}
+	for _, id := range slices.AppendSeq(skipped, maps.Keys(all[0])) {
+		used[id] = true
+	}
+	movies, err := s.library.starters(r.Context(), eachOnce(picked), used)
 	if err != nil {
 		return err
 	}
 	return reply(w, r, http.StatusOK, map[string]any{"movies": answers(movies)})
 }
 
-// starters returns well-known movies that this person hasn't marked: two of three from the genres they
-// picked, and the others from the other ones. It takes the best known one of each genre before the second.
-func (l *library) starters(ctx context.Context, picked []int, mine marks) ([]movie, error) {
+// starters returns well-known movies that aren't in `used`, and adds them to it: two of three from the
+// genres that this person picked, and the others from the other ones. It takes the best known one of each
+// genre before the second.
+func (l *library) starters(ctx context.Context, picked []int, used map[int]bool) ([]movie, error) {
 	genres, err := l.allGenres(ctx)
 	if err != nil {
 		return nil, err
@@ -405,10 +431,6 @@ func (l *library) starters(ctx context.Context, picked []int, mine marks) ([]mov
 	lists, err := atOnce(0, len(asked)-1, func(index int) ([]movie, error) { return l.wellKnown(ctx, asked[index]) })
 
 	var found []movie
-	used := map[int]bool{}
-	for id := range mine {
-		used[id] = true
-	}
 	// next takes the best known movie that is left from the first list that has one, and puts that list last.
 	next := func(from *[][]movie) bool {
 		for range len(*from) {

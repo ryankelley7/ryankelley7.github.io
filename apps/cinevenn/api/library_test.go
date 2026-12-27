@@ -434,6 +434,29 @@ func TestARequestThatWasGivenUpTakesNoTurn(t *testing.T) {
 	}
 }
 
+func TestOnlyThoseWhoWaitTakeATurn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 100)
+	limited, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer stop()
+	_, err := atOnce(1, 100, func(id int) (tmdbMovie, error) { return w.library.tmdb.movie(limited, id) })
+	if !errors.Is(err, errTMDB) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
+	}
+	begin := time.Now()
+	w.titles(1)
+	if took := time.Since(begin); took > 200*time.Millisecond {
+		t.Errorf("the next one waited %v for those that had given up", took)
+	}
+
+	// A line that nobody would wait to the end of doesn't get longer.
+	begin = time.Now()
+	_, err = atOnce(1, 1000, func(id int) (tmdbMovie, error) { return w.library.tmdb.movie(t.Context(), 1) })
+	if took := time.Since(begin); !errors.Is(err, errTMDB) || took > tmdbLine+2*time.Second {
+		t.Errorf("a thousand at once took %v, and %v", took, err)
+	}
+}
+
 func TestPlacesAreFetchedAgainAfterADay(t *testing.T) {
 	w := newWorld(t, 100)
 	w.tmdb.places = `{"link": "https://tmdb.example/1", "flatrate": [{"provider_name": "Before", "display_priority": 1}]}`

@@ -67,7 +67,7 @@ Marking movies
 - **R8**: The My movies page lists the person's movies under Want, Seen and Not interested, newest mark first. Search finds any movie by title, and each result can be marked, changed or cleared there.
 - **R26**: Someone can say what they thought of a movie they have seen: "Liked it", "Neutral" or "Disliked it".
   - The Swipe page asks right after Seen, by button, swipe or key. The movie is marked and the next card is there at once, so the question never holds anyone up. It goes with an answer, or with the next mark, skip or Undo.
-  - Without an answer the movie is just `seen`. My movies shows the answer for each movie under Seen, where it can be given, changed and taken back.
+  - Without an answer the movie is just `seen`. My movies shows the answer for each movie under Seen, where it can be given, changed and taken back. The movie keeps its place in the list then.
   - Undo right after an answer takes back the whole mark.
   - An opinion is private, like `no`: friends see that a movie was seen, never what the person thought of it.
 - **R22**: The Swipe page shows someone new how to swipe. A guide on top of the card's poster names the three ways with arrows, right for "Want to watch", left for "Not interested" and up for "Seen", and a drawn hand makes the movement.
@@ -94,7 +94,7 @@ Finding a movie
   - Everyone who has joined sees the group's matches, also those of people who aren't their friends. Someone who was asked and hasn't joined shows only to their own friends, and everybody else reads how many are missing. Nobody gets anyone's lists through it.
   - Whoever started it can end it, after a confirmation. The others can leave it. Either way every friendship, mark and opinion stays as it was.
   - It holds up to 10 people, and one person can have started up to 10 that haven't ended.
-- **R28**: The deck of a matching session starts with what the others in it want, then deals movies that everyone in it is likely to enjoy. Each person's taste is worked out as in R25, and a movie counts as much as it does for the one who likes it least, with the average deciding between equals. A movie that anyone in it has seen or turned down is left out without saying so or why. What the others turned down counts in no other way, and the cards give no reason. Marks made there are ordinary marks.
+- **R28**: The deck of a matching session starts with what the others in it want, then deals movies that everyone in it is likely to enjoy. Each person's taste is worked out as in R25, and a movie counts as much as it does for the one who likes it least. The average counts a little as well, but never for a movie that somebody is unlikely to enjoy. A movie that anyone in it has seen or turned down is left out without saying so or why. Someone who was asked and hasn't joined counts only with what they want. What the others turned down counts in no other way, and the cards give no reason. Marks made there are ordinary marks.
 
 Look
 - **R16**: The app uses `shared/` for its header, theme switch and controls, gives them colours and a title font of its own, and works in both themes at 320 pixels wide and up. Controls are at least 44×44 pixels, and everything works with a keyboard and without gestures. With reduced motion set, cards change without flying off.
@@ -123,7 +123,7 @@ Look
 - Firebase offers email links only with password sign-in switched on. The page never uses passwords, but someone could make a password account through Firebase itself, even for another person's address. The API refuses it, because its address isn't verified. Once the address's real owner signs in, they get that same Firebase account, and Firebase's guide says it then removes the password and ends the sign-ins from before. ID tokens from before stay valid for up to an hour, but they still say that the address isn't verified. Whoever made the account could also have linked a Google account of another address to it. Firebase's guide doesn't name that case, so the page unlinks it as soon as a link by email has signed the owner in. Until that is done, for about a second, that Google account could still sign in to it.
 - If Firebase refuses Google for an address that signs in by email, or doesn't take the address for verified after signing in with Google, the page says to use a link.
 - CineVenn has its own Firebase project, because Cloud Run moves a project to the paid Blaze plan and the golf app must stay on Spark. The service runs with at most one instance, to limit cost.
-- Anyone can sign up, so the API limits how much one person can ask for: 300 requests at once and 5 a second after that, which is far more than swiping takes. The count is kept in the server's memory, because there is only one server. It keeps one account from running up the bill. Many accounts at once are only stopped by the spending cap that README.md sets up for Cloud Run, and Firestore has no cap.
+- Anyone can sign up, so the API limits how much one person can ask for: 300 requests at once and 5 a second after that, which is far more than swiping takes. A deck, a search or a list of well-known movies counts as 5, because each can ask TMDB for many things and everyone waits in the same line there. The count is kept in the server's memory, because there is only one server. It keeps one account from running up the bill. Many accounts at once are only stopped by the spending cap that README.md sets up for Cloud Run, and Firestore has no cap.
 - The API accepts pages only from `https://ryankelley7.github.io` and, outside production, localhost.
 - The TMDB token exists only on the server, as the variable `TMDB_TOKEN`. The API is the only thing that calls TMDB. Posters load from TMDB's image address.
 - Movie details are kept for at most 30 days and then fetched again. TMDB's terms allow 6 months at most. Marks store only the movie's TMDB id, the mark and its time.
@@ -164,8 +164,8 @@ A `Session` is `{ id, host: { id, name }, others: [{ id, name, joined }], missin
 | Any, from someone who asks too much | 429 `slow-down` |
 | `GET /api/me` | `{ id, name, invite, friends: [{ id, name }], taste? }`, where `invite` is the code in the invite link, and `taste` is `{ genres: [ID] }` once the person has answered or skipped the questions |
 | `POST /api/me` with `{ name, invite? }` | Joins, and connects with the person whose code it is. The code of a matching session's link also joins that. 201 with the same as `GET /api/me`. 400 `bad-name`, 404 `invite-invalid`, 409 `already-joined` or `session-full` |
-| `PUT /api/me/taste` with `{ genres: [ID] }` | 200 `{ genres }`. An empty list is an answer too. 400 `bad-genres` for one that TMDB doesn't have |
-| `GET /api/starters?genres=ID,ID` | `{ movies }`, up to 12 well-known unmarked movies of different genres, two thirds of them from these genres. The parameter is optional |
+| `PUT /api/me/taste` with `{ genres: [ID] }` | 200 `{ genres }`. An empty list is an answer too. 400 `bad-genres` without a list, or for a genre that TMDB doesn't have |
+| `GET /api/starters?genres=ID,ID&skip=ID,ID` | `{ movies }`, up to 12 well-known unmarked movies of different genres, two thirds of them from these genres, and none of those to skip. Both parameters are optional |
 | `GET /api/invites/CODE` | `{ id, name, relation, session? }`, where `relation` is `none`, `self` or `friend`. `session` is `{ id, joined }` when the code is that of a matching session. Works before joining. 404 `invite-invalid` |
 | `POST /api/invites/CODE/accept` | 200 `{ id, name, session? }` of the new friend, and the id of the session that the code is for. 404 `invite-invalid`, 409 `own-invite` or `session-full` |
 | `POST /api/me/invite` | Replaces the code: 200 `{ invite }` |
@@ -179,7 +179,7 @@ A `Session` is `{ id, host: { id, name }, others: [{ id, name, joined }], missin
 | `DELETE /api/marks/ID` | 204, also when there was no mark |
 | `GET /api/matches?with=ID,ID` | `{ matches: [Movie], almost: [{ movie, wantedBy: [{ id, name }] }] }`. 400 `no-friends`, 404 `not-found` |
 | `GET /api/sessions` | `{ sessions: [Session] }`, the newest first |
-| `POST /api/sessions` with `{ with: [ID] }` | 201 with the `Session`, or 200 with the one that this person has started with the same people already. The list can be empty, for one that people join by its link. 404 `not-found`, 409 `session-full` or `too-many-sessions` |
+| `POST /api/sessions` with `{ with: [ID] }` | 201 with the `Session`, or 200 with the one that this person has started with the same people already. The list can be empty, for one that people join by its link. 400 `bad-request` without a list, 404 `not-found`, 409 `session-full` or `too-many-sessions` |
 | `GET /api/sessions/ID` | The `Session`, and `matches` and `almost` as well once the person has joined it. 404 `not-found` |
 | `POST /api/sessions/ID/join` | 200 with the `Session`. 404 `not-found` |
 | `DELETE /api/sessions/ID` | 204. Ends it for everyone when this person started it, and otherwise takes them out of it |

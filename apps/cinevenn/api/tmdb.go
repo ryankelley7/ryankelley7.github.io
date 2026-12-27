@@ -35,6 +35,8 @@ const (
 	// The page gives up on the API after ten seconds, and by then it should know that TMDB is to blame.
 	tmdbTimeout = 4 * time.Second
 	tmdbSpacing = 25 * time.Millisecond
+	// Nobody waits longer than this for a turn. When the line is that long, TMDB counts as down.
+	tmdbLine = 4 * time.Second
 	// TMDB refuses to show any list beyond this page.
 	tmdbLastPage = 500
 )
@@ -151,10 +153,10 @@ func (t *tmdb) genres(ctx context.Context) ([]genre, error) {
 	return list.Genres, err
 }
 
-// get reads TMDB's JSON answer into `into`. It returns errNoMovie, errTMDB or the context's own error.
+// get reads TMDB's JSON answer into `into`. It returns errNoMovie or errTMDB.
 func (t *tmdb) get(ctx context.Context, path string, query url.Values, into any) error {
 	if err := t.wait(ctx); err != nil {
-		return err
+		return fmt.Errorf("%w: %s: waiting for a turn: %w", errTMDB, path, err)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, t.base+path+"?"+query.Encode(), nil)
 	if err != nil {
@@ -199,6 +201,17 @@ func (t *tmdb) wait(ctx context.Context) error {
 		t.next = now
 	}
 	pause := t.next.Sub(now)
+	until, limited := ctx.Deadline()
+	switch {
+	case pause > tmdbLine:
+		t.turns.Unlock()
+		return errors.New("the line is too long")
+	case limited && t.next.After(until):
+		// It would be too late, so it leaves the turn to somebody else.
+		t.turns.Unlock()
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	t.next = t.next.Add(tmdbSpacing)
 	t.turns.Unlock()
 	if pause == 0 {

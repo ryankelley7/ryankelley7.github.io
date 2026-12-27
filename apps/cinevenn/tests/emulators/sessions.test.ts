@@ -1,6 +1,6 @@
 // Matching sessions, on the real database. What the page makes of them is tested in tests/sessions.test.ts.
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { type Api, call, clearEmulators, FIRESTORE, googleToken, ids, joinAs, type Matches, type Me, type Named, OWNER, type Person, PROJECT, startApi } from "../acceptance/helpers";
+import { type Api, call, clearEmulators, FIRESTORE, googleToken, ids, joinAs, type Matches, type Me, type Movie, type Named, OWNER, type Person, PROJECT, startApi } from "../acceptance/helpers";
 import { type FakeTmdb, startTmdb } from "../acceptance/tmdb";
 
 interface Session {
@@ -120,6 +120,17 @@ it("R28: deals what the others want first, and nothing that one of them has seen
   expect(ids((await olive.marks()).want)).toEqual([41]);
 });
 
+it("R28: takes nothing but what they want from someone who hasn't joined yet", async () => {
+  await ben.mark("want", 40);
+  await ben.mark("no", 1);
+  await ben.mark("seen", 2);
+  const group = await start(olive, ben);
+  const deck = async () => ids((await olive.ok<{ movies: Movie[] }>("GET", `/deck?session=${group.id}`)).movies);
+  expect((await deck()).slice(0, 3)).toEqual([40, 1, 2]);
+  await enter(ben, group);
+  expect((await deck()).slice(0, 3)).toEqual([40, 3, 4]);
+});
+
 it("R27: lets someone in by the session's link, who becomes a friend of whoever started it", async () => {
   const group = await start(olive, ben);
   await enter(ben, group);
@@ -192,6 +203,8 @@ it("E8: takes only friends, and tells nobody else that a session is there", asyn
   const group = await start(olive, ben);
   expect(await ben.request("POST", "/sessions", { with: [olive.id, cleo.id] })).toMatchObject(gone);
   expect(await ben.request("POST", "/sessions", { with: ["nobody"] })).toMatchObject(gone);
+  // Without a list it isn't clear who should be in it.
+  expect(await ben.request("POST", "/sessions", {})).toMatchObject({ status: 400, body: { error: "bad-request" } });
   expect(await sessions(ben)).toHaveLength(1);
   for (const [method, path] of [["GET", ""], ["POST", "/join"]] as const) {
     expect(await cleo.request(method, `/sessions/${group.id}${path}`)).toMatchObject(gone);

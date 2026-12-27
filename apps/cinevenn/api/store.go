@@ -312,12 +312,24 @@ func (s *store) newInvite(ctx context.Context, uid string) (string, error) {
 // friendsWith returns the people with these ids, in the same order. Unless all of them are friends of
 // this person, it returns errNotFound, which says nothing about who else there is.
 func (s *store) friendsWith(ctx context.Context, me person, ids []string) ([]person, error) {
-	for _, id := range ids {
+	return s.friendsBy(me, ids, func(refs []*firestore.DocumentRef) ([]*firestore.DocumentSnapshot, error) {
+		return s.db.GetAll(ctx, refs)
+	})
+}
+
+// friendsBy is the same with a way of its own to read the people, for a transaction.
+func (s *store) friendsBy(me person, ids []string, getAll func([]*firestore.DocumentRef) ([]*firestore.DocumentSnapshot, error)) ([]person, error) {
+	refs := make([]*firestore.DocumentRef, len(ids))
+	for index, id := range ids {
 		if !me.has(id) {
 			return nil, errNotFound
 		}
+		refs[index] = s.people.Doc(id)
 	}
-	snaps, err := s.getAll(ctx, s.people, ids)
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	snaps, err := getAll(refs)
 	if err != nil {
 		return nil, err
 	}
@@ -423,6 +435,21 @@ func (s *store) startSession(ctx context.Context, uid string, others []string) (
 		return session{}, false, errSessionFull
 	}
 	err = s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		// Read here, so that nobody gets into a session with someone who removes them at the same moment.
+		snap, err := existing(tx.Get(s.people.Doc(uid)))
+		if err != nil {
+			return err
+		}
+		if snap == nil {
+			return errInviteNeeded
+		}
+		me, err := readPerson(snap)
+		if err != nil {
+			return err
+		}
+		if _, err := s.friendsBy(me, others, tx.GetAll); err != nil {
+			return err
+		}
 		mine, err := readSessions(tx.Documents(s.sessionsWith(uid)))
 		if err != nil {
 			return err
@@ -642,8 +669,12 @@ func (s *store) setMark(ctx context.Context, uid string, movie int, word string)
 				return errMarksFull
 			}
 		}
-		if word != "" {
-			change[word] = map[string]any{key: time.Now()}
+		if next := markAs(word, time.Now()); word != "" {
+			// What someone thought of a movie is no news about when they saw it, so it keeps its place in the list.
+			if next.kind == seen && have[movie].kind == seen {
+				next.at = have[movie].at
+			}
+			change[word] = map[string]any{key: next.at}
 		}
 		return tx.Set(ref, change, firestore.MergeAll)
 	}, attempts)

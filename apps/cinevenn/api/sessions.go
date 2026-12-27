@@ -84,16 +84,11 @@ func (s *server) startSession(w http.ResponseWriter, r *http.Request, me person)
 	var sent struct {
 		With []string `json:"with"`
 	}
-	read(w, r, &sent)
+	if read(w, r, &sent); sent.With == nil {
+		return errBadRequest
+	}
 	slices.Sort(sent.With)
-	ids := slices.Compact(sent.With)
-	if len(ids) >= maxMembers {
-		return errSessionFull
-	}
-	if _, err := s.store.friendsWith(r.Context(), me, ids); err != nil {
-		return err
-	}
-	started, isNew, err := s.store.startSession(r.Context(), me.ID, ids)
+	started, isNew, err := s.store.startSession(r.Context(), me.ID, slices.Compact(sent.With))
 	if err != nil {
 		return err
 	}
@@ -145,21 +140,21 @@ func (s *server) getSession(w http.ResponseWriter, r *http.Request, me person) e
 	return reply(w, r, http.StatusOK, answer)
 }
 
-// othersIn returns whose marks and taste count in this session besides this person's own.
-func (s *server) othersIn(ctx context.Context, me person, id string) ([]person, error) {
+// othersIn returns this session and the others in it that this person may see, once this person has joined it.
+func (s *server) othersIn(ctx context.Context, me person, id string) (session, []person, error) {
 	in, err := s.store.session(ctx, me.ID, id)
 	if err != nil {
-		return nil, err
+		return session{}, nil, err
 	}
 	people, err := s.store.peopleOf(ctx, in.Members)
 	if err != nil {
-		return nil, err
+		return session{}, nil, err
 	}
 	if _, ok := people[in.Host]; !ok || !in.hasJoined(me.ID) {
-		return nil, errNotFound
+		return session{}, nil, errNotFound
 	}
 	others, _ := companyOf(me, in, people)
-	return others, nil
+	return in, others, nil
 }
 
 func (s *server) joinSession(w http.ResponseWriter, r *http.Request, me person) error {

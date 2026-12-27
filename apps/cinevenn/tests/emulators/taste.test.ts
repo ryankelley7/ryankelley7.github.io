@@ -52,6 +52,18 @@ it("R4, R26: keeps one opinion on a movie that was seen, replaces it, and takes 
   expect(await olive.request("PUT", "/marks/1", { mark: "loved" })).toMatchObject({ status: 400, body: { error: "bad-mark" } });
 });
 
+it("R26: leaves a movie in its place among the seen ones when the opinion on it changes", async () => {
+  await olive.mark("seen", 1, 2, 3);
+  await say(olive, 1, "liked");
+  await say(olive, 2, "disliked");
+  await say(olive, 2, "seen");
+  expect((await lists(olive)).seen).toEqual([[3, undefined], [2, undefined], [1, "liked"]]);
+  // One that comes from another list is new here.
+  await olive.mark("want", 1);
+  await say(olive, 1, "neutral");
+  expect((await lists(olive)).seen.map(([id]) => id)).toEqual([1, 3, 2]);
+});
+
 it("R26: takes a movie with an opinion for a seen one everywhere, and shows the opinion to nobody else", async () => {
   const ben = await joinAs(current, "ben@example.com", "Ben", olive);
   await olive.mark("want", 1, 2, 3, 4);
@@ -80,6 +92,10 @@ it("R24: remembers the genres someone likes, and that they were asked", async ()
   expect(await olive.ok("PUT", "/me/taste", { genres: [] })).toEqual({ genres: [] });
   expect((await olive.ok<Me & { taste: unknown }>("GET", "/me")).taste).toEqual({ genres: [] });
   expect(await olive.request("PUT", "/me/taste", { genres: [ACTION, 12345] })).toMatchObject({ status: 400, body: { error: "bad-genres" } });
+  // No list is no answer.
+  await olive.ok("PUT", "/me/taste", { genres: [DRAMA] });
+  for (const body of [{}, { genres: null }]) expect(await olive.request("PUT", "/me/taste", body)).toMatchObject({ status: 400, body: { error: "bad-genres" } });
+  expect((await olive.ok<Me & { taste: unknown }>("GET", "/me")).taste).toEqual({ genres: [DRAMA] });
   // Skipping works without TMDB.
   const ben = await joinAs(current, "ben@example.com", "Ben", olive);
   tmdb.down = true;
@@ -97,6 +113,11 @@ it("R24: offers well-known movies of different genres, without those that are ma
   expect(comedies.filter(({ genres }) => genres.includes("Comedy"))).toHaveLength(8);
   await say(olive, comedies[0]?.id ?? 0, "liked");
   expect(ids(await offered(`?genres=${COMEDY}`))).not.toContain(comedies[0]?.id);
+  // Those that were shown before can be left out too.
+  const shown = ids(comedies);
+  const others = ids(await offered(`?genres=${COMEDY}&skip=${shown.join(",")}`));
+  expect(others).toHaveLength(12);
+  for (const id of shown) expect(others).not.toContain(id);
   // Nothing is well known in this one, so the others make up for it.
   expect(await offered(`?genres=${DRAMA}`)).toHaveLength(12);
   expect(await olive.request("GET", "/starters?genres=comedy")).toMatchObject({ status: 400 });

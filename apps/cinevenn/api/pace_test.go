@@ -10,7 +10,7 @@ func TestPace(t *testing.T) {
 	p := newPace(func() time.Time { return now })
 	allowed := func(uid string, tries int) (count int) {
 		for range tries {
-			if p.allows(uid) {
+			if p.allows(uid, 1) {
 				count++
 			}
 		}
@@ -29,5 +29,14 @@ func TestPace(t *testing.T) {
 		if got := allowed(step.uid, paceBurst+50); got != step.want {
 			t.Errorf("%s, %v later: %d requests got through, want %d", step.uid, step.wait, got, step.want)
 		}
+	}
+	now = now.Add(time.Hour)
+	for number := range paceBurst / paceMovies {
+		if !p.allows("ann", costOf("GET /api/deck")) {
+			t.Fatalf("deck %d didn't get through", number+1)
+		}
+	}
+	if p.allows("ann", 1) {
+		t.Error("the decks count no more than other requests")
 	}
 }

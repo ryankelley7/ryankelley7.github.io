@@ -110,7 +110,7 @@ func (s *server) allowPages(next http.Handler) http.Handler {
 func (s *server) signedIn(next func(http.ResponseWriter, *http.Request, account) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		who, err := s.whoIs(r)
-		if err == nil && !s.pace.allows(who.uid) {
+		if err == nil && !s.pace.allows(who.uid, costOf(r.Pattern)) {
 			err = errSlowDown
 		}
 		if err == nil {

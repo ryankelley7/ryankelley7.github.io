@@ -10,6 +10,8 @@ const (
 	// takes about two a second at most.
 	paceBurst  = 300
 	paceSecond = 5
+	// One that can ask TMDB for many things counts as this many, because everybody waits in the same line there.
+	paceMovies = 5
 	// The most people that are kept in memory. Each one takes only a few bytes.
 	maxPaces = 20_000
 )
@@ -32,8 +34,17 @@ func newPace(now func() time.Time) *pace {
 	return &pace{now: now, left: map[string]allowance{}}
 }
 
-// allows says whether this person may send another request now, and counts it.
-func (p *pace) allows(uid string) bool {
+// costOf returns as how many requests one for this route counts.
+func costOf(route string) float64 {
+	switch route {
+	case "GET /api/deck", "GET /api/search", "GET /api/starters":
+		return paceMovies
+	}
+	return 1
+}
+
+// allows says whether this person may send another request now, and counts it as this many.
+func (p *pace) allows(uid string, cost float64) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
@@ -44,9 +55,9 @@ func (p *pace) allows(uid string) bool {
 	}
 	have.requests = min(paceBurst, have.requests+now.Sub(have.at).Seconds()*paceSecond)
 	have.at = now
-	allowed := have.requests >= 1
+	allowed := have.requests >= cost
 	if allowed {
-		have.requests--
+		have.requests -= cost
 	}
 	p.left[uid] = have
 	return allowed
