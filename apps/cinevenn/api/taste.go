@@ -1,0 +1,444 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The deck follows a person's taste by counting, as R25 of SPEC.md says. TMDB's terms rule out more than
+// that, such as training a model on its data.
+
+const (
+	// With fewer marks than this and no favourite genre, the deck has the popular movies.
+	enoughMarks = 5
+	// How many of someone's newest marks count.
+	tasteMarks = 100
+	// A favourite genre counts as much as this many movies of it that they liked.
+	favouriteMarks = 3
+	// As if they had this many more neutral movies of each genre, so that one mark alone doesn't say much.
+	doubt = 3
+	// From here on someone likes a genre enough to look for more of it than the popular movies hold.
+	likedGenre = 0.5
+	// The most of such genres, and the most movies whose like are asked for.
+	moreGenres = 3
+	moreLike   = 6
+	// The most that a movie gains because it is like others that they liked.
+	mostAlike = 2.0
+	// How many popular movies are put in order at a time, and how much the first one is ahead of the last.
+	poolSize       = 100
+	popularityLead = 0.5
+	// The most movies like another one that TMDB is asked about for one deck, to see if they are out at home.
+	mostUnsure = 15
+	// Each card at this place is simply the next popular movie, so that the deck stays varied.
+	popularEvery = 4
+	// How long one deck collects movies. It goes on with those that have come by then.
+	pickTime = 5 * time.Second
+)
+
+// weights say how much a mark counts for the genres of its movie.
+var weights = map[string]float64{liked: 2, want: 1, seen: 0.5, neutral: 0, no: -1, disliked: -2}
+
+// viewer is somebody that the deck is for.
+type viewer struct {
+	favourites []int
+	marks      marks
+}
+
+// taste is how much somebody likes each genre, from -2 to 2. A genre that is missing counts as 0.
+type taste map[int]float64
+
+func tasteOf(who viewer, details map[int]movie) taste {
+	points, count := map[int]float64{}, map[int]float64{}
+	for _, genre := range who.favourites {
+		points[genre] += favouriteMarks * weights[liked]
+		count[genre] += favouriteMarks
+	}
+	for _, id := range who.marks.recent(tasteMarks) {
+		for _, genre := range details[id].Genres {
+			points[genre.ID] += weights[who.marks[id].word()]
+			count[genre.ID]++
+		}
+	}
+	found := taste{}
+	for genre := range count {
+		found[genre] = points[genre] / (count[genre] + doubt)
+	}
+	return found
+}
+
+// of returns how much somebody with this taste likes the movie's genres.
+func (t taste) of(m movie) float64 {
+	if len(m.Genres) == 0 {
+		return 0
+	}
+	sum := 0.0
+	for _, genre := range m.Genres {
+		sum += t[genre.ID]
+	}
+	return sum / float64(len(m.Genres))
+}
+
+// forAll joins what each person of a group makes of something: as much as it is worth to the one who likes
+// it least. The average decides between things that are equal there.
+func forAll(worth []float64) float64 {
+	sum := 0.0
+	for _, one := range worth {
+		sum += one
+	}
+	return slices.Min(worth) + sum/float64(len(worth))/4
+}
+
+// shared returns the marks that count for somebody else's deck: all but what this person turned down,
+// which is theirs alone.
+func (m marks) shared() marks {
+	left := maps.Clone(m)
+	maps.DeleteFunc(left, func(_ int, mark mark) bool { return mark.kind == no })
+	return left
+}
+
+// reason is the movie of the person's own that a card comes from.
+type reason struct {
+	Title string `json:"title"`
+	Mark  string `json:"mark"`
+}
+
+type card struct {
+	movie   movie
+	because *reason
+}
+
+// source is a movie that somebody liked or wants to watch, whose like are asked for.
+type source struct {
+	id    int
+	who   int // whose it is, by their place in the audience
+	word  string
+	found []movie
+}
+
+// sourcesOf returns the newest movies that these people liked or want to watch, the same number for each.
+func sourcesOf(audience []viewer) []source {
+	var all []source
+	each := max(1, moreLike/len(audience))
+	for who, one := range audience {
+		left := each
+		for _, id := range one.marks.recent(tasteMarks) {
+			if word := one.marks[id].word(); left > 0 && (word == liked || word == want) {
+				all = append(all, source{id: id, who: who, word: word})
+				left--
+			}
+		}
+	}
+	return all
+}
+
+// pick returns up to `count` movies that these people are likely to enjoy and that aren't in `used`. With
+// a genre other than 0 they are all of that genre. Like `popular`, it returns fewer only when there are no
+// more, or with the error that kept it from the rest.
+func (l *library) pick(ctx context.Context, audience []viewer, genre, count int, used map[int]bool) ([]card, error) {
+	if !slices.ContainsFunc(audience, func(one viewer) bool { return len(one.favourites) > 0 || len(one.marks) >= enoughMarks }) {
+		movies, err := l.popular(ctx, genre, count, used)
+		cards := make([]card, len(movies))
+		for index, m := range movies {
+			cards[index].movie = m
+		}
+		return cards, err
+	}
+
+	var rated []int
+	for _, one := range audience {
+		rated = append(rated, one.marks.recent(tasteMarks)...)
+	}
+	slices.Sort(rated)
+	// Without the details of some, the others still say enough.
+	details, err := l.kept(ctx, slices.Compact(rated))
+	if err != nil {
+		return nil, err
+	}
+	tastes := make([]taste, len(audience))
+	for index, one := range audience {
+		tastes[index] = tasteOf(one, details)
+	}
+
+	found := l.collect(ctx, tastes, sourcesOf(audience), genre, used)
+	order := found.order(tastes)
+	cards := make([]card, 0, count)
+	for _, id := range mix(order, found.popular, count) {
+		one := card{movie: found.movies[id]}
+		// In a group it would give away what somebody else marked.
+		if from := found.because[id]; from != nil && len(audience) == 1 && details[from.id].Title != "" {
+			one.because = &reason{details[from.id].Title, from.word}
+		}
+		cards = append(cards, one)
+	}
+	return cards, found.problem
+}
+
+// collection holds the movies that a deck can be made of.
+type collection struct {
+	movies  map[int]movie
+	popular []int // the popular ones, in TMDB's order
+	place   map[int]int
+	alike   map[int][]float64 // how much more a movie is worth to each person, because it is like others
+	because map[int]*source   // the best reason to show a movie
+	problem error             // what kept it from having more
+}
+
+// collect gets the popular movies, more of the genres that these people like, and movies like their own.
+func (l *library) collect(ctx context.Context, tastes []taste, sources []source, genre int, used map[int]bool) collection {
+	limited, stop := context.WithTimeout(ctx, pickTime)
+	defer stop()
+	var (
+		found    = collection{movies: map[int]movie{}, place: map[int]int{}, alike: map[int][]float64{}, because: map[int]*source{}}
+		popular  []movie
+		problems = make([]error, 3)
+		more     [][]movie
+		work     sync.WaitGroup
+	)
+	work.Go(func() { popular, problems[0] = l.popular(limited, genre, poolSize, maps.Clone(used)) })
+	if genre == 0 {
+		liked := likedGenres(tastes)
+		work.Go(func() {
+			more, problems[1] = atOnce(0, len(liked)-1, func(index int) ([]movie, error) {
+				return l.popular(limited, liked[index], deckSize, maps.Clone(used))
+			})
+		})
+	}
+	work.Go(func() {
+		var like [][]movie
+		like, problems[2] = atOnce(0, len(sources)-1, func(index int) ([]movie, error) { return l.similar(limited, sources[index].id) })
+		for index := range like {
+			sources[index].found = like[index]
+		}
+	})
+	work.Wait()
+
+	add := func(m movie) {
+		if _, ok := found.movies[m.ID]; !ok {
+			found.movies[m.ID] = m
+			found.place[m.ID] = len(found.place)
+		}
+	}
+	for _, m := range popular {
+		add(m)
+		found.popular = append(found.popular, m.ID)
+	}
+	for _, list := range more {
+		for _, m := range list {
+			add(m)
+		}
+	}
+	var unsure []movie
+	for index := range sources {
+		from := &sources[index]
+		for _, m := range from.found {
+			if used[m.ID] || (genre != 0 && !m.hasGenre(genre)) {
+				continue
+			}
+			if found.alike[m.ID] == nil {
+				found.alike[m.ID] = make([]float64, len(tastes))
+				if _, ok := found.movies[m.ID]; !ok {
+					unsure = append(unsure, m)
+				}
+			}
+			worth := &found.alike[m.ID][from.who]
+			*worth = min(mostAlike, *worth+weights[from.word]/2)
+			if best := found.because[m.ID]; best == nil || weights[from.word] > weights[best.word] {
+				found.because[m.ID] = from
+			}
+		}
+	}
+	// TMDB's popular lists hold only what can be watched at home. It has to be asked about the others.
+	slices.SortStableFunc(unsure, func(a, b movie) int {
+		return cmp.Compare(found.worth(tastes, b), found.worth(tastes, a))
+	})
+	home, _ := l.atHome(limited, unsure[:min(len(unsure), mostUnsure)], true)
+	for _, m := range home {
+		add(m)
+	}
+	found.problem = errors.Join(problems...)
+	return found
+}
+
+// worth says how much these people are likely to enjoy a movie, whether it is popular or not.
+func (c collection) worth(tastes []taste, m movie) float64 {
+	each := make([]float64, len(tastes))
+	for index, one := range tastes {
+		each[index] = one.of(m)
+		if alike := c.alike[m.ID]; alike != nil {
+			each[index] += alike[index]
+		}
+	}
+	return forAll(each)
+}
+
+// order puts all movies in order, the one that these people are likely to enjoy most first.
+func (c collection) order(tastes []taste) []int {
+	worth := make(map[int]float64, len(c.movies))
+	for id, m := range c.movies {
+		worth[id] = c.worth(tastes, m) - popularityLead*float64(c.place[id])/poolSize
+	}
+	return slices.SortedFunc(maps.Keys(c.movies), func(a, b int) int {
+		return cmp.Or(cmp.Compare(worth[b], worth[a]), c.place[a]-c.place[b])
+	})
+}
+
+// likedGenres returns the genres that these people like best, if they like them enough.
+func likedGenres(tastes []taste) []int {
+	worth := map[int]float64{}
+	for _, one := range tastes {
+		for genre := range one {
+			each := make([]float64, len(tastes))
+			for index, other := range tastes {
+				each[index] = other[genre]
+			}
+			worth[genre] = forAll(each)
+		}
+	}
+	maps.DeleteFunc(worth, func(_ int, one float64) bool { return one < likedGenre })
+	all := slices.SortedFunc(maps.Keys(worth), func(a, b int) int { return cmp.Or(cmp.Compare(worth[b], worth[a]), a-b) })
+	return all[:min(len(all), moreGenres)]
+}
+
+// mix deals from the first list, and at every fourth place the next one from the second. Each movie comes once.
+func mix(order, popular []int, count int) []int {
+	var dealt []int
+	used := map[int]bool{}
+	next := func(from *[]int) bool {
+		for len(*from) > 0 {
+			id := (*from)[0]
+			if *from = (*from)[1:]; !used[id] {
+				used[id] = true
+				dealt = append(dealt, id)
+				return true
+			}
+		}
+		return false
+	}
+	for len(dealt) < count {
+		if len(dealt)%popularEvery == popularEvery-1 && next(&popular) {
+			continue
+		}
+		if !next(&order) {
+			break
+		}
+	}
+	return dealt
+}
+
+// --- The questions about taste ---
+
+func (s *server) putTaste(w http.ResponseWriter, r *http.Request, me person) error {
+	var sent struct {
+		Genres []int `json:"genres"`
+	}
+	read(w, r, &sent)
+	slices.Sort(sent.Genres)
+	genres := append([]int{}, slices.Compact(sent.Genres)...)
+	if len(genres) > 0 {
+		all, err := s.library.allGenres(r.Context())
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(genres, func(id int) bool { return !isGenre(all, id) }) {
+			return errBadGenres
+		}
+	}
+	if err := s.store.setTaste(r.Context(), me.ID, genres); err != nil {
+		return err
+	}
+	return reply(w, r, http.StatusOK, tasteAnswer{genres})
+}
+
+func isGenre(all []genre, id int) bool {
+	return slices.ContainsFunc(all, func(one genre) bool { return one.ID == id })
+}
+
+const startersSize = 12
+
+// broadGenres are TMDB's genres in the order that they are asked about: first those that the most
+// different movies are in. A genre that TMDB doesn't have any more is passed over.
+var broadGenres = []int{28, 35, 18, 878, 27, 10749, 16, 53, 12, 80, 14, 10751, 9648, 36, 10752, 10402, 37, 99}
+
+func (s *server) getStarters(w http.ResponseWriter, r *http.Request, me person) error {
+	var picked []int
+	for text := range strings.SplitSeq(r.URL.Query().Get("genres"), ",") {
+		if text == "" {
+			continue
+		}
+		id, err := strconv.Atoi(text)
+		if err != nil || id < 1 {
+			return errBadRequest
+		}
+		if !slices.Contains(picked, id) {
+			picked = append(picked, id)
+		}
+	}
+	all, err := s.store.marksOf(r.Context(), me.ID)
+	if err != nil {
+		return err
+	}
+	movies, err := s.library.starters(r.Context(), picked, all[0])
+	if err != nil {
+		return err
+	}
+	return reply(w, r, http.StatusOK, map[string]any{"movies": answers(movies)})
+}
+
+// starters returns well-known movies that this person hasn't marked: two of three from the genres they
+// picked, and the others from the other ones. It takes the best known one of each genre before the second.
+func (l *library) starters(ctx context.Context, picked []int, mine marks) ([]movie, error) {
+	genres, err := l.allGenres(ctx)
+	if err != nil {
+		return nil, err
+	}
+	picked = slices.DeleteFunc(picked, func(id int) bool { return !isGenre(genres, id) })
+	others := slices.DeleteFunc(slices.Clone(broadGenres), func(id int) bool { return !isGenre(genres, id) || slices.Contains(picked, id) })
+	asked := slices.Concat(picked, others)
+	lists, err := atOnce(0, len(asked)-1, func(index int) ([]movie, error) { return l.wellKnown(ctx, asked[index]) })
+
+	var found []movie
+	used := map[int]bool{}
+	for id := range mine {
+		used[id] = true
+	}
+	// next takes the best known movie that is left from the first list that has one, and puts that list last.
+	next := func(from *[][]movie) bool {
+		for range len(*from) {
+			list := (*from)[0]
+			*from = (*from)[1:]
+			for len(list) > 0 && used[list[0].ID] {
+				list = list[1:]
+			}
+			if len(list) == 0 {
+				continue
+			}
+			used[list[0].ID] = true
+			found = append(found, list[0])
+			*from = append(*from, list[1:])
+			return true
+		}
+		return false
+	}
+	first, second := slices.Clone(lists[:len(picked)]), slices.Clone(lists[len(picked):])
+	for len(found) < startersSize {
+		some, rest := &first, &second
+		if len(found)%3 == 2 {
+			some, rest = rest, some
+		}
+		if !next(some) && !next(rest) {
+			break
+		}
+	}
+	if len(found) > 0 {
+		return found, nil
+	}
+	return []movie{}, err
+}

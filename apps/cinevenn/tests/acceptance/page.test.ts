@@ -122,13 +122,14 @@ it("R1: tells someone who opened an invite link that a friend invited them", asy
   await reads(page, "friend invited you");
 });
 
-it("R2: tells someone without an invite that they need one", async () => {
+it("R2: lets someone without an invite join and swipe", async () => {
   const page = await open();
   await signIn(page, "stranger@example.com");
-  // The welcome page speaks of invitations too, so wait until it has gone.
-  await page.waitForFunction(() => !document.querySelector('[aria-label="How it works"]') && !document.body.innerText.includes("How it works"));
-  await reads(page, "invite link");
+  await find(page, "textbox", "Your name").fill("Stranger");
   expect(await page.$$("article")).toEqual([]);
+  await press(page, "Join CineVenn");
+  await go(page, "Swipe");
+  await shows(page, "Movie 01");
 });
 
 it("R3, R5, R9, R10, R13, E5: takes two people from an invite link to a match", async () => {

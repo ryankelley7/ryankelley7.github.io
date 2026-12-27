@@ -1,13 +1,13 @@
 # AGENTS.md: cinevenn
 
-CineVenn, the movie matching app for friends, served at `/cinevenn/`. The page is Vite and TypeScript, in `src/`, and the API is Go, in `api/`.
+CineVenn, the app to find movies alone or with friends, served at `/cinevenn/`. The page is Vite and TypeScript, in `src/`, and the API is Go, in `api/`.
 
 ## Commands
 
 Run these from this folder. The emulators need Java 25, and the API needs Go.
 
 - Install: `npm ci`
-- Run it: `npm run emulators` for the API with made-up movies, and `npm run dev` in another terminal. Sign in as `owner@example.com`, who needs no invite.
+- Run it: `npm run emulators` for the API with made-up movies, and `npm run dev` in another terminal. Sign in with any made-up address, such as `olive@example.com`.
 - Run one test: `npx vitest run src/deck.test.ts -t "NAME"` for the page, `go -C api test ./... -run NAME` for the API. A name that matches nothing runs no tests and still exits 0, so check that the summary says `1 passed`, or add `-v` for Go.
 - Test on the emulators: `npm run test:acceptance` runs the acceptance tests of SPEC.md, and `npm run test:emulators` the build's own. Each starts the emulators itself, so stop `npm run emulators` first. `npx vitest run` leaves both out.
 - Typecheck: `npx tsc --noEmit -p tsconfig.json && npx tsc --noEmit -p tsconfig.node.json && npx tsc --noEmit -p tests/tsconfig.json` for the page, `go -C api vet ./...` for the API
@@ -23,7 +23,9 @@ Run these from this folder. The emulators need Java 25, and the API needs Go.
 - CineVenn has its own Firebase project. Never connect it to the golf app's project, `nyc-public-golf`.
 - Merging deploys the page and, when `api/` or `cloudbuild.yaml` changed, the API, as README.md says. I publish `firestore.rules` by hand. Never run `gcloud run deploy` or `firebase deploy`. Say in the pull request when `api/`, `cloudbuild.yaml` or `firestore.rules` changes. The page is live a few minutes before the API and people keep pages open for days, so each has to work with the other's version before it. When the page needs something new from the API, the API's part goes first, in a pull request of its own. After a merge that changes the API, wait until its build has succeeded before you ask for the next merge that changes the API or needs the new one. GitHub shows the build on the merge commit as the check `cinevenn-api (cinevenn-ffe1e)`: `gh api repos/ryankelley7/ryankelley7.github.io/commits/<merge commit>/check-runs`. If it failed, ask me for its log.
 - Only a production build may use the live addresses, which are in `src/live.ts` and public by design. While one is empty, it offers no sign-in. `__EMULATORS__`, set in `vite.config.ts`, is what tells it from every other copy, and the build drops what is behind it, such as the form that stands in for Google's window. Don't sign in on a production build you serve yourself.
-- Friends never learn what someone turned down. Nothing that the API sends about another person may hold or count their `no` marks, not even as a reason why a movie is missing.
+- Friends never learn what someone turned down, or what they thought of a movie they saw. Nothing that the API sends about another person may hold or count their `no` marks, their opinions, their genres or anything worked out from those, not even as a reason why a movie is missing. The one place that uses their opinions and genres is the order of a matching session's deck (R28 in SPEC.md), and its cards give no reason for that.
+- Recommendations are plain counting rules in `api/taste.go`. TMDB's terms forbid using its data for machine learning or AI, so never train anything on it or send it to a model.
+- A friendship and a matching session are separate things. Ending or leaving a session never changes a friendship or a mark.
 - Everything saved is read and written in `api/store.go`, whose comment says what is where. The marks of one person are one document, so change them in a transaction, as `setMark` does.
 - Every request to TMDB goes through `api/tmdb.go`, and `api/library.go` decides how long an answer is used. TMDB's terms limit that, so the 30 days and the day in SPEC.md are upper limits.
 - Only `src/firebase.ts` imports Firebase, and `src/main.ts` loads it after the page is drawn. Google's window has to open straight from the tap, so nothing may come between the tap and `signIn`, not even an `await`.

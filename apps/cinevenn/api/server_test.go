@@ -11,7 +11,7 @@ import (
 )
 
 func TestSettings(t *testing.T) {
-	live := map[string]string{"FIREBASE_PROJECT_ID": "cinevenn", "OWNER_EMAIL": " owner@example.com ", "TMDB_TOKEN": "token"}
+	live := map[string]string{"FIREBASE_PROJECT_ID": "cinevenn", "TMDB_TOKEN": " token "}
 	with := func(changes map[string]string) (settings, error) {
 		all := maps.Clone(live)
 		maps.Copy(all, changes)
@@ -22,7 +22,7 @@ func TestSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (settings{"8080", "cinevenn", "owner@example.com", "token", "https://api.themoviedb.org/3", []string{liveSite}}); fmt.Sprint(got) != fmt.Sprint(want) {
+	if want := (settings{"8080", "cinevenn", "token", "https://api.themoviedb.org/3", []string{liveSite}}); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	got, err = with(map[string]string{"ALLOWED_ORIGINS": "https://one.example, https://two.example"})
@@ -36,8 +36,7 @@ func TestSettings(t *testing.T) {
 
 	for name, changes := range map[string]map[string]string{
 		"no project":                      {"FIREBASE_PROJECT_ID": ""},
-		"no owner":                        {"OWNER_EMAIL": " "},
-		"no token":                        {"TMDB_TOKEN": ""},
+		"no token":                        {"TMDB_TOKEN": " "},
 		"the emulators in a live project": {"FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"},
 		"localhost in production":         {"ALLOWED_ORIGINS": "http://localhost:5173"},
 		"every page":                      {"ALLOWED_ORIGINS": "*"},
@@ -76,7 +75,7 @@ func TestDeckQuery(t *testing.T) {
 }
 
 // at makes a mark. The higher the number, the newer it is.
-func at(kind string, number int64) mark { return mark{kind, time.Unix(number, 0)} }
+func at(word string, number int64) mark { return markAs(word, time.Unix(number, 0)) }
 
 func TestNewestMarkFirst(t *testing.T) {
 	mine := marks{1: at(want, 1), 2: at(want, 3), 3: at(want, 2), 4: at(seen, 4), 5: at(want, 3)}

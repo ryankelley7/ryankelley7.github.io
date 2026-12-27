@@ -2,17 +2,25 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
 	"strings"
 )
 
 func (s *server) acceptInvite(w http.ResponseWriter, r *http.Request, me person) error {
-	host, err := s.store.accept(r.Context(), me.ID, r.PathValue("code"))
+	from, err := s.store.accept(r.Context(), me.ID, r.PathValue("code"))
 	if err != nil {
 		return err
 	}
-	return reply(w, r, http.StatusOK, host.named())
+	answer := struct {
+		named
+		Session string `json:"session,omitempty"`
+	}{named: from.host.named()}
+	if from.session != nil {
+		answer.Session = from.session.ID
+	}
+	return reply(w, r, http.StatusOK, answer)
 }
 
 func (s *server) newInvite(w http.ResponseWriter, r *http.Request, me person) error {
@@ -23,8 +31,8 @@ func (s *server) newInvite(w http.ResponseWriter, r *http.Request, me person) er
 	return reply(w, r, http.StatusOK, map[string]string{"invite": code})
 }
 
-// getFriend answers with a friend's lists. What they are not interested in is theirs alone, so nothing
-// here may look at it.
+// getFriend answers with a friend's lists. What they are not interested in and what they thought of a
+// movie are theirs alone, so nothing here may look at either.
 func (s *server) getFriend(w http.ResponseWriter, r *http.Request, me person) error {
 	found, err := s.store.friendsWith(r.Context(), me, []string{r.PathValue("id")})
 	if err != nil {
@@ -78,10 +86,28 @@ func (s *server) getMatches(w http.ResponseWriter, r *http.Request, me person) e
 	if err != nil {
 		return err
 	}
-	group := append([]person{me}, picked...)
-	all, err := s.store.marksOf(r.Context(), append([]string{me.ID}, ids...)...)
+	found, err := s.compare(r.Context(), append([]person{me}, picked...))
 	if err != nil {
 		return err
+	}
+	return reply(w, r, http.StatusOK, found)
+}
+
+// comparison is what a group wants to watch.
+type comparison struct {
+	Matches []movieAnswer  `json:"matches"`
+	Almost  []almostAnswer `json:"almost"`
+}
+
+// compare finds the movies that all of these people want, and those that come close.
+func (s *server) compare(ctx context.Context, group []person) (*comparison, error) {
+	ids := make([]string, len(group))
+	for index, one := range group {
+		ids[index] = one.ID
+	}
+	all, err := s.store.marksOf(ctx, ids...)
+	if err != nil {
+		return nil, err
 	}
 
 	wanted := wantedBy(all)
@@ -93,9 +119,9 @@ func (s *server) getMatches(w http.ResponseWriter, r *http.Request, me person) e
 			almost = append(almost, id)
 		}
 	}
-	details, err := s.library.details(r.Context(), slices.Concat(matches, almost))
+	details, err := s.library.details(ctx, slices.Concat(matches, almost))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	slices.SortFunc(matches, func(a, b int) int { return better(details, a, b) })
 	slices.SortFunc(almost, func(a, b int) int {
@@ -109,7 +135,7 @@ func (s *server) getMatches(w http.ResponseWriter, r *http.Request, me person) e
 			near[index].WantedBy = append(near[index].WantedBy, group[who].named())
 		}
 	}
-	return reply(w, r, http.StatusOK, map[string]any{"matches": answers(inOrder(matches, details)), "almost": near})
+	return &comparison{answers(inOrder(matches, details)), near}, nil
 }
 
 // wantedBy says who wants each movie that somebody in this group wants, by their places in the group.

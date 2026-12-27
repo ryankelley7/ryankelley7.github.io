@@ -11,7 +11,6 @@ import (
 type settings struct {
 	port      string
 	project   string
-	owner     string
 	tmdbToken string
 	tmdbURL   string
 	origins   []string
@@ -24,11 +23,10 @@ func readSettings(get func(string) string) (settings, error) {
 	s := settings{
 		port:      get("PORT"),
 		project:   get("FIREBASE_PROJECT_ID"),
-		owner:     strings.TrimSpace(get("OWNER_EMAIL")),
 		tmdbToken: strings.TrimSpace(get("TMDB_TOKEN")),
 		tmdbURL:   strings.TrimSuffix(get("TMDB_BASE_URL"), "/"),
 	}
-	for _, needed := range [][2]string{{"FIREBASE_PROJECT_ID", s.project}, {"OWNER_EMAIL", s.owner}, {"TMDB_TOKEN", s.tmdbToken}} {
+	for _, needed := range [][2]string{{"FIREBASE_PROJECT_ID", s.project}, {"TMDB_TOKEN", s.tmdbToken}} {
 		if needed[1] == "" {
 			return s, fmt.Errorf("%s is not set", needed[0])
 		}

@@ -17,8 +17,13 @@ func (p person) named() named { return named{p.ID, p.Name} }
 
 type meAnswer struct {
 	named
-	Invite  string  `json:"invite"`
-	Friends []named `json:"friends"`
+	Invite  string       `json:"invite"`
+	Friends []named      `json:"friends"`
+	Taste   *tasteAnswer `json:"taste,omitempty"` // missing until they have been asked
+}
+
+type tasteAnswer struct {
+	Genres []int `json:"genres"`
 }
 
 func (s *server) sendMe(w http.ResponseWriter, r *http.Request, status int, me person) error {
@@ -29,6 +34,9 @@ func (s *server) sendMe(w http.ResponseWriter, r *http.Request, status int, me p
 	answer := meAnswer{named: me.named(), Invite: me.Invite, Friends: make([]named, len(found))}
 	for index, friend := range found {
 		answer.Friends[index] = friend.named()
+	}
+	if me.Asked {
+		answer.Taste = &tasteAnswer{append([]int{}, me.Genres...)}
 	}
 	return reply(w, r, status, answer)
 }
@@ -43,7 +51,7 @@ func (s *server) join(w http.ResponseWriter, r *http.Request, who account) error
 		Invite string `json:"invite"`
 	}
 	read(w, r, &sent)
-	me, err := s.store.join(r.Context(), who.uid, strings.TrimSpace(sent.Name), sent.Invite, who.owner)
+	me, err := s.store.join(r.Context(), who.uid, strings.TrimSpace(sent.Name), sent.Invite)
 	if err != nil {
 		return err
 	}
@@ -58,12 +66,17 @@ func goodName(name string) bool {
 	return strings.ContainsFunc(name, func(r rune) bool { return unicode.IsGraphic(r) && !unicode.IsSpace(r) })
 }
 
+type invitedTo struct {
+	ID     string `json:"id"`
+	Joined bool   `json:"joined"`
+}
+
 func (s *server) getInvite(w http.ResponseWriter, r *http.Request, who account) error {
-	host, err := s.store.host(r.Context(), r.PathValue("code"))
+	from, err := s.store.invitation(r.Context(), r.PathValue("code"))
 	if err != nil {
 		return err
 	}
-	relation := "none"
+	host, relation := from.host, "none"
 	if host.ID == who.uid {
 		relation = "self"
 	} else if host.has(who.uid) {
@@ -74,8 +87,13 @@ func (s *server) getInvite(w http.ResponseWriter, r *http.Request, who account) 
 			return err
 		}
 	}
+	var session *invitedTo
+	if from.session != nil {
+		session = &invitedTo{from.session.ID, from.session.hasJoined(who.uid)}
+	}
 	return reply(w, r, http.StatusOK, struct {
 		named
-		Relation string `json:"relation"`
-	}{host.named(), relation})
+		Relation string     `json:"relation"`
+		Session  *invitedTo `json:"session,omitempty"`
+	}{host.named(), relation, session})
 }

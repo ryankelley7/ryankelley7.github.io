@@ -56,6 +56,12 @@ func inOrder(ids []int, details map[int]movie) []movie {
 	return movies
 }
 
+// markedAnswer is a movie in one of the person's own lists. Nobody else's answer holds an opinion.
+type markedAnswer struct {
+	movieAnswer
+	Opinion string `json:"opinion,omitempty"`
+}
+
 func (s *server) getMarks(w http.ResponseWriter, r *http.Request, me person) error {
 	all, err := s.store.marksOf(r.Context(), me.ID)
 	if err != nil {
@@ -65,9 +71,12 @@ func (s *server) getMarks(w http.ResponseWriter, r *http.Request, me person) err
 	if err != nil {
 		return err
 	}
-	answer := map[string][]movieAnswer{}
+	answer := map[string][]markedAnswer{}
 	for _, kind := range kinds {
-		answer[kind] = answers(inOrder(all[0].newest(kind), details))
+		answer[kind] = []markedAnswer{}
+		for _, m := range answers(inOrder(all[0].newest(kind), details)) {
+			answer[kind] = append(answer[kind], markedAnswer{m, all[0][m.ID].opinion})
+		}
 	}
 	return reply(w, r, http.StatusOK, answer)
 }
@@ -80,7 +89,7 @@ func (s *server) putMark(w http.ResponseWriter, r *http.Request, me person) erro
 	var sent struct {
 		Mark string `json:"mark"`
 	}
-	if read(w, r, &sent); !slices.Contains(kinds, sent.Mark) {
+	if read(w, r, &sent); !slices.Contains(saved, sent.Mark) {
 		return errBadMark
 	}
 	if err := s.library.keep(r.Context(), id); err != nil {
@@ -101,8 +110,8 @@ func (s *server) deleteMark(w http.ResponseWriter, r *http.Request, me person) e
 }
 
 // setMark answers with the mark that this one replaced, so that the page can put it back.
-func (s *server) setMark(w http.ResponseWriter, r *http.Request, me person, id int, kind string) error {
-	before, err := s.store.setMark(r.Context(), me.ID, id, kind)
+func (s *server) setMark(w http.ResponseWriter, r *http.Request, me person, id int, word string) error {
+	before, err := s.store.setMark(r.Context(), me.ID, id, word)
 	if err != nil {
 		return err
 	}
@@ -122,7 +131,7 @@ func (s *server) getGenres(w http.ResponseWriter, r *http.Request, _ person) err
 }
 
 type foundAnswer struct {
-	movieAnswer
+	markedAnswer
 	Mark *string `json:"mark"`
 }
 
@@ -141,8 +150,9 @@ func (s *server) getSearch(w http.ResponseWriter, r *http.Request, me person) er
 			return err
 		}
 		for _, m := range movies {
-			answer := foundAnswer{movieAnswer: m.answer()}
-			if mark, ok := all[0][m.ID]; ok {
+			mark, ok := all[0][m.ID]
+			answer := foundAnswer{markedAnswer: markedAnswer{m.answer(), mark.opinion}}
+			if ok {
 				answer.Mark = &mark.kind
 			}
 			found = append(found, answer)
@@ -169,19 +179,32 @@ func (s *server) getPlaces(w http.ResponseWriter, r *http.Request, _ person) err
 
 const deckSize = 20
 
-// getDeck deals the movies that friends want first, and then the popular ones.
+// cardAnswer is a movie in the deck.
+type cardAnswer struct {
+	movieAnswer
+	Because *reason `json:"because,omitempty"`
+}
+
+// getDeck deals the movies that friends want first, and then those that fit the person's taste. For a
+// matching session the others in it take the place of the friends, and everyone's taste counts.
 func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) error {
 	genre, used, err := deckQuery(r)
 	if err != nil {
 		return err
 	}
-	theirs, err := s.store.friendsOf(r.Context(), me)
+	id := r.URL.Query().Get("session")
+	var others []person
+	if id == "" {
+		others, err = s.store.friendsOf(r.Context(), me)
+	} else {
+		others, err = s.othersIn(r.Context(), me, id)
+	}
 	if err != nil {
 		return err
 	}
 	uids := []string{me.ID}
-	for _, friend := range theirs {
-		uids = append(uids, friend.ID)
+	for _, other := range others {
+		uids = append(uids, other.ID)
 	}
 	all, err := s.store.marksOf(r.Context(), uids...)
 	if err != nil {
@@ -190,23 +213,41 @@ func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) erro
 	for id := range all[0] {
 		used[id] = true
 	}
-	deck, err := s.wantedByFriends(r.Context(), all[1:], genre, used)
+	audience := []viewer{{me.Genres, all[0]}}
+	if id != "" {
+		for index, theirs := range all[1:] {
+			audience = append(audience, viewer{others[index].Genres, theirs.shared()})
+			// It can't become a match any more. The person is not told that it is missing, or why.
+			for id := range theirs {
+				if turnedDown(all, id) {
+					used[id] = true
+				}
+			}
+		}
+	}
+	wanted, err := s.wantedByFriends(r.Context(), all[1:], genre, used)
 	if err != nil {
 		return err
 	}
+	deck := make([]cardAnswer, 0, deckSize)
+	for _, m := range answers(wanted) {
+		deck = append(deck, cardAnswer{movieAnswer: m})
+	}
 	if len(deck) < deckSize {
-		popular, err := s.library.popular(r.Context(), genre, deckSize-len(deck), used)
-		deck = append(deck, popular...)
-		// Without all of TMDB's list, what friends want still shows from its saved details, and so does the
-		// part of the list that came.
+		cards, err := s.library.pick(r.Context(), audience, genre, deckSize-len(deck), used)
+		for _, card := range cards {
+			deck = append(deck, cardAnswer{card.movie.answer(), card.because})
+		}
+		// Without all of TMDB's lists, what friends want still shows from its saved details, and so does the
+		// part of the lists that came.
 		if err != nil && len(deck) == 0 {
 			return err
 		}
 		if err != nil && r.Context().Err() == nil {
-			log.Printf("%s goes on without all popular movies: %v", r.Pattern, err)
+			log.Printf("%s goes on without all of TMDB's lists: %v", r.Pattern, err)
 		}
 	}
-	return reply(w, r, http.StatusOK, map[string]any{"movies": answers(deck)})
+	return reply(w, r, http.StatusOK, map[string]any{"movies": deck})
 }
 
 // wantedByFriends returns up to one deck of movies that these friends want, that can be watched at home
@@ -248,7 +289,7 @@ func (s *server) wantedByFriends(ctx context.Context, theirs []marks, genre int,
 			}
 		}
 		for few := range slices.Chunk(fitting, deckSize) {
-			home, failed := s.library.atHome(limited, few)
+			home, failed := s.library.atHome(limited, few, false)
 			if failures += failed; failures >= refreshFailures {
 				// TMDB counts as down. This keeps the rest from asking it too.
 				stop()

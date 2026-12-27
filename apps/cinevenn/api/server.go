@@ -24,19 +24,24 @@ type refusal struct {
 func (r refusal) Error() string { return r.code }
 
 var (
-	errSignIn        = refusal{http.StatusUnauthorized, "sign-in"}
-	errInviteNeeded  = refusal{http.StatusForbidden, "invite-needed"}
-	errInviteInvalid = refusal{http.StatusNotFound, "invite-invalid"}
-	errAlreadyJoined = refusal{http.StatusConflict, "already-joined"}
-	errOwnInvite     = refusal{http.StatusConflict, "own-invite"}
-	errBadName       = refusal{http.StatusBadRequest, "bad-name"}
-	errBadMark       = refusal{http.StatusBadRequest, "bad-mark"}
-	errBadRequest    = refusal{http.StatusBadRequest, "bad-request"}
-	errNoFriends     = refusal{http.StatusBadRequest, "no-friends"}
-	errNotFound      = refusal{http.StatusNotFound, "not-found"}
-	errMarksFull     = refusal{http.StatusConflict, "marks-full"}
-	errMovieData     = refusal{http.StatusServiceUnavailable, "movie-data"}
-	errServer        = refusal{http.StatusInternalServerError, "server"}
+	errSignIn = refusal{http.StatusUnauthorized, "sign-in"}
+	// This one means that joining comes first. Its name is from when that took an invite.
+	errInviteNeeded    = refusal{http.StatusForbidden, "invite-needed"}
+	errInviteInvalid   = refusal{http.StatusNotFound, "invite-invalid"}
+	errAlreadyJoined   = refusal{http.StatusConflict, "already-joined"}
+	errOwnInvite       = refusal{http.StatusConflict, "own-invite"}
+	errBadName         = refusal{http.StatusBadRequest, "bad-name"}
+	errBadMark         = refusal{http.StatusBadRequest, "bad-mark"}
+	errBadGenres       = refusal{http.StatusBadRequest, "bad-genres"}
+	errBadRequest      = refusal{http.StatusBadRequest, "bad-request"}
+	errNoFriends       = refusal{http.StatusBadRequest, "no-friends"}
+	errNotFound        = refusal{http.StatusNotFound, "not-found"}
+	errMarksFull       = refusal{http.StatusConflict, "marks-full"}
+	errSessionFull     = refusal{http.StatusConflict, "session-full"}
+	errTooManySessions = refusal{http.StatusConflict, "too-many-sessions"}
+	errSlowDown        = refusal{http.StatusTooManyRequests, "slow-down"}
+	errMovieData       = refusal{http.StatusServiceUnavailable, "movie-data"}
+	errServer          = refusal{http.StatusInternalServerError, "server"}
 )
 
 type server struct {
@@ -44,13 +49,11 @@ type server struct {
 	auth    *auth.Client
 	store   *store
 	library *library
+	pace    *pace
 }
 
 // account is who sent a request, as their verified ID token says. Their email address is verified too.
-type account struct {
-	uid   string
-	owner bool
-}
+type account struct{ uid string }
 
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
@@ -60,6 +63,8 @@ func (s *server) handler() http.Handler {
 
 	mux.HandleFunc("GET /api/me", s.joined(s.getMe))
 	mux.HandleFunc("POST /api/me/invite", s.joined(s.newInvite))
+	mux.HandleFunc("PUT /api/me/taste", s.joined(s.putTaste))
+	mux.HandleFunc("GET /api/starters", s.joined(s.getStarters))
 	mux.HandleFunc("POST /api/invites/{code}/accept", s.joined(s.acceptInvite))
 	mux.HandleFunc("GET /api/friends/{id}", s.joined(s.getFriend))
 	mux.HandleFunc("DELETE /api/friends/{id}", s.joined(s.deleteFriend))
@@ -70,6 +75,11 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("PUT /api/marks/{movie}", s.joined(s.putMark))
 	mux.HandleFunc("DELETE /api/marks/{movie}", s.joined(s.deleteMark))
 	mux.HandleFunc("GET /api/matches", s.joined(s.getMatches))
+	mux.HandleFunc("GET /api/sessions", s.joined(s.getSessions))
+	mux.HandleFunc("POST /api/sessions", s.joined(s.startSession))
+	mux.HandleFunc("GET /api/sessions/{id}", s.joined(s.getSession))
+	mux.HandleFunc("POST /api/sessions/{id}/join", s.joined(s.joinSession))
+	mux.HandleFunc("DELETE /api/sessions/{id}", s.joined(s.leaveSession))
 	mux.HandleFunc("GET /api/movies/{movie}/where", s.joined(s.getPlaces))
 
 	mux.HandleFunc("/", s.signedIn(func(http.ResponseWriter, *http.Request, account) error { return errNotFound }))
@@ -100,6 +110,9 @@ func (s *server) allowPages(next http.Handler) http.Handler {
 func (s *server) signedIn(next func(http.ResponseWriter, *http.Request, account) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		who, err := s.whoIs(r)
+		if err == nil && !s.pace.allows(who.uid) {
+			err = errSlowDown
+		}
 		if err == nil {
 			err = next(w, r, who)
 		}
@@ -138,8 +151,7 @@ func (s *server) whoIs(r *http.Request) (account, error) {
 	if checked, _ := verified.Claims["email_verified"].(bool); !checked {
 		return account{}, errInviteNeeded
 	}
-	email, _ := verified.Claims["email"].(string)
-	return account{uid: verified.UID, owner: strings.EqualFold(email, s.owner)}, nil
+	return account{verified.UID}, nil
 }
 
 // refuse sends the error's code. An error without one is this server's own, so only the log says what it is.

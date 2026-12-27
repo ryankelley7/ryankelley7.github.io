@@ -93,6 +93,20 @@ func (t *tmdb) popular(ctx context.Context, genre, page int, day string) (tmdbLi
 	return list, err
 }
 
+// wellKnown returns the movies of one genre that the most people have voted for at TMDB.
+func (t *tmdb) wellKnown(ctx context.Context, genre int) (tmdbList, error) {
+	var list tmdbList
+	err := t.get(ctx, "/discover/movie", url.Values{"sort_by": {"vote_count.desc"}, "include_adult": {"false"}, "with_genres": {strconv.Itoa(genre)}}, &list)
+	return list, err
+}
+
+// similar returns the movies that TMDB recommends to someone who liked this one, the best ones first.
+func (t *tmdb) similar(ctx context.Context, id int) (tmdbList, error) {
+	var list tmdbList
+	err := t.get(ctx, fmt.Sprintf("/movie/%d/recommendations", id), nil, &list)
+	return list, err
+}
+
 // search returns one page of the movies that TMDB finds for this text.
 func (t *tmdb) search(ctx context.Context, text string, page int) (tmdbList, error) {
 	var list tmdbList
