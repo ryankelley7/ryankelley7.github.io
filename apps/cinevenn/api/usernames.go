@@ -16,6 +16,9 @@ type owner struct {
 	UID string `firestore:"uid"`
 }
 
+// username returns that document. Firestore keeps ids such as "__ben__" for itself, so there is an @ in front.
+func (s *store) username(name string) *firestore.DocumentRef { return s.usernames.Doc("@" + name) }
+
 // asUsername reads what somebody typed: capitals make no difference, and an @ in front is no part of it.
 func asUsername(typed string) string {
 	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(typed)), "@")
@@ -48,7 +51,7 @@ func (s *store) whoHas(tx *firestore.Transaction, username string) (person, erro
 	if !goodUsername(username) {
 		return person{}, errNotFound
 	}
-	snap, err := existing(tx.Get(s.usernames.Doc(username)))
+	snap, err := existing(tx.Get(s.username(username)))
 	if err != nil {
 		return person{}, err
 	}
@@ -88,7 +91,7 @@ func (s *store) claim(tx *firestore.Transaction, uid, username string) error {
 	if err != nil && err != errNotFound {
 		return err
 	}
-	return tx.Set(s.usernames.Doc(username), owner{uid})
+	return tx.Set(s.username(username), owner{uid})
 }
 
 // setUsername gives this person this username in place of the one they had.
@@ -102,7 +105,7 @@ func (s *store) setUsername(ctx context.Context, uid, username string) error {
 			return err
 		}
 		if me.Username != "" && me.Username != username {
-			if err := tx.Delete(s.usernames.Doc(me.Username)); err != nil {
+			if err := tx.Delete(s.username(me.Username)); err != nil {
 				return err
 			}
 		}

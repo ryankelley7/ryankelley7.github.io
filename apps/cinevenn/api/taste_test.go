@@ -259,13 +259,19 @@ func TestADeckForAGroup(t *testing.T) {
 
 	// A group is told no reason, because that could be somebody else's.
 	w.tmdb.alike = map[int][]int{200: {202}}
-	cards, err := w.pick(t.Context(), []viewer{ann, w.marked(liked, 200)}, 0, deckSize, map[int]bool{200: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, card := range cards {
-		if card.because != nil {
-			t.Errorf("movie %d says why: %v", card.movie.ID, *card.because)
+	w.tmdb.offers = map[int]string{202: service}
+	fan := viewer{favourites: []int{action}, marks: marks{}}.and(w.marked(liked, 200))
+	for _, audience := range [][]viewer{{fan}, {ann, fan}} {
+		cards, err := w.pick(t.Context(), audience, 0, deckSize, map[int]bool{200: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		index := slices.IndexFunc(cards, func(one card) bool { return one.movie.ID == 202 })
+		if index < 0 {
+			t.Fatalf("movie 202 isn't in the deck of %d", len(audience))
+		}
+		if says := cards[index].because != nil; says != (len(audience) == 1) {
+			t.Errorf("in the deck of %d, movie 202 says why: %v", len(audience), says)
 		}
 	}
 }

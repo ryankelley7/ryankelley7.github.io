@@ -124,14 +124,18 @@ func (s *store) ask(ctx context.Context, uid, id, username string) (other person
 		case slices.Contains(other.Sent, uid):
 			connected = true
 			return s.connect(tx, uid, other.ID)
-		// The other may have turned it down, and doesn't get to see it again.
 		case slices.Contains(me.Sent, other.ID):
 			return nil
 		case len(me.Sent) >= maxSent:
 			return errTooManyRequests
 		}
-		if err := tx.Update(s.people.Doc(uid), []firestore.Update{{Path: "sent", Value: firestore.ArrayUnion(other.ID)}}); err != nil {
+		mine := []firestore.Update{{Path: "sent", Value: firestore.ArrayUnion(other.ID)}, {Path: "declined", Value: firestore.ArrayRemove(other.ID)}}
+		if err := tx.Update(s.people.Doc(uid), mine); err != nil {
 			return err
+		}
+		// The other has turned this person down before and doesn't get to see it again. Nothing says so.
+		if slices.Contains(other.Declined, uid) {
+			return nil
 		}
 		return tx.Update(s.people.Doc(other.ID), []firestore.Update{{Path: "requests", Value: firestore.ArrayUnion(uid)}})
 	}, attempts)
@@ -163,7 +167,8 @@ func (s *store) acceptRequest(ctx context.Context, uid, id string) (other person
 }
 
 // dropRequest turns down what this person was asked, or takes back what they asked. Somebody whose request
-// was turned down isn't told, so it stays on their own list.
+// was turned down isn't told, so it stays on their own list. The one who turned it down remembers that, because
+// the other could take it back and ask again.
 func (s *store) dropRequest(ctx context.Context, uid, id string) error {
 	return s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		me, err := s.readIn(tx, uid)
@@ -185,8 +190,10 @@ func (s *store) dropRequest(ctx context.Context, uid, id string) error {
 				}
 			}
 		}
-		return tx.Update(s.people.Doc(uid), []firestore.Update{
-			{Path: "requests", Value: firestore.ArrayRemove(id)}, {Path: "sent", Value: firestore.ArrayRemove(id)},
-		})
+		mine := []firestore.Update{{Path: "requests", Value: firestore.ArrayRemove(id)}, {Path: "sent", Value: firestore.ArrayRemove(id)}}
+		if !sent {
+			mine = append(mine, firestore.Update{Path: "declined", Value: firestore.ArrayUnion(id)})
+		}
+		return tx.Update(s.people.Doc(uid), mine)
 	}, attempts)
 }

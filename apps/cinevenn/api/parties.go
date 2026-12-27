@@ -27,6 +27,7 @@ type party struct {
 	Members []string  `firestore:"members"` // everyone in it, the host too
 	Invite  string    `firestore:"invite"`
 	Started time.Time `firestore:"started"`
+	Joined  bool      `firestore:"joined"` // somebody has joined it, and may have left again
 }
 
 func (p party) has(uid string) bool { return slices.Contains(p.Members, uid) }
@@ -119,10 +120,11 @@ func (s *server) partyOf(ctx context.Context, me person, id string) (party, map[
 	if err != nil {
 		return party{}, nil, err
 	}
-	people, err := s.store.peopleOf(ctx, in.Members)
+	people, err := s.store.peopleOf(ctx, slices.DeleteFunc(slices.Clone(in.Members), func(uid string) bool { return uid == me.ID }))
 	if err != nil {
 		return party{}, nil, err
 	}
+	people[me.ID] = me
 	if _, ok := people[in.Host]; !ok {
 		return party{}, nil, errNotFound
 	}
@@ -149,7 +151,7 @@ func (s *server) getParty(w http.ResponseWriter, r *http.Request, me person) err
 }
 
 // getPartyNews answers with who is in it and the ids of the movies that they all want. Pages ask for this
-// every few seconds, so it reads as little as it can.
+// every few seconds, so it reads no details of movies.
 func (s *server) getPartyNews(w http.ResponseWriter, r *http.Request, me person) error {
 	in, people, err := s.partyOf(r.Context(), me, r.PathValue("id"))
 	if err != nil {
@@ -293,7 +295,7 @@ func (s *store) startParty(ctx context.Context, uid string) (started party, isNe
 			return err
 		}
 		mine := slices.DeleteFunc(all, func(one party) bool { return one.Host != uid || one.isOver() })
-		if index := slices.IndexFunc(mine, func(one party) bool { return len(one.Members) == 1 }); index >= 0 {
+		if index := slices.IndexFunc(mine, func(one party) bool { return !one.Joined }); index >= 0 {
 			started, isNew = mine[index], false
 			started.Started = time.Now()
 			return tx.Update(s.parties.Doc(started.ID), []firestore.Update{{Path: "started", Value: started.Started}})

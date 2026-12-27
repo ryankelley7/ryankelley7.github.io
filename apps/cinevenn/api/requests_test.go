@@ -12,7 +12,7 @@ func TestUsernames(t *testing.T) {
 		}
 	}
 	for name, good := range map[string]bool{
-		"ben": true, "ben_99": true, "abcdefghijklmnopqrst": true, "123": true, "be": false, "abcdefghijklmnopqrstu": false,
+		"ben": true, "ben_99": true, "__ben__": true, "abcdefghijklmnopqrst": true, "123": true, "be": false, "abcdefghijklmnopqrstu": false,
 		"": false, "ben kay": false, "ben-kay": false, "Ben": false, "bén": false, "a/b": false, "...": false, "@ben": false,
 	} {
 		if goodUsername(name) != good {

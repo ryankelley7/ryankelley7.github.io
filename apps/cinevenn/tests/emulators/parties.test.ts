@@ -107,6 +107,9 @@ it("R27: opens the party that nobody has joined yet instead of starting another"
   const second = await start(olive);
   expect(second.id).not.toBe(first.body.id);
   expect((await parties(olive)).map(({ id }) => id)).toEqual([second.id, first.body.id]);
+  // Once somebody was in it, it stays the same party also when they leave.
+  await end(ben, first.body);
+  expect((await start(olive)).id).toBe(second.id);
   await end(olive, second);
   const twice = await Promise.all([start(olive), start(olive)]);
   expect(twice[0].id).toBe(twice[1].id);
@@ -217,6 +220,11 @@ it("R12: parts two people who are no longer friends in their parties too", async
   expect(names(await look(ben, his))).toEqual([]);
   expect(names(await look(cleo, theirs))).toEqual(["Olive"]);
   expect(await parties(ben)).toHaveLength(1);
+  // The link that Ben still has no longer leads there, and Olive has a new one.
+  expect(await ben.request("POST", `/invites/${hers.invite}/accept`)).toMatchObject({ status: 404, body: { error: "invite-invalid" } });
+  const { invite } = await look(olive, hers);
+  expect(invite).not.toBe(hers.invite);
+  expect((await cleo.request("GET", `/invites/${invite}`)).status).toBe(200);
 });
 
 it("E8: tells nobody who isn't in it that it is there", async () => {

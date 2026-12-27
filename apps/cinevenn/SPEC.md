@@ -88,7 +88,7 @@ Friends
   - One person can have 50 requests waiting for an answer.
 - **R10**: Opening a person's link shows whose it is and asks before connecting, because both people will then see each other's lists. Accepting connects both at once, and settles any request between them.
 - **R11**: A friend's page shows their Want and Seen lists and the movies both have seen. "Not interested" is private: only its owner ever sees it. So is an opinion (R26). The page can start a party.
-- **R12**: Either person can remove the other after a confirmation. Both lose access to each other's lists at once, and they are no longer in a party together: the one who started it stays, and in one that somebody else started, the person who removed the other leaves it.
+- **R12**: Either person can remove the other after a confirmation. Both lose access to each other's lists at once, and they are no longer in a party together: the one who started it stays, and in one that somebody else started, the person who removed the other leaves it. Such a party gets a new link, because both know the old one.
 
 Finding a movie
 - **R13**: On the Match page a person picks one or more friends. Matches are the movies that they and every picked friend have marked `want`. A mark is exclusive, so nobody in the group has seen a match.
@@ -103,7 +103,7 @@ Finding a movie
   - It holds up to 10 people, and one person can have 10 going that they started. Starting one while nobody has joined the last one opens that again, for another 24 hours.
 - **R28**: The deck of a party starts with what the others in it want, then deals movies that everyone in it is likely to enjoy. Each person's taste is worked out as in R25, and a movie counts as much as it does for the one who likes it least. The average counts a little as well, but never for a movie that somebody is unlikely to enjoy. A movie that anyone in it has seen or turned down is left out without saying so or why. What the others turned down counts in no other way, and the cards give no reason as soon as somebody else is in it. Marks made there are ordinary marks, saved to each person's own lists.
 - **R30**: When everyone in a party wants the same movie, all of them read "It's a match!" at once:
-  - Whoever swipes the party's deck or looks at its page sees it, with the movie, also when somebody else's swipe made the match. For that the page asks the API every 5 seconds, and less often once nothing has happened for a while or while the page is out of sight.
+  - Whoever swipes the party's deck or looks at its page sees it, with the movie, also when somebody else's swipe made the match. For that the page asks the API every 5 seconds, less often once nothing has happened for a while, and not at all while it is out of sight.
   - It never ends the swiping: one tap goes on with the deck, another opens the matches. Someone who doesn't tap anything can go on swiping as well.
   - Each match is announced once. The ones that were there before somebody joined are only on the party's page.
 
@@ -142,8 +142,8 @@ Look
 - An opinion is saved as a kind of mark of its own, beside `seen` and in its place, because a second entry for each movie would take the document over Firestore's limit for its index. For whoever asks the API, all four mean that the movie was seen.
 - A party is one document with the people in it and its invite code. It holds no marks, so ending it only deletes that document. One that is over counts as gone, and is deleted the next time somebody in it asks for their parties.
 - A username is a document of its own that says whose it is, because that is what makes sure in Firestore that no two people get the same one. The person's own document has it too. An entry that the person's own document doesn't confirm counts as free, so an account that was deleted by hand holds no username.
-- Requests are on the documents of both people, like friends. A request that was turned down goes from the one and stays on the other, which is how nobody can ask the same person over and over.
-- The page asks for a party's news instead of keeping a connection open, because Cloud Run charges for as long as one is open. That answer has only ids, so it reads one document for each person's name and marks and nothing about movies.
+- Requests are on the documents of both people, like friends. The one who turned a request down remembers whose it was, so that nobody can make it show again by taking it back and asking once more. That is forgotten when the two become friends, or when the one who turned it down asks the other.
+- The page asks for a party's news instead of keeping a connection open, because Cloud Run charges for as long as one is open. That answer has only ids, so it reads two documents for each person in it, their name and their marks, and nothing about movies.
 - The answers about taste are on the person's own document. They are the genres, and that the person was asked.
 - TMDB filters the popular movies itself: `/discover/movie` with the region `US`, the ways to watch `flatrate|free|ads|rent` and a release date up to today. Looking at its website with the same filters on 2026-12-26, the 20 most popular movies had none that was only in theaters. With `buy` added, they had one that had come to theaters the day before.
 - Where a movie can be watched changes often, so it is kept for at most a day. The page asks for it after the matches are on the screen, so a slow answer never holds them up.

@@ -48,6 +48,9 @@ it("R29, E28: gives a username to one person at a time", async () => {
   for (const username of ["ben", "BEN", "@Ben"]) expect(await cleo.request("PUT", "/me/username", { username })).toMatchObject(refused(409, "username-taken"));
   for (const username of ["", "be", "ben kay", "bén", "a/b", "..", "a".repeat(21)]) expect(await cleo.request("PUT", "/me/username", { username })).toMatchObject(refused(400, "bad-username"));
   expect((await me(cleo)).username).toBe("cleo_99");
+  // Firestore keeps names like this one for itself.
+  for (const username of ["__cleo__", "____", "cleo_99"]) expect(await cleo.ok("PUT", "/me/username", { username })).toEqual({ username });
+  expect(await olive.request("POST", "/requests", { username: "__nobody__" })).toMatchObject(refused(404, "not-found"));
   // Saving the same one again is no mistake.
   await cleo.ok("PUT", "/me/username", { username: "cleo_99" });
   // A new one frees the old one.
@@ -84,7 +87,7 @@ it("R29: connects two people once the one who was asked accepts", async () => {
   expect(await me(ben)).toMatchObject({ friends: [], requests: [known(olive, "olive")] });
   expect(await me(ben)).not.toHaveProperty("asked");
   // Until then neither sees anything of the other.
-  for (const [one, other] of [[olive, ben], [ben, olive]]) expect(await one.request("GET", `/friends/${other.id}`)).toMatchObject(refused(404, "not-found"));
+  for (const [one, other] of [[olive, ben], [ben, olive]] as const) expect(await one.request("GET", `/friends/${other.id}`)).toMatchObject(refused(404, "not-found"));
 
   // Whoever asked can't accept it themselves.
   expect(await olive.request("POST", `/requests/${ben.id}/accept`)).toMatchObject(refused(404, "not-found"));
@@ -129,6 +132,19 @@ it("R29: turns a request down without telling, and doesn't show it again", async
   expect(await ask(olive, "ben")).toMatchObject({ relation: "asked" });
   expect(await me(ben)).not.toHaveProperty("requests");
   expect(await ben.request("POST", `/requests/${olive.id}/accept`)).toMatchObject(refused(404, "not-found"));
+  // Taking it back and asking again doesn't either, and Olive doesn't learn why.
+  await drop(olive, ben);
+  expect(await me(olive)).not.toHaveProperty("asked");
+  expect(await ask(olive, "ben")).toMatchObject({ relation: "asked" });
+  expect(await me(olive)).toMatchObject({ asked: [known(ben, "ben")] });
+  expect(await me(ben)).not.toHaveProperty("requests");
+  // Ben can still change their mind.
+  await drop(olive, ben);
+  expect(await ask(ben, "olive")).toMatchObject({ relation: "asked" });
+  expect(await me(olive)).toMatchObject({ requests: [known(ben, "ben")] });
+  await drop(ben, olive);
+  await ask(olive, "ben");
+  expect(await me(ben)).toMatchObject({ requests: [known(olive, "olive")] });
 });
 
 it("R29, E29: takes a request back", async () => {

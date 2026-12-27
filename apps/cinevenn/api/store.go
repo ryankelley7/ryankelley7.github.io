@@ -19,7 +19,7 @@ import (
 //   - people/{uid}: a person's name, username, invite code, friends, requests to be friends, and favourite
 //     genres. Friends are on both people's lists. A request is on the lists of both too, until the one who
 //     was asked turns it down.
-//   - usernames/{username}: whose username it is. usernames.go says what that is for.
+//   - usernames/@{username}: whose username it is. usernames.go says what that is for.
 //   - marks/{uid}: all marks of one person, so that comparing people takes one read for each of them.
 //   - parties/{id}: who is in a party, and its invite code. Nobody's marks or friends are in it, so it can
 //     go without a trace.
@@ -58,6 +58,7 @@ type person struct {
 	Friends  []string  `firestore:"friends"`
 	Requests []string  `firestore:"requests"` // who asks them to be friends, the newest last
 	Sent     []string  `firestore:"sent"`     // whom they have asked, also those who turned it down
+	Declined []string  `firestore:"declined"` // whose requests they have turned down, which don't show again
 	Joined   time.Time `firestore:"joined"`
 	Genres   []int     `firestore:"genres"` // the ones they like best
 	Asked    bool      `firestore:"asked"`  // they have answered or skipped the questions about their taste
@@ -201,7 +202,7 @@ func (s *store) enter(tx *firestore.Transaction, uid string, into *party) error 
 	if len(into.Members) >= maxMembers {
 		return errPartyFull
 	}
-	return tx.Update(s.parties.Doc(into.ID), []firestore.Update{{Path: "members", Value: firestore.ArrayUnion(uid)}})
+	return tx.Update(s.parties.Doc(into.ID), []firestore.Update{{Path: "members", Value: firestore.ArrayUnion(uid)}, {Path: "joined", Value: true}})
 }
 
 // join makes an account. An invite code connects it with whoever's code that is, or takes it into a party.
@@ -244,12 +245,13 @@ func (s *store) join(ctx context.Context, uid, name, username, code string) (per
 	return me, err
 }
 
-// befriend puts the friend on this person's list, and takes any request between the two off it.
+// befriend puts the friend on this person's list, and forgets any request between the two.
 func (s *store) befriend(tx *firestore.Transaction, uid, friend string) error {
 	return tx.Update(s.people.Doc(uid), []firestore.Update{
 		{Path: "friends", Value: firestore.ArrayUnion(friend)},
 		{Path: "requests", Value: firestore.ArrayRemove(friend)},
 		{Path: "sent", Value: firestore.ArrayRemove(friend)},
+		{Path: "declined", Value: firestore.ArrayRemove(friend)},
 	})
 }
 
@@ -285,7 +287,7 @@ func (s *store) setTaste(ctx context.Context, uid string, genres []int) error {
 }
 
 // unfriend takes each of these people off the other's list, and one of them out of each party that both
-// are in. The other's account may be gone.
+// are in. That party gets another link, because both know the old one. The other's account may be gone.
 func (s *store) unfriend(ctx context.Context, uid, other string) error {
 	return s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		snap, err := existing(tx.Get(s.people.Doc(other)))
@@ -304,7 +306,7 @@ func (s *store) unfriend(ctx context.Context, uid, other string) error {
 			if shared.Host == uid {
 				goes = other
 			}
-			if err := tx.Update(s.parties.Doc(shared.ID), without(goes)); err != nil {
+			if err := tx.Update(s.parties.Doc(shared.ID), append(without(goes), firestore.Update{Path: "invite", Value: rand.Text()})); err != nil {
 				return err
 			}
 		}
