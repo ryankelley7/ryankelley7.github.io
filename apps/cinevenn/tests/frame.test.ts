@@ -71,8 +71,40 @@ describe("signing in", () => {
     // An emoji counts as one character, as it does for the API.
     await type(page, "Your name", "🎬".repeat(15));
     await press(page, "Join CineVenn");
-    await shows(page, "Movie 01");
+    await reads(page, "Which genres do you like?");
     expect(app.api.people).toHaveLength(2);
+  });
+
+  it("R3, R29: makes a username from the name, until they type one themselves", async () => {
+    app.api.join("Someone").username = "nora";
+    const page = await app.open();
+    await signIn(page, "new@example.com");
+    const username = () => find(page, "textbox", "Your username").map((field) => (field as HTMLInputElement).value).wait();
+    expect(await username()).toBe("new");
+    await type(page, "Your name", "Nora O'Neil");
+    expect(await username()).toBe("noraoneil");
+    await type(page, "Your username", "Nora");
+    await type(page, "Your name", "Nora");
+    expect(await username()).toBe("Nora");
+    await press(page, "Join CineVenn");
+    await reads(page, "Somebody else has this username. Try another one.", ALERT);
+    expect(await page.evaluate(() => document.activeElement?.id.startsWith("username"))).toBe(true);
+    await type(page, "Your username", "n");
+    await press(page, "Join CineVenn");
+    await reads(page, "A username has 3 to 20 letters from a to z, digits or underscores.", ALERT);
+    await type(page, "Your username", "@Nora_99");
+    await press(page, "Join CineVenn");
+    await reads(page, "Which genres do you like?");
+    expect(app.api.people.at(-1)).toMatchObject({ name: "Nora", username: "nora_99" });
+  });
+
+  it("R3: finds another username by itself when the one from the name is taken", async () => {
+    app.api.join("Someone").username = "new";
+    const page = await app.open();
+    await signIn(page, "new@example.com");
+    await press(page, "Join CineVenn");
+    await reads(page, "Which genres do you like?");
+    expect(app.api.people.at(-1)?.username).toMatch(/^new\d{2,4}$/);
   });
 
   it("R3: lets someone in who had joined already, and only didn't get the answer", async () => {
@@ -144,7 +176,7 @@ describe("signing in", () => {
     const olive = app.api.join("Olive");
     const page = await app.open();
     await signIn(page, "new@example.com");
-    await reads(page, "You need an invite link");
+    await reads(page, "Choose your name, and start swiping.");
     joined("New", olive);
     await open(page, "#/friends");
     await find(page, "button", "Replace link").wait();
@@ -196,13 +228,13 @@ describe("signing in", () => {
     await open(page, `#/invite/${olive.invite}`);
     await expect.poll(() => app.api.requests.at(-1)).toBe(`GET /invites/${olive.invite}`);
     await open(page, "#/swipe");
-    await reads(page, "You need an invite link");
+    await reads(page, "Choose your name, and start swiping.");
     await open(page, `#/invite/${olive.invite}`);
     await type(page, "Your name", "Nora");
     late();
     await page.waitForNetworkIdle({ idleTime: 100 });
     await press(page, "Join CineVenn");
-    await shows(page, "Movie 01");
+    await reads(page, "Which genres do you like?");
     expect(app.api.people.at(-1)?.name).toBe("Nora");
   });
 
@@ -210,7 +242,7 @@ describe("signing in", () => {
     const olive = app.api.join("Olive");
     const page = await app.open();
     await signIn(page, "stranger@example.com");
-    await reads(page, "You need an invite link");
+    await reads(page, "Choose your name, and start swiping.");
     await reads(page, "Signed in as stranger@example.com");
     expect(app.api.people).toHaveLength(1);
     await press(page, "Sign out");
@@ -717,12 +749,40 @@ describe("the controls", () => {
       expect((await sizes(page)).length, hash).toBeGreaterThanOrEqual(controls);
     };
     await check("#/swipe", "Movie 39", 13);
+    await press(page, "Seen");
+    await check("#/swipe", "How was it?", 16);
+    await press(page, "Undo");
+    await shows(page, "Movie 39");
+    app.api.mark(olive, "liked", 38);
     await check("#/movies", "Show 5 more", 100);
+    await page.locator(".chips ::-p-text(Seen)").click();
+    await check("#/movies", "Liked it", 16);
+    await check("#/taste", "Which genres do you like?", 11);
+    await press(page, "Next");
+    await check("#/taste", "4 movies to go", 11);
     await check("#/friends", "Invite a friend", 11);
     await check("#/friends/ben", "Remove Ben", 11);
     await check("#/match", "Who is watching", 8);
     await find(page, "checkbox", "Ben").click();
     await check("#/match", "Stream: Streamly", 9);
+    const [party, bens] = [app.api.start(olive, ben, cleo), app.api.start(ben)];
+    await check(`#/party/${party.id}`, "Add friend", 12);
+    await go(page, "Swipe together");
+    await check("#/swipe", "Just me", 14);
+    app.api.mark(ben, "want", 39);
+    app.api.mark(cleo, "want", 39);
+    await press(page, "Want to watch");
+    // It grows to its full size as it opens.
+    await page.waitForFunction(() => document.querySelector(".match-box")?.getAnimations().every(({ playState }) => playState === "finished"));
+    await check("#/swipe", "It's a match!", 16);
+    await press(page, "Just me");
+    await check(`#/invite/${bens.invite}`, "Join the party", 9);
+    await check("#/match", "Party with Ben", 10);
+    app.api.ask(app.api.join("Dana"), olive);
+    olive.username = "olive";
+    await check("#/friends", "Friend requests", 15);
+    await press(page, "Change");
+    await check("#/friends", "Friends can no longer add you with the old one.", 17);
     await check(`#/invite/${cleo.invite}`, "Connect with Cleo?", 9);
     await check(`#/invite/${olive.invite}`, "This is your own invite link", 8);
     await check("#/invite/OLD", "no longer works", 8);
@@ -741,7 +801,8 @@ describe("the controls", () => {
     await press(page, "Skip");
     await check("#/swipe", "You have been through every Western movie.", 13);
     await page.select("select", "");
-    await check("#/swipe", "Movie 39", 13);
+    // Olive wants the one before it since the party.
+    await check("#/swipe", "Movie 36", 13);
     await press(page, "Seen");
     await check("#/swipe", "could not be marked", 15);
     app.api.break("GET /marks", NO_MOVIE_DATA);

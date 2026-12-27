@@ -273,6 +273,122 @@ describe("a description", () => {
   });
 });
 
+describe("the question after Seen", () => {
+  const strip = ".verdict";
+  const asks = (page: Page) => page.waitForFunction(() => document.querySelector<HTMLElement>(".verdict")?.hidden === false);
+  const isOver = (page: Page) => page.waitForFunction(() => document.querySelector<HTMLElement>(".verdict")?.hidden);
+
+  it("R26: comes while the next card is there already, and saves the answer", async () => {
+    const { page, olive } = await swiping();
+    expect(await count(page, "group", "How was it?")).toBe(0);
+    await press(page, "Seen");
+    await shows(page, "Movie 02");
+    await reads(page, "Movie 01 How was it?", strip);
+    // Whoever can't see it hears about the next card and the question.
+    await reads(page, "Now showing Movie 02. How was Movie 01?", '[role="status"]');
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen" });
+    await press(page, "Disliked it");
+    await isOver(page);
+    // Whoever can't see that the question is gone hears it, and the keys go on.
+    await reads(page, "Movie 01: Disliked it", '[role="status"]');
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "disliked" });
+    expect(await card(page)).toBe("Movie 02");
+    await page.keyboard.press("ArrowUp");
+    await reads(page, "Movie 02 How was it?", strip);
+    await press(page, "Neutral");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "disliked", 2: "neutral" });
+    await press(page, "Undo");
+    await shows(page, "Movie 02");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "disliked" });
+  });
+
+  it("R26: never stands in the way, and goes with the next mark or skip", async () => {
+    const { page, olive } = await swiping();
+    await press(page, "Seen");
+    await asks(page);
+    await page.keyboard.press("ArrowRight");
+    await shows(page, "Movie 03");
+    await isOver(page);
+    await press(page, "Seen");
+    await asks(page);
+    await press(page, "Skip");
+    await isOver(page);
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen", 2: "want", 3: "seen" });
+  });
+
+  it("R26: can be closed, which leaves the movie at seen and the genres free", async () => {
+    const { page, olive } = await swiping();
+    await press(page, "Seen");
+    await asks(page);
+    await find(page, "button", "Close the question").map((button) => (button as HTMLElement).focus()).wait();
+    await page.keyboard.press("Enter");
+    await isOver(page);
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Swipe");
+    expect(app.api.marksOf(olive)).toEqual({ 1: "seen" });
+    // Undo still takes the mark back.
+    await press(page, "Undo");
+    await shows(page, "Movie 01");
+    await isOver(page);
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({});
+  });
+
+  it.each([
+    [320, 568],
+    [667, 331],
+    [1280, 720],
+  ])("E7, R26: covers no word when that was the last movie, on a screen of %i by %i", async (width, height) => {
+    const { page } = await swiping({ width, height });
+    await page.select("select", "37");
+    await shows(page, "Movie 40");
+    await press(page, "Seen");
+    await reads(page, "You have been through every Western movie.");
+    await asks(page);
+    await page.waitForFunction(() => !document.querySelector(".leaving"));
+    const [question, ...others] = await page.$$eval(".verdict, .stage p, .stage button, select", (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect).sort((one, two) => two.height - one.height));
+    expect(others).toHaveLength(3);
+    for (const other of others) expect(other.top >= (question as DOMRect).bottom || other.bottom <= (question as DOMRect).top || other.left >= (question as DOMRect).right).toBe(true);
+  });
+
+  it.each([
+    [375, 667],
+    [320, 568],
+    [667, 331],
+    [1280, 720],
+  ])("R18, R26: leaves the next card's title and every button of the card free on a screen of %i by %i", async (width, height) => {
+    const { page, olive } = await swiping({ width, height });
+    await press(page, "Seen");
+    await asks(page);
+    const place = (selector: string) => page.$$eval(selector, (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
+    const [[question], buttons, others] = (await Promise.all([strip, ".verdict button", "article h2, .action"].map(place))) as [[DOMRect], DOMRect[], DOMRect[]];
+    expect(others).toHaveLength(6);
+    for (const other of others) expect(other.top >= question.bottom || other.bottom <= question.top || other.left >= question.right).toBe(true);
+    for (const button of buttons) {
+      expect(button.height).toBeGreaterThan(43.9);
+      expect(button.left).toBeGreaterThanOrEqual(question.left);
+      expect(button.right).toBeLessThanOrEqual(question.right);
+    }
+    expect(question.left).toBeGreaterThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    // It stays where it is while a button has the focus, so that a tap arrives.
+    await find(page, "button", "Neutral").map((button) => (button as HTMLElement).focus()).wait();
+    expect((await place(strip))[0]).toEqual(question);
+    await press(page, "Neutral");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "neutral" });
+  });
+});
+
+it("R25: a card says which of the person's own movies it comes from", async () => {
+  app.api.because.set(1, { title: "Movie 30", mark: "liked" });
+  app.api.because.set(2, { title: "Movie 31", mark: "want" });
+  const { page } = await swiping();
+  await reads(page, "Because you liked Movie 30", "article");
+  await press(page, "Skip");
+  await reads(page, "Because you want to watch Movie 31", "article");
+  await press(page, "Skip");
+  await shows(page, "Movie 03");
+  expect(await textOf(page, "article")).not.toContain("Because");
+});
+
 describe("a mark that can't be saved", () => {
   it("E1: is reported on the next page too, and saved on request", async () => {
     const { page, olive } = await swiping();

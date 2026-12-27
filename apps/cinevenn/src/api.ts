@@ -12,25 +12,71 @@ export interface Movie {
   overview: string;
   rating: number;
 }
-export type Mark = "want" | "seen" | "no";
+/** A movie in the deck. */
+export interface Card extends Movie {
+  /** The movie of the person's own that this one comes from. */
+  because?: { title: string; mark: "liked" | "want" };
+}
+/** The three marks, which are also the person's lists. */
+export type Kind = "want" | "seen" | "no";
+/** What someone thought of a movie that they have seen. It is saved in the place of "seen". */
+export type Opinion = "liked" | "neutral" | "disliked";
+/** The word that a mark is saved under. */
+export type Mark = Kind | Opinion;
+export const OPINIONS: readonly Opinion[] = ["liked", "neutral", "disliked"];
+export const opinionOf = (mark: Mark | null | undefined): Opinion | undefined => OPINIONS.find((opinion) => opinion === mark);
+/** The list that a movie with this mark is in. */
+export const kindOf = (mark: Mark): Kind => (opinionOf(mark) ? "seen" : (mark as Kind));
+
 export interface Named {
   id: string;
   name: string;
 }
-export interface Me extends Named {
+/** Someone with the username that friends find them by, once they have chosen one. */
+export interface Known extends Named {
+  username?: string;
+}
+export interface Me extends Known {
   invite: string;
   friends: Named[];
+  /** Who asks them to be friends, the newest first. */
+  requests?: Known[];
+  /** Whom they have asked. */
+  asked?: Known[];
+  /** Missing until they have answered or skipped the questions about their taste. */
+  taste?: { genres: number[] };
 }
 export interface Invite extends Named {
   relation: "none" | "self" | "friend";
+  /** The party that the link is for, if it is for one. */
+  party?: { id: string; joined: boolean };
+}
+/** People who look for a movie together, as one of them sees it. */
+export interface Party {
+  id: string;
+  host: Known;
+  /** Everyone in it but the person, by name. */
+  others: Known[];
+  /** When it ends, as an ISO time. */
+  ends: string;
+  /** The code in its link, only for whoever started it. */
+  invite?: string;
+}
+/** What changes in a party while people swipe. */
+export interface PartyNews {
+  others: Known[];
+  /** The movies that they all want. */
+  matches: number[];
 }
 export interface Friend extends Named {
   want: Movie[];
   seen: Movie[];
   bothSeen: Movie[];
 }
-export type Lists = Record<Mark, Movie[]>;
-export type Found = Movie & { mark: Mark | null };
+/** One of the person's own movies. */
+export type Judged = Movie & { opinion?: Opinion | undefined };
+export type Lists = Record<Kind, Judged[]>;
+export type Found = Judged & { mark: Kind | null };
 export interface Genre {
   id: number;
   name: string;

@@ -1,6 +1,6 @@
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
-import { count, find, go, lacks, press, reads, shows, textOf, titles, useBrowser } from "./browser";
+import { count, find, go, lacks, press, reads, shows, textOf, titles, type, useBrowser } from "./browser";
 import { DOWN, type Failure, LOST, NO_MOVIE_DATA, type Person } from "./fake-api";
 
 const app = useBrowser();
@@ -134,6 +134,187 @@ describe("the invite link", () => {
     const page = await app.open({ as: app.api.join("Olive"), hash: "#/friends", first: () => void Reflect.deleteProperty(Navigator.prototype, "share") });
     await find(page, "button", "Copy link").wait();
     expect(await count(page, "button", "Share link")).toBe(0);
+  });
+});
+
+describe("adding one by username", () => {
+  const field = "Your friend's username";
+  const rows = (page: Page, name: string) => page.$$eval(`ul[aria-label="${name}"] li`, (all) => all.map((row) => (row as HTMLElement).innerText.replaceAll("\n", " | ")));
+  const STATUS = 'form [role="status"]';
+  function two() {
+    const [olive, ben] = [app.api.join("Olive"), app.api.join("Ben")];
+    olive.username = "olive";
+    ben.username = "ben_99";
+    return { olive, ben };
+  }
+
+  it("R29: sends a request, which can be taken back", async () => {
+    const { olive, ben } = two();
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await type(page, field, " @Ben_99");
+    await page.keyboard.press("Enter");
+    await reads(page, "Ben has your request. You are friends once they accept it.", STATUS);
+    expect(await rows(page, "Waiting for an answer")).toEqual(["Ben | @ben_99 | Take back"]);
+    expect([...ben.requests]).toEqual([olive.id]);
+    expect(await find(page, "textbox", field).map((input) => (input as HTMLInputElement).value).wait()).toBe("");
+    await press(page, "Take back");
+    await lacks(page, "Waiting for an answer");
+    expect(ben.requests.size).toBe(0);
+    // The button is gone, and the keys go on from the top.
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
+  });
+
+  it("R29: shows who asks, on the page and in the bar, and connects the two on accepting", async () => {
+    const { olive, ben } = two();
+    app.api.ask(ben, olive);
+    app.api.ask(app.api.join("Cleo"), olive);
+    const page = await app.open({ as: olive });
+    await go(page, "Friends 2 requests");
+    await reads(page, "Friend requests");
+    expect(await rows(page, "Friend requests")).toEqual(["Cleo | Accept | No thanks", "Ben | @ben_99 | Accept | No thanks"]);
+    await page.locator('ul[aria-label="Friend requests"] li:last-child button').click();
+    await reads(page, "You and Ben are friends now.", STATUS);
+    expect(await rows(page, "Your friends")).toEqual(["Ben"]);
+    expect([...ben.friends]).toEqual([olive.id]);
+    await find(page, "link", "Friends 1 request").wait();
+    await press(page, "No thanks");
+    await lacks(page, "Friend requests");
+    await find(page, "link", "Friends").wait();
+    expect([olive.requests.size, olive.friends.size]).toEqual([0, 1]);
+  });
+
+  it("R29: connects two people who ask each other", async () => {
+    const { olive, ben } = two();
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await find(page, "textbox", field).wait();
+    app.api.ask(ben, olive);
+    await type(page, field, "ben_99");
+    await press(page, "Send request");
+    await reads(page, "Ben had asked you too, so you are friends now.", STATUS);
+    expect(await rows(page, "Your friends")).toEqual(["Ben"]);
+  });
+
+  it("E28: says who can't be asked, and why", async () => {
+    const { olive, ben } = two();
+    app.api.connect(olive, app.api.join("Cleo"));
+    Object.assign(app.api.people.at(-1) as Person, { username: "cleo" });
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    for (const [username, words] of [["", "Type the username of a friend."], ["b", "Nobody on CineVenn is called @b."], ["bén", "Nobody on CineVenn is called @bén."], ["benny", "Nobody on CineVenn is called @benny. Check how it is spelled."], ["olive", "This is your own username."]] as const) {
+      await type(page, field, username);
+      await press(page, "Send request");
+      await reads(page, words, 'form [role="alert"]');
+    }
+    await type(page, field, "cleo");
+    await press(page, "Send request");
+    await reads(page, "Cleo is your friend already.", STATUS);
+    expect(await page.$('[role="alert"]')).toBeNull();
+    app.api.break("POST /requests", { status: 409, error: "too-many-requests" });
+    await type(page, field, "ben_99");
+    await press(page, "Send request");
+    await reads(page, "50 people haven't answered your requests yet", 'form [role="alert"]');
+    // What was typed stays.
+    expect(await find(page, "textbox", field).map((input) => (input as HTMLInputElement).value).wait()).toBe("ben_99");
+    expect(ben.requests.size).toBe(0);
+  });
+
+  it("E29: says when a request that is accepted was taken back", async () => {
+    const { olive, ben } = two();
+    app.api.ask(ben, olive);
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await find(page, "button", "Accept").wait();
+    olive.requests.clear();
+    ben.asked.clear();
+    await press(page, "Accept");
+    await reads(page, "Ben has taken their request back.", STATUS);
+    expect(await count(page, "button", "Accept")).toBe(0);
+    expect(olive.friends.size).toBe(0);
+  });
+
+  it("E1: says when an answer can't be saved, and does it on request", async () => {
+    const { olive, ben } = two();
+    app.api.ask(ben, olive);
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    app.api.break("POST /requests", DOWN);
+    await press(page, "Accept");
+    await reads(page, "You and Ben could not be connected.", ".troubles");
+    app.api.mend();
+    await press(page, "Try again");
+    await page.waitForSelector('ul[aria-label="Your friends"]');
+    expect(await rows(page, "Your friends")).toEqual(["Ben"]);
+    app.api.ask(app.api.join("Cleo"), olive);
+    await go(page, "Swipe");
+    await go(page, "Friends");
+    app.api.break("DELETE /requests", DOWN);
+    await press(page, "No thanks");
+    await reads(page, "The request of Cleo could not be turned down.", ".troubles");
+    app.api.mend();
+    await press(page, "Try again");
+    await lacks(page, "Friend requests");
+  });
+
+  it("R29: hears of a request when the page comes back into sight", async () => {
+    const { olive, ben } = two();
+    const page = await app.open({ as: olive });
+    await shows(page, "Movie 01");
+    app.api.ask(ben, olive);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await find(page, "link", "Friends 1 request").wait();
+    // A request that was taken back goes as well.
+    olive.requests.clear();
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await find(page, "link", "Friends").wait();
+    await shows(page, "Movie 01");
+  });
+});
+
+describe("the person's own username", () => {
+  const own = "Your username";
+
+  it("R29: is chosen by somebody who has none yet, and is never one that is taken", async () => {
+    app.api.join("Ben").username = "ben";
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await reads(page, "Choose one, so that friends can add you with it.");
+    for (const [username, words] of [["ol", "A username has 3 to 20 letters"], ["Ben", "Somebody else has this username."]] as const) {
+      await type(page, own, username);
+      await press(page, "Save");
+      await reads(page, words, '[role="alert"]');
+    }
+    await type(page, own, "@Olive");
+    await press(page, "Save");
+    await reads(page, "Friends can add you as @olive.");
+    expect(olive.username).toBe("olive");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Change");
+  });
+
+  it("R29: can be changed, or left as it is", async () => {
+    const olive = app.api.join("Olive");
+    olive.username = "olive";
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await press(page, "Change");
+    await type(page, own, "olivia");
+    await press(page, "Cancel");
+    await reads(page, "Friends can add you as @olive.");
+    await press(page, "Change");
+    await type(page, own, "olivia");
+    // What is typed stays when there is news.
+    app.api.join("Ben", olive);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await reads(page, "Ben");
+    expect(await find(page, "textbox", own).map((input) => (input as HTMLInputElement).value).wait()).toBe("olivia");
+    await press(page, "Save");
+    await reads(page, "Friends can add you as @olivia.");
+    expect(olive.username).toBe("olivia");
+  });
+
+  it("R29: shows when it was chosen on another device", async () => {
+    const olive = app.api.join("Olive");
+    const page = await app.open({ as: olive, hash: "#/friends" });
+    await find(page, "textbox", own).wait();
+    olive.username = "olive";
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await reads(page, "Friends can add you as @olive.");
+    expect(await count(page, "textbox", own)).toBe(0);
   });
 });
 
@@ -714,7 +895,7 @@ describe("an opened invite link", () => {
     await reads(tab, "Ben invited you");
     await page.bringToFront();
     await press(page, "Join CineVenn");
-    await shows(page, "Movie 01");
+    await reads(page, "Which genres do you like?");
     await tab.bringToFront();
     await press(tab, "Join CineVenn");
     await reads(tab, "Connect with Ben?");

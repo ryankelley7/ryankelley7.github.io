@@ -3,6 +3,7 @@ import { confirmed } from "../dialog";
 import { busy, el, put } from "../dom";
 import { longList, movieRow } from "../movie";
 import { fill } from "../notices";
+import { startBox } from "../parties";
 import type { Session, View } from "../session";
 
 type List = "want" | "seen" | "bothSeen";
@@ -40,12 +41,12 @@ export function friendPage(session: Session, id: string): View {
     choose(list);
     const button = el("button", { type: "button", class: "button", onclick: () => void remove() }, `Remove ${name}`);
     async function remove(): Promise<void> {
-      const sure = await confirmed(page, { title: `Remove ${name}?`, words: "You two can no longer see each other's lists or find a match together. Whoever still has the other's invite link can connect you again. To prevent that, press Replace link on the Friends page.", action: `Remove ${name}` });
+      const sure = await confirmed(page, { title: `Remove ${name}?`, words: "You two can no longer see each other's lists or find a match together, and are no longer in a party together. Whoever still has the other's invite link can connect you again. To prevent that, press Replace link on the Friends page.", action: `Remove ${name}` });
       if (!sure) return;
       removing = true;
       await busy(button, () => session.remove(friend));
     }
-    put(part, el("div", { class: "chips", role: "group", "aria-label": `${name}'s lists` }, ...chips), listed, el("div", { class: "buttons end" }, button));
+    put(part, startBox(session), el("div", { class: "chips", role: "group", "aria-label": `${name}'s lists` }, ...chips), listed, el("div", { class: "buttons end" }, button));
   }
 
   function gone(): void {

@@ -120,6 +120,25 @@ main {
   outline-offset: -4px;
 }
 
+/* How many people ask to be friends */
+.badge {
+  position: absolute;
+  top: 0.25rem;
+  left: calc(50% + 0.375rem);
+  min-width: 1.125rem;
+  padding: 0 0.3125rem;
+  border-radius: 1rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  line-height: 1.125rem;
+  text-align: center;
+}
+
+.badge:empty {
+  display: none;
+}
+
 .icon {
   display: block;
   flex: none;
@@ -308,6 +327,29 @@ form.buttons {
   margin-top: 0.5rem;
 }
 
+.join > .small + label {
+  margin-top: 0.75rem;
+}
+
+/* Where an error goes. A field counts as empty too, so it can't go by that alone. */
+.join > div:empty,
+.join > p:empty {
+  display: none;
+}
+
+/* A field with its button beside it, or below it where that doesn't fit */
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.field-row .field {
+  flex: 1 1 11rem;
+  width: auto;
+  min-width: 0;
+}
+
 /* Lists of movies */
 
 .movies {
@@ -380,11 +422,50 @@ form.buttons {
   stroke-width: 3;
 }
 
-/* The three marks of a movie in a list */
+/* The three marks of a movie in a list, and what the person thought of it */
 
-.marks {
+.marked {
   display: flex;
+  flex-direction: column;
   grid-column: 1 / -1;
+  gap: 0.375rem;
+}
+
+.marks,
+.opinions {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.opinion {
+  display: flex;
+  flex: auto;
+  gap: 0.25rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.25rem;
+  border: 1px solid var(--clear);
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.opinion .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.opinion[aria-pressed='true'] {
+  border-color: var(--seen);
+  background: var(--seen-bg);
+  color: var(--seen);
+  font-weight: 600;
 }
 
 .mark {
@@ -436,7 +517,7 @@ form.buttons {
   color: var(--no);
 }
 
-.saving .marks {
+.saving .marked {
   opacity: 0.55;
 }
 
@@ -464,12 +545,37 @@ form.buttons {
   text-decoration: none;
 }
 
+.people a > span {
+  padding-block: 0.625rem;
+}
+
+.people .small {
+  display: block;
+  font-weight: 400;
+}
+
 .people a::after {
   margin-left: auto;
   padding-left: 0.75rem;
   color: var(--muted);
   font-weight: 400;
   content: '›' / '';
+}
+
+/* Somebody with something to do about them */
+.person {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.people .person {
+  min-height: 3.75rem;
+  padding-block: 0.5rem;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 600;
 }
 
 .back {
@@ -488,6 +594,42 @@ form.buttons {
 
 .invite-link .field {
   text-overflow: ellipsis;
+}
+
+/* The questions about taste */
+
+/* The movie and its answers fit a phone's screen, so that nobody has to scroll between them. */
+.asked {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+.asked .poster-card {
+  position: relative;
+  flex: none;
+  width: auto;
+  height: clamp(9rem, 100svh - 30rem, 16rem);
+  padding: 0;
+  border: 3px solid var(--gold);
+  border-radius: 0.5rem;
+  aspect-ratio: 2 / 3;
+  place-items: center;
+}
+
+.asked-text {
+  min-width: 0;
+}
+
+.answers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+.button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* Match */
@@ -563,6 +705,54 @@ form.buttons {
   align-self: stretch;
   padding-left: 0.875rem;
   border-left: 2px dashed var(--edge);
+}
+
+/* The news of a match, a ticket that lies on the page until somebody takes it */
+.match-box {
+  position: relative;
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  gap: 0.5rem 0.875rem;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 0.75rem;
+  border: 2px solid var(--gold);
+  border-radius: 0.5rem;
+  background: var(--ticket);
+  box-shadow: 0 0 1.5rem var(--glow);
+  color: var(--text);
+  animation: match-in 0.35s ease-out;
+}
+
+.match-text {
+  align-self: center;
+}
+
+.match-text p {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.match-box .buttons {
+  grid-column: 1 / -1;
+}
+
+.match-box .button {
+  flex: 1 1 auto;
+}
+
+@keyframes match-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85) rotate(-2deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .match-box {
+    animation: none;
+  }
 }
 
 /* Windows over the page */
@@ -647,6 +837,11 @@ form.buttons {
     color: var(--text);
   }
 
+  .badge {
+    position: static;
+    font-size: 0.8125rem;
+  }
+
   .bar a[aria-current]::before {
     top: auto;
     bottom: -1px;
@@ -668,7 +863,7 @@ form.buttons {
     align-items: center;
   }
 
-  .marks {
+  .marked {
     grid-column: 3;
   }
 }
@@ -690,6 +885,8 @@ form.buttons {
 
 /* A device that forces its own colours leaves out backgrounds, so what is chosen needs another sign. */
 @media (forced-colors: active) {
+  .action[aria-pressed='true'],
+  .opinion[aria-pressed='true'],
   .mark[aria-pressed='true'] {
     background: Highlight;
     color: HighlightText;

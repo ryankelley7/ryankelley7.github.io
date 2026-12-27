@@ -22,11 +22,17 @@ export function put(element: Element, ...children: Child[]): void {
   element.replaceChildren(...children.filter((child) => typeof child === "string" || child instanceof Node));
 }
 
-/** The same for a part that is drawn again. A control that has the focus keeps it when its id is there again. */
+/** The same for a part that is drawn again. A control that has the focus keeps it when it is there again, or another one with its id. */
 export function redraw(element: Element, ...children: Child[]): void {
-  const focused = document.activeElement?.id;
+  const focused = document.activeElement as HTMLElement | null;
   put(element, ...children);
-  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  const now = focused?.isConnected ? focused : focused?.id && document.getElementById(focused.id);
+  if (now) now.focus({ preventScroll: true });
+}
+
+/** Gives this the focus when whatever had it is gone from the page, so that the keys go on from here. */
+export function land(element: HTMLElement): void {
+  if (!document.activeElement || document.activeElement === document.body) element.focus({ preventScroll: true });
 }
 
 /** Does something that takes a while. Until then the button can't be pressed again, which shows on it. */

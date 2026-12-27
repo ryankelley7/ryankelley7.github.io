@@ -75,6 +75,8 @@ it("R21, R3: signs in at once in the browser that asked, and the tab that asked 
   expect(await kept(asked)).toEqual(["cinevenn-signed-in"]);
   await type(asked, "Your name", "Olive");
   await press(asked, "Join CineVenn");
+  await reads(asked, "Which genres do you like?");
+  await press(asked, "Skip");
   await shows(asked, "Movie 01");
 });
 
@@ -92,7 +94,7 @@ it("R21, E5, E14: asks for the address in another browser, and keeps the invite"
   expect(await address(page)).toBe(`${origin}/cinevenn/${invited(olive)}`);
   await type(page, "Your name", "Ben");
   await press(page, "Join CineVenn");
-  await shows(page, "Movie 01");
+  await reads(page, "Which genres do you like?");
   await go(page, "Friends");
   await reads(page, "Olive");
 });
@@ -178,7 +180,7 @@ it("E9: goes on in the tab where the sign-in expired, also when the account's si
   await reads(page, "Sign in again");
   refusing = false;
   const opened = await openIn(phone, await askFor(page, OWNER));
-  await shows(opened, "Movie 01");
+  await reads(opened, "Which genres do you like?");
   await page.bringToFront();
   await reads(page, "Movie 21");
   expect(await textOf(page)).not.toContain("Sign in again");
@@ -225,6 +227,6 @@ it("E20, R3: drops the Google account and the name that someone else gave the ac
   expect(await find(page, "textbox", "Your name").map((field) => (field as HTMLInputElement).value).wait()).toBe("");
   await type(page, "Your name", "Ben");
   await press(page, "Join CineVenn");
-  await shows(page, "Movie 01");
+  await reads(page, "Which genres do you like?");
   expect(await call<Me>(api, await googleToken("mallory@example.com"), "GET", "/me")).toMatchObject({ status: 403, body: { error: "invite-needed" } });
 });

@@ -19,16 +19,172 @@
 .swipe {
   --gutter: 1rem;
 
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   padding-block: 0.5rem;
 }
 
+.genre {
+  position: relative;
+}
+
 /* The line around it would be half behind the header's hem. */
-.genre:focus-within {
+.genre select:focus,
+.company:focus-within {
   position: relative;
   z-index: 5;
+}
+
+/* Whom the deck is for */
+.company {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+
+.company-names {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.company-names > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The news of a match lies on the top of the poster, so that the genres stay free and the card can still be
+   swiped. It takes no room of its own, not even the gap that it adds. */
+.swipe .match-spot {
+  position: relative;
+  z-index: 7;
+  height: 0;
+  margin-top: -0.5rem;
+}
+
+.swipe .match-box {
+  position: absolute;
+  inset: 0.25rem 0.25rem auto;
+}
+
+/* Below the question about a movie that was seen, when that shows too. On a wide, low screen that is further down. */
+@media (height >= 30rem) or (width < 35rem) {
+  .genre:has(.verdict:not([hidden])) + .match-spot .match-box {
+    top: 2.75rem;
+  }
+}
+
+/* On a small or a sideways phone the title of the movie below stays free only without the poster. */
+@media (height < 38rem) {
+  .swipe .match-box .poster {
+    display: none;
+  }
+
+  .swipe .match-text {
+    grid-column: 1 / -1;
+  }
+
+  .swipe .match-box .buttons {
+    gap: 0.25rem;
+  }
+
+  .swipe .match-box .button {
+    padding-inline: 0.375rem;
+  }
+}
+
+/* There it needs the place of the genres as well. */
+@media (height < 38rem) and (width < 35rem) {
+  .swipe .match-box {
+    top: -3rem;
+  }
+}
+
+.company .button {
+  flex: none;
+}
+
+/* The question about a movie that was just marked as seen lies over the genres and the top of the next
+   card's poster, so that nothing moves and the card stays free to swipe. */
+.verdict {
+  position: absolute;
+  z-index: 6;
+  top: -0.125rem;
+  right: -0.25rem;
+  left: -0.25rem;
+  display: grid;
+  grid-template-columns: repeat(3, auto) 44px;
+  gap: 0.25rem;
+  padding: 0.5rem 0.5rem 0.375rem;
+  border: 2px solid var(--gold);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+
+.verdict-about {
+  overflow: hidden;
+  grid-column: 1 / -1;
+  padding-inline: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.verdict .opinion {
+  border-color: var(--edge);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.opinion-liked .icon,
+.action-liked .icon {
+  color: var(--accent);
+}
+
+.opinion-neutral .icon {
+  color: var(--seen);
+}
+
+.opinion-disliked .icon,
+.action-disliked .icon {
+  color: var(--no);
+}
+
+.verdict .verdict-close {
+  border-color: var(--clear);
+}
+
+/* Without a card there is nothing that has to stay in its place, only words that have to be read. */
+.bare .verdict {
+  position: static;
+  margin: 0.5rem 0 0;
+}
+
+@media (width < 23.5rem) {
+  .verdict .opinion {
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.1;
+  }
+}
+
+/* While the next card moves, its stamp says what is about to happen. */
+.swipe:has(.held) .match-spot,
+.swipe:has(.held) .verdict {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .stage {
@@ -88,6 +244,17 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.because {
+  overflow: hidden;
+  margin-top: 0.125rem;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .overview-box {
@@ -317,6 +484,11 @@
   cursor: default;
 }
 
+.action[aria-pressed='true'] {
+  border-color: var(--seen);
+  background: var(--seen-bg);
+}
+
 .keys-hint {
   display: none;
 }
@@ -353,6 +525,10 @@
 
     .overview {
       -webkit-line-clamp: 1;
+    }
+
+    .because {
+      display: none;
     }
 
     /* There is no room for it beside the title. It shows again once there is. */
@@ -429,32 +605,83 @@
 
   .swipe {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) 15rem;
     gap: 0.5rem 0.75rem;
   }
 
   .stage {
-    grid-row: 1 / 3;
+    grid-row: 1 / 4;
     grid-column: 1;
   }
 
-  .genre {
+  .company {
+    grid-row: 1;
     grid-column: 2;
   }
 
+  .genre {
+    position: static;
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  /* Beside the card there is no room for it, so it lies over the description. */
+  .verdict {
+    top: auto;
+    right: 16.5rem;
+    bottom: 0.25rem;
+    left: 1rem;
+  }
+
+  .bare .verdict {
+    position: absolute;
+    margin: 0;
+  }
+
+  /* So does the news of a match, above that. */
+  .swipe .match-spot {
+    position: absolute;
+    right: 16.5rem;
+    bottom: 0.25rem;
+    left: 1rem;
+    margin: 0;
+  }
+
+  .swipe .match-box {
+    inset: auto 0 0;
+  }
+
+  .genre:has(.verdict:not([hidden])) + .match-spot .match-box {
+    bottom: 5.25rem;
+  }
+
+  .stage .empty {
+    flex-direction: row;
+    gap: 0.75rem;
+    align-items: center;
+  }
+
+  .stage .empty .button {
+    flex: none;
+  }
+
   .actions {
+    grid-row: 3;
     grid-column: 2;
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
   .action {
-    grid-column: span 2;
     min-height: 44px;
   }
 
-  .action-undo,
-  .action-skip {
+  .actions .action {
+    grid-column: span 2;
+  }
+
+  .actions .action-undo,
+  .actions .action-skip {
     grid-row: 2;
     grid-column: span 3;
   }

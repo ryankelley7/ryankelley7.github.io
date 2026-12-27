@@ -1,4 +1,5 @@
-// Everything this app keeps in the browser's localStorage. Firebase keeps the sign-in itself elsewhere.
+// Everything this app keeps in the browser's localStorage and sessionStorage. Firebase keeps the sign-in
+// itself elsewhere.
 //
 // It remembers that someone is signed in on this browser. Firebase knows for sure, but it takes a moment to
 // load, and until then the page has to choose between the welcome page and "Loading…". It also tells a
@@ -17,18 +18,25 @@ const SKIPPED = "cinevenn-skipped-";
  */
 const MOST_SKIPS = 1_000;
 
-function read(key: string): string | null {
+/** The party whose deck someone swipes, followed by who that is. It lasts as long as the tab. */
+const PARTY = "cinevenn-party-";
+/** The matches of each party that someone knows of, followed by who that is. It lasts as long as the tab. */
+const MATCHES = "cinevenn-matches-";
+const ofThisTab = () => sessionStorage;
+
+// A browser that keeps nothing can refuse even to name the storage.
+function read(key: string, storage = () => localStorage): string | null {
   try {
-    return localStorage.getItem(key);
+    return storage().getItem(key);
   } catch {
     return null; // This browser keeps nothing.
   }
 }
 
-function write(key: string, value: string | null): void {
+function write(key: string, value: string | null, storage = () => localStorage): void {
   try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
+    if (value === null) storage().removeItem(key);
+    else storage().setItem(key, value);
   } catch {
     // This browser keeps nothing.
   }
@@ -61,5 +69,46 @@ export function skipsOf(person: string): Skips {
     all,
     add: (id) => write(key, [...others(id), id].slice(-MOST_SKIPS).join(",")),
     remove: (id) => write(key, others(id).join(",") || null),
+  };
+}
+
+/** The party whose deck one person swipes in this tab, or null when it is their own. A phone can throw the page away at any time, so this has to survive a reload. */
+export interface Place {
+  party: string | null;
+}
+
+export function placeOf(person: string): Place {
+  const key = PARTY + person;
+  return {
+    get party() {
+      return read(key, ofThisTab);
+    },
+    set party(id) {
+      write(key, id, ofThisTab);
+    },
+  };
+}
+
+/** The matches of a party that the person knows of, and the ids of the others who were in it then. */
+export interface Heard {
+  people: string[];
+  matches: number[];
+}
+
+/** The same for each party that one person has looked at, by its id. */
+export interface Memory {
+  heard(party: string): Heard | undefined;
+  hear(party: string, heard: Heard): void;
+}
+
+export function heardBy(person: string): Memory {
+  const key = MATCHES + person;
+  const all = JSON.parse(read(key, ofThisTab) ?? "{}") as Record<string, Heard>;
+  return {
+    heard: (party) => all[party],
+    hear(party, heard) {
+      all[party] = heard;
+      write(key, JSON.stringify(all), ofThisTab);
+    },
   };
 }

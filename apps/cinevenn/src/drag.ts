@@ -1,4 +1,4 @@
-import type { Mark } from "./api";
+import type { Kind } from "./api";
 
 /** The part of the card's width that it has to move before letting go marks it. */
 export const FAR_ENOUGH = 0.25;
@@ -12,7 +12,7 @@ export interface Drag {
   x: number;
   y: number;
   /** The mark it is about to get, by its direction. */
-  mark: Mark | null;
+  mark: Kind | null;
   /** From 0 to 1, where 1 means that letting go marks it. */
   progress: number;
 }

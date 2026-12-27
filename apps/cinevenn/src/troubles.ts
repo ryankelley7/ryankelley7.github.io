@@ -2,7 +2,7 @@ import type { Mark } from "./api";
 
 /** A change that could not be saved. */
 export interface Trouble {
-  /** What it changes: a movie by its number, a friend by their id, or the "link". */
+  /** What it changes: a movie by its number, a friend by their id, a request, a party, the "taste" or the "link". */
   about: number | string;
   /** For a movie, the mark that was not saved, or null for one that could not be removed. */
   mark?: Mark | null;

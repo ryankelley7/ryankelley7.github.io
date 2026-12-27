@@ -1,21 +1,31 @@
 // What the page says while it waits and when something goes wrong.
 
-import { codeOf, type Mark, type Movie } from "./api";
+import { codeOf, type Mark, type Movie, opinionOf } from "./api";
 import { el, put } from "./dom";
 
 /** What each mark is called, on its button and in a sentence. */
-export const MARK_NAMES: Record<Mark, string> = { want: "Want to watch", seen: "Seen", no: "Not interested" };
+export const MARK_NAMES: Record<Mark, string> = { want: "Want to watch", seen: "Seen", no: "Not interested", liked: "Liked it", neutral: "Neutral", disliked: "Disliked it" };
 
 const WORDS: Record<string, string> = {
   unreachable: "CineVenn can't be reached right now. Check your connection, then try again.",
   "movie-data": "Movie data is unavailable right now. Try again in a few minutes.",
   "invite-invalid": "This invite link no longer works. Ask your friend to send you their link once more.",
   "marks-full": "You have marked 10,000 movies, which is the most CineVenn keeps. Clear some in My movies first.",
+  "party-full": "This party is full. It holds 10 people at most.",
+  "too-many-parties": "You have started 10 parties, which is the most. End one of them first.",
+  "bad-username": "A username has 3 to 20 letters from a to z, digits or underscores.",
+  "username-taken": "Somebody else has this username. Try another one.",
+  "own-username": "This is your own username. Type the one of a friend.",
+  "too-many-requests": "50 people haven't answered your requests yet, which is the most. Take one back first.",
+  "slow-down": "That was a lot at once. Wait a moment, then try again.",
 };
 const OTHER = "Something went wrong at CineVenn. Try again in a moment.";
 
 /** Says in words why a request failed. */
 export const wordsFor = (error: unknown): string => WORDS[codeOf(error)] ?? OTHER;
+
+/** What the others in a party get to know. Whoever starts or joins one reads this before. */
+export const SEEN_IN_PARTY = "Everyone in it can see which movies you want to watch, also people who aren't your friends. What you are not interested in and what you thought of a movie stay private.";
 
 /** The movie's title, also when nothing is known about it right now. */
 export const titleOf = ({ title }: Pick<Movie, "title">): string => title || "Title unavailable";
@@ -23,7 +33,8 @@ export const titleOf = ({ title }: Pick<Movie, "title">): string => title || "Ti
 /** Says which change of a mark was not saved, and why. */
 export function notSaved(movie: Movie, mark: Mark | null, error: unknown): string {
   const title = `“${titleOf(movie)}”`;
-  return `${mark ? `${title} could not be marked as ${MARK_NAMES[mark]}.` : `The mark on ${title} could not be removed.`} ${wordsFor(error)}`;
+  const what = opinionOf(mark) ? `What you thought of ${title} could not be saved.` : mark ? `${title} could not be marked as ${MARK_NAMES[mark]}.` : `The mark on ${title} could not be removed.`;
+  return `${what} ${wordsFor(error)}`;
 }
 
 export const loading = (words = "Loading…") => el("p", { class: "loading", role: "status" }, words);

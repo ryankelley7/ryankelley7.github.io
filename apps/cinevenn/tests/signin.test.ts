@@ -249,7 +249,7 @@ it("E9: goes on where the person was, once the link is opened in the same browse
 
 it("E17: says which address is signed in where it asks for an invite or a name, and offers to sign out", async () => {
   const olive = app.api.join("Olive");
-  for (const [hash, words] of [["", "You need an invite link"], [`#/invite/${olive.invite}`, "Olive invited you"], ["#/invite/OLD", "This invite link no longer works"]] as const) {
+  for (const [hash, words] of [["", "Choose your name, and start swiping."], [`#/invite/${olive.invite}`, "Olive invited you"], ["#/invite/OLD", "This invite link no longer works"]] as const) {
     const page = await app.open({ hash });
     await type(page, "Test account email", NEW);
     await press(page, "Sign in");

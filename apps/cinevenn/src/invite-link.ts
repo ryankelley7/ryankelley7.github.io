@@ -12,8 +12,11 @@ export interface InviteBox {
 }
 
 /** The person's own invite link, with what they can do with it. */
-export function inviteBox(session: Session): InviteBox {
-  const link = () => inviteLink(session.me.invite);
+export const inviteBox = (session: Session): InviteBox =>
+  linkBox({ label: "Your invite link", link: () => inviteLink(session.me.invite), text: "Let's find a movie that we both want to watch. This link connects us on CineVenn:" });
+
+/** A link to send to somebody. `text` goes with it in the phone's share menu. */
+export function linkBox({ label, link, text }: { label: string; link: () => string; text: string }): InviteBox {
   const field = el("input", { class: "field", id: newId("link"), readonly: true, value: link(), onfocus: () => field.select() });
   const says = el("p", { class: "small", role: "status" });
   const say = (words: string) => (says.textContent = words);
@@ -31,7 +34,7 @@ export function inviteBox(session: Session): InviteBox {
   async function share(): Promise<void> {
     say("");
     try {
-      await navigator.share({ title: "CineVenn", text: "Let's find a movie that we both want to watch. This link connects us on CineVenn:", url: link() });
+      await navigator.share({ title: "CineVenn", text, url: link() });
     } catch (error) {
       // Closing the share menu is no problem.
       if (!(error instanceof DOMException && error.name === "AbortError")) say("Sharing didn't work here. Copy the link instead.");
@@ -50,7 +53,7 @@ export function inviteBox(session: Session): InviteBox {
     field.value = link();
     say("This is your new link. The old one no longer works.");
   }
-  return { element: el("div", { class: "invite-link" }, el("label", { for: field.id }, "Your invite link"), field, buttons, says), update, hush: () => say(""), buttons };
+  return { element: el("div", { class: "invite-link" }, el("label", { for: field.id }, label), field, buttons, says), update, hush: () => say(""), buttons };
 }
 
 /** Copies text. A browser without the clipboard, or that refuses it, copies what is selected in the field. */
