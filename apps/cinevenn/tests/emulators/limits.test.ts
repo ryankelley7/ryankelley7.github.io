@@ -59,6 +59,19 @@ it("R4: keeps up to 10,000 marks per person, and says so when there is no room f
   expect((await olive.matches(ben)).matches.map(({ id }) => id)).toEqual([2]);
 });
 
+it("counts what a request reads, so that a long list slows down only whoever asked for it", async () => {
+  const olive = await joinAs(current, OWNER, "Olive");
+  const ben = await joinAs(current, "ben@example.com", "Ben", olive);
+  await fill(olive.id, LIMIT);
+  const lists = await olive.request("GET", "/marks");
+  expect(lists.status).toBe(200);
+  expect((lists.body as unknown as { no: unknown[] }).no).toHaveLength(LIMIT);
+  // Nothing is known about most of these movies, so they are looked for again, which takes more than is left.
+  await olive.ok("GET", "/marks");
+  expect(await olive.request("GET", "/marks")).toMatchObject({ status: 429, body: { error: "slow-down" } });
+  await ben.ok("GET", "/marks");
+});
+
 it("R4, R6: answers with the mark that a new one replaces, which Undo brings back", async () => {
   const olive = await joinAs(current, OWNER, "Olive");
   const replaced = async (mark: string) => (await olive.ok<{ before: string | null }>("PUT", "/marks/1", { mark })).before;

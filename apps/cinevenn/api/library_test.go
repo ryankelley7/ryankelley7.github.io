@@ -32,6 +32,10 @@ type fakeTMDB struct {
 	offers   map[int]string // like places, for one movie
 	lost     int            // the movie whose places fail
 	query    url.Values     // what the last request for the popular movies said
+
+	genres map[int]string // the genres there are besides comedy
+	kind   map[int][]int  // the genres of a movie
+	alike  map[int][]int  // the movies that TMDB recommends to someone who liked this one
 }
 
 const listSize = 20
@@ -44,17 +48,36 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	path := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	full := func(id int) map[string]any {
 		released, ok := f.released[id]
 		if !ok {
 			released = "1999-03-31"
 		}
-		return map[string]any{"id": id, "title": fmt.Sprintf("%s %d", f.title, id), "release_date": released, "vote_average": 7.5}
+		movie := map[string]any{"id": id, "title": fmt.Sprintf("%s %d", f.title, id), "release_date": released, "vote_average": 7.5}
+		if len(path) != 2 {
+			movie["genre_ids"] = f.kind[id]
+			return movie
+		}
+		genres := []genre{}
+		for _, kind := range f.kind[id] {
+			genres = append(genres, genre{kind, f.genres[kind]})
+		}
+		movie["genres"] = genres
+		return movie
+	}
+	// Without a genre these are all movies.
+	of := func(kind int) []int {
+		return slices.DeleteFunc(from(1, f.movies), func(id int) bool { return kind != 0 && !slices.Contains(f.kind[id], kind) })
 	}
 	send := func(answer any) { _ = json.NewEncoder(w).Encode(answer) }
-	switch path := strings.Split(strings.Trim(r.URL.Path, "/"), "/"); {
+	switch {
 	case r.URL.Path == "/genre/movie/list":
-		send(map[string]any{"genres": []genre{{35, "Comedy"}}})
+		all := []genre{{35, "Comedy"}}
+		for _, id := range slices.Sorted(maps.Keys(f.genres)) {
+			all = append(all, genre{id, f.genres[id]})
+		}
+		send(map[string]any{"genres": all})
 	case r.URL.Path == "/discover/movie", r.URL.Path == "/search/movie":
 		if r.URL.Path == "/discover/movie" {
 			f.query = r.URL.Query()
@@ -63,16 +86,25 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		page, _ := strconv.Atoi(cmp.Or(r.URL.Query().Get("page"), "1"))
 		results := []any{}
 		if page > 1 && r.URL.Path == "/search/movie" {
 			// The order has changed since the page before, so its last movie is on this one too.
 			results = append(results, full((page-1)*listSize))
 		}
-		for id := (page-1)*listSize + 1; id <= min(page*listSize, f.movies); id++ {
+		kind, _ := strconv.Atoi(r.URL.Query().Get("with_genres"))
+		all := of(kind)
+		for _, id := range all[min((page-1)*listSize, len(all)):min(page*listSize, len(all))] {
 			results = append(results, full(id))
 		}
-		send(map[string]any{"results": results, "total_pages": (f.movies + listSize - 1) / listSize})
+		send(map[string]any{"results": results, "total_pages": (len(all) + listSize - 1) / listSize})
+	case len(path) == 3 && path[2] == "recommendations":
+		id, _ := strconv.Atoi(path[1])
+		results := []any{}
+		for _, other := range f.alike[id] {
+			results = append(results, full(other))
+		}
+		send(map[string]any{"results": results, "total_pages": 1})
 	case len(path) == 4 && path[2] == "watch":
 		id, _ := strconv.Atoi(path[1])
 		if id == f.lost {
@@ -399,6 +431,29 @@ func TestARequestThatWasGivenUpTakesNoTurn(t *testing.T) {
 	same(t, "the next one", w.titles(1), []string{"Movie 1"})
 	if took := time.Since(begin); took > 2*time.Second {
 		t.Errorf("took %v", took)
+	}
+}
+
+func TestOnlyThoseWhoWaitTakeATurn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 100)
+	limited, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer stop()
+	_, err := atOnce(1, 100, func(id int) (tmdbMovie, error) { return w.library.tmdb.movie(limited, id) })
+	if !errors.Is(err, errTMDB) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
+	}
+	begin := time.Now()
+	w.titles(1)
+	if took := time.Since(begin); took > 200*time.Millisecond {
+		t.Errorf("the next one waited %v for those that had given up", took)
+	}
+
+	// A line that nobody would wait to the end of doesn't get longer.
+	begin = time.Now()
+	_, err = atOnce(1, 1000, func(id int) (tmdbMovie, error) { return w.library.tmdb.movie(t.Context(), 1) })
+	if took := time.Since(begin); !errors.Is(err, errTMDB) || took > tmdbLine+2*time.Second {
+		t.Errorf("a thousand at once took %v, and %v", took, err)
 	}
 }
 
