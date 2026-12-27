@@ -18,7 +18,7 @@ Runs the checks of each app the current branch changes, or of every app when a c
 
 ## Deploy
 
-Every push to main runs `.github/workflows/deploy.yml`, which builds every app with `scripts/build-site` and publishes the assembled `_site/` to GitHub Pages. `scripts/build-site` is the only place that says which path serves each app. Run it to see locally exactly what a deploy would serve. A merge that changes the API of `apps/cinevenn/` also deploys that, through Google Cloud Build. It doesn't deploy any app's `firestore.rules`: Ryan does that by hand. Each app's README says how.
+Every push to main runs `ci`. When it passes, `.github/workflows/deploy.yml` builds every app with `scripts/build-site`, publishes the assembled `_site/` to GitHub Pages, and opens each app on the live site. `scripts/build-site` is the only place that says which path serves each app. Run it to see locally exactly what a deploy would serve. A merge that changes the API of `apps/cinevenn/` also deploys that, through Google Cloud Build, which does not wait for `ci`. It doesn't deploy any app's `firestore.rules`: Ryan does that by hand. Each app's README says how.
 
 Pages has to be enabled once, with "GitHub Actions" as the source: repository Settings, then Pages, then Source.
 

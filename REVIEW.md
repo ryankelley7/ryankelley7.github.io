@@ -2,7 +2,7 @@
 
 For any reviewer of a pull request in this repo, human or AI.
 
-What failure means here: someone loses saved golf records, someone outside the group can read them, or the live site breaks. Every merge publishes within about a minute, and the records have no backup.
+What failure means here: someone loses saved golf records, someone outside the group can read them, or the live site breaks. Every merge publishes by itself, the site once `ci` passes on main and CineVenn's API without waiting for that, and the records have no backup.
 
 ## What to look for
 

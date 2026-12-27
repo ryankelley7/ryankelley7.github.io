@@ -150,6 +150,8 @@ jobs:
 
             Also return reviewed. Set it to true if the git diff above ran and you read its output. An empty diff still counts: set reviewed to true and say there is nothing new to review. Set it to false only if git diff failed or you could not read its output; then post no findings and give the reason in the summary. Never review from guesses.
 
+            Also return unread: the changed files that you did not read in full as part of the diff, one path per entry, or an empty list. Leave out lockfiles and generated files. Read the files under the sensitive paths first. An honest list matters more than a short one: I read these files myself.
+
             Findings already reported in earlier rounds, which you must not repeat:
             ${{ steps.ctx.outputs.earlier }}
 
@@ -163,7 +165,7 @@ jobs:
             --max-turns 30
             --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
-            --json-schema '{"type":"object","properties":{"reviewed":{"type":"boolean"},"summary":{"type":"string"}},"required":["reviewed","summary"]}'
+            --json-schema '{"type":"object","properties":{"reviewed":{"type":"boolean"},"summary":{"type":"string"},"unread":{"type":"array","items":{"type":"string"}}},"required":["reviewed","summary","unread"]}'
 
       # A reviewer that could not see the changes must not count as a review. This fails the check and
       # records no round, so the job can be re-run once the cause is fixed. A missing answer fails too.
@@ -186,8 +188,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SUMMARY: ${{ fromJSON(steps.review.outputs.structured_output || '{}').summary }}
           ROUND: ${{ steps.ctx.outputs.round }}
+          UNREAD: ${{ toJSON(fromJSON(steps.review.outputs.structured_output || '{}').unread) }}
         run: |
-          SUMMARY=${SUMMARY//<!--/}
-          printf '**AI review, round %s of 3**\n\n%s\n\n<!-- ai-review round=%s sha=%s -->\n' \
-            "$ROUND" "${SUMMARY:-The reviewer returned no summary.}" "$ROUND" "$HEAD_SHA" > "$RUNNER_TEMP/summary.md"
+          # Text that looks like a marker comment would count as a round. Taking one out can form another.
+          while [[ $SUMMARY == *'<!--'* ]]; do SUMMARY=${SUMMARY//<!--/}; done
+          # A review that skipped files still passes, so its first line says so.
+          unread=$(jq -r 'if type == "array" then map("`" + gsub("[`<\n]"; "") + "`") | join(", ") else "the reviewer did not say" end' <<<"$UNREAD")
+          title="**AI review, round $ROUND of 3**"
+          if [ -n "$unread" ]; then
+            title="**Partial AI review, round $ROUND of 3.** Not read: $unread"
+          fi
+          printf '%s\n\n%s\n\n<!-- ai-review round=%s sha=%s -->\n' \
+            "$title" "${SUMMARY:-The reviewer returned no summary.}" "$ROUND" "$HEAD_SHA" > "$RUNNER_TEMP/summary.md"
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/summary.md"
