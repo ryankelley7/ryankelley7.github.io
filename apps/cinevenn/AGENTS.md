@@ -17,7 +17,7 @@ Run these from this folder. The emulators need Java 25, and the API needs Go.
 
 ## Known gotchas
 
-- The tests in `tests/` need Google Chrome. Set `CHROME_PATH` if it is not in the usual place. Never change `tests/acceptance/`.
+- The tests in `tests/` need Google Chrome. Set `CHROME_PATH` if it is not in the usual place. Never change `tests/acceptance/`, apart from the one exception in the root AGENTS.md.
 - The TMDB token is a real secret. It exists only on the server as `TMDB_TOKEN`: never in the page, a test, a log or the repo.
 - Cloud sessions can't reach `api.themoviedb.org`, and tests must not use the live service anyway. Test against the made-up TMDB in `tests/acceptance/tmdb.ts`.
 - CineVenn has its own Firebase project. Never connect it to the golf app's project, `nyc-public-golf`.

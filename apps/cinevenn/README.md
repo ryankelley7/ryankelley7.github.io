@@ -4,7 +4,7 @@ Friends mark movies they want to watch or have seen, and CineVenn shows what a g
 
 It has two parts:
 
-- **The page**, in TypeScript and Vite, served at https://ryankelley7.github.io/cinevenn/ by the repo's deploy workflow, which publishes on every merge to main.
+- **The page**, in TypeScript and Vite, served at https://ryankelley7.github.io/cinevenn/ by the repo's deploy workflow, which publishes every merge to main once `ci` has passed there.
 - **The API**, in Go in `api/`, on Google Cloud Run. It checks who is asking with Firebase Authentication, keeps people and their marks in Firestore, and gets movies from [TMDB](https://www.themoviedb.org). A merge to main that changes it deploys it.
 
 The live addresses are in `src/live.ts`. Without them, the site says that CineVenn isn't open yet.

@@ -10,10 +10,6 @@ on:
     branches: [main]
 permissions:
   contents: read
-# One deploy at a time. A newer push waits for the running deploy instead of cancelling it.
-concurrency:
-  group: pages
-  cancel-in-progress: false
 jobs:
   build:
     name: build
@@ -21,24 +17,50 @@ jobs:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      newest: ${{ steps.newest.outputs.newest }}
     steps:
+      # Running ci again on an older commit must not put an older site back. The newest commit has a ci
+      # run of its own, which publishes it.
+      - name: Check that this is still the newest commit on main
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$tip" = "$SHA" ]; then
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "newest=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not published: main is at $tip now, and ci checked $SHA."
+          fi
       - uses: actions/checkout@v7
+        if: steps.newest.outputs.newest == 'true'
         with:
-          # The commit that ci checked, which may not be the newest one on main.
           ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-node@v7
+        if: steps.newest.outputs.newest == 'true'
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/*/package-lock.json
       - run: ./scripts/build-site
+        if: steps.newest.outputs.newest == 'true'
       - uses: actions/upload-pages-artifact@v5
+        if: steps.newest.outputs.newest == 'true'
         with:
           path: _site
 
   deploy:
     name: deploy
     needs: build
+    if: needs.build.outputs.newest == 'true'
+    # One deploy at a time. A newer one waits for the running one instead of cancelling it. This is on the
+    # job, so a run that publishes nothing never takes the place of one that waits.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -63,7 +85,7 @@ jobs:
       # The routes come from scripts/build-site, so a new app is covered without a change here.
       - name: Open every app on the live site
         run: |
-          routes=$(sed -n 's/^app [^ ]* \(\/.*\)$/\1/p' scripts/build-site)
+          routes=$(awk '$1 == "app" { print $3 }' scripts/build-site)
           [ -n "$routes" ] || { echo "::error::No routes found in scripts/build-site."; exit 1; }
           for route in $routes; do
             url="https://ryankelley7.github.io$route"

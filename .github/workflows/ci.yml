@@ -188,15 +188,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SUMMARY: ${{ fromJSON(steps.review.outputs.structured_output || '{}').summary }}
           ROUND: ${{ steps.ctx.outputs.round }}
-          UNREAD: ${{ join(fromJSON(steps.review.outputs.structured_output || '{}').unread, ', ') }}
+          UNREAD: ${{ toJSON(fromJSON(steps.review.outputs.structured_output || '{}').unread) }}
         run: |
-          SUMMARY=${SUMMARY//<!--/}
-          UNREAD=${UNREAD//<!--/}
-          # A review that skipped files still passes, so say it first, where it can't be missed.
-          partial=
-          if [ -n "$UNREAD" ]; then
-            partial="**Partial review.** Not read: $UNREAD"$'\n\n'
+          # Text that looks like a marker comment would count as a round. Taking one out can form another.
+          while [[ $SUMMARY == *'<!--'* ]]; do SUMMARY=${SUMMARY//<!--/}; done
+          # A review that skipped files still passes, so its first line says so.
+          unread=$(jq -r 'if type == "array" then map("`" + gsub("[`<\n]"; "") + "`") | join(", ") else "the reviewer did not say" end' <<<"$UNREAD")
+          title="**AI review, round $ROUND of 3**"
+          if [ -n "$unread" ]; then
+            title="**Partial AI review, round $ROUND of 3.** Not read: $unread"
           fi
-          printf '**AI review, round %s of 3**\n\n%s%s\n\n<!-- ai-review round=%s sha=%s -->\n' \
-            "$ROUND" "$partial" "${SUMMARY:-The reviewer returned no summary.}" "$ROUND" "$HEAD_SHA" > "$RUNNER_TEMP/summary.md"
+          printf '%s\n\n%s\n\n<!-- ai-review round=%s sha=%s -->\n' \
+            "$title" "${SUMMARY:-The reviewer returned no summary.}" "$ROUND" "$HEAD_SHA" > "$RUNNER_TEMP/summary.md"
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/summary.md"
