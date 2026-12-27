@@ -37,7 +37,7 @@ const (
 	popularEvery = 4
 	// How long one deck collects movies. It goes on with those that have come by then.
 	pickTime = 5 * time.Second
-	// How long it fetches old details of the marked movies again. The next one goes on with the rest.
+	// The part of that in which it fetches old details of the marked movies again. The next one goes on with the rest.
 	tasteTime = 2 * time.Second
 )
 
@@ -156,6 +156,8 @@ func (l *library) pick(ctx context.Context, audience []viewer, genre, count int,
 		return cards, err
 	}
 
+	limited, stop := context.WithTimeout(ctx, pickTime)
+	defer stop()
 	sources := sourcesOf(audience)
 	var rated []int
 	for _, from := range sources {
@@ -174,7 +176,7 @@ func (l *library) pick(ctx context.Context, audience []viewer, genre, count int,
 		tastes[index] = tasteOf(one, details)
 	}
 
-	found := l.collect(ctx, tastes, sources, genre, used)
+	found := l.collect(ctx, limited, tastes, sources, genre, used)
 	order := found.order(tastes)
 	cards := make([]card, 0, count)
 	for _, id := range mix(order, found.popular, count) {
@@ -209,9 +211,8 @@ type collection struct {
 }
 
 // collect gets the popular movies, more of the genres that these people like, and movies like their own.
-func (l *library) collect(ctx context.Context, tastes []taste, sources []source, genre int, used map[int]bool) collection {
-	limited, stop := context.WithTimeout(ctx, pickTime)
-	defer stop()
+// `limited` is the part of `ctx` that this may take, unless nothing has come by then.
+func (l *library) collect(ctx, limited context.Context, tastes []taste, sources []source, genre int, used map[int]bool) collection {
 	var (
 		found    = collection{movies: map[int]movie{}, place: map[int]int{}, alike: map[int][]float64{}, because: map[int]*source{}}
 		popular  []movie
