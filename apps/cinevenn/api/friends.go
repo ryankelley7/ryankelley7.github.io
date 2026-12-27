@@ -15,10 +15,10 @@ func (s *server) acceptInvite(w http.ResponseWriter, r *http.Request, me person)
 	}
 	answer := struct {
 		named
-		Session string `json:"session,omitempty"`
+		Party string `json:"party,omitempty"`
 	}{named: from.host.named()}
-	if from.session != nil {
-		answer.Session = from.session.ID
+	if from.party != nil {
+		answer.Party = from.party.ID
 	}
 	return reply(w, r, http.StatusOK, answer)
 }
@@ -101,24 +101,13 @@ type comparison struct {
 
 // compare finds the movies that all of these people want, and those that come close.
 func (s *server) compare(ctx context.Context, group []person) (*comparison, error) {
-	ids := make([]string, len(group))
-	for index, one := range group {
-		ids[index] = one.ID
-	}
-	all, err := s.store.marksOf(ctx, ids...)
+	all, err := s.store.marksOf(ctx, idsOf(group)...)
 	if err != nil {
 		return nil, err
 	}
 
 	wanted := wantedBy(all)
-	matches, almost := []int{}, []int{}
-	for id, who := range wanted {
-		if len(who) == len(group) {
-			matches = append(matches, id)
-		} else if !turnedDown(all, id) {
-			almost = append(almost, id)
-		}
-	}
+	matches, almost := inCommon(all, wanted)
 	details, err := s.library.details(ctx, slices.Concat(matches, almost))
 	if err != nil {
 		return nil, err
@@ -149,6 +138,27 @@ func wantedBy(group []marks) map[int][]int {
 		}
 	}
 	return wanted
+}
+
+// inCommon returns the movies that everyone in this group wants, and those that come close, in no order.
+func inCommon(group []marks, wanted map[int][]int) (matches, almost []int) {
+	matches, almost = []int{}, []int{}
+	for id, who := range wanted {
+		if len(who) == len(group) {
+			matches = append(matches, id)
+		} else if !turnedDown(group, id) {
+			almost = append(almost, id)
+		}
+	}
+	return matches, almost
+}
+
+func idsOf(people []person) []string {
+	ids := make([]string, len(people))
+	for index, one := range people {
+		ids[index] = one.ID
+	}
+	return ids
 }
 
 // turnedDown says whether somebody in this group has seen the movie or is not interested. The answer

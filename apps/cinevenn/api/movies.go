@@ -185,30 +185,27 @@ type cardAnswer struct {
 	Because *reason `json:"because,omitempty"`
 }
 
-// getDeck deals the movies that friends want first, and then those that fit the person's taste. For a
-// matching session the others in it take the place of the friends, and the taste of everyone who has joined
-// counts.
+// getDeck deals the movies that friends want first, and then those that fit the person's taste. In a party
+// the others in it take the place of the friends, and everyone's taste counts.
 func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) error {
 	genre, used, err := deckQuery(r)
 	if err != nil {
 		return err
 	}
-	id := r.URL.Query().Get("session")
 	var others []person
-	var in session
+	id := r.URL.Query().Get("party")
 	if id == "" {
 		others, err = s.store.friendsOf(r.Context(), me)
 	} else {
-		in, others, err = s.othersIn(r.Context(), me, id)
+		var in party
+		var people map[string]person
+		in, people, err = s.partyOf(r.Context(), me, id)
+		others = othersAmong(me, in, people)
 	}
 	if err != nil {
 		return err
 	}
-	uids := []string{me.ID}
-	for _, other := range others {
-		uids = append(uids, other.ID)
-	}
-	all, err := s.store.marksOf(r.Context(), uids...)
+	all, err := s.store.marksOf(r.Context(), idsOf(append([]person{me}, others...))...)
 	if err != nil {
 		return err
 	}
@@ -217,9 +214,9 @@ func (s *server) getDeck(w http.ResponseWriter, r *http.Request, me person) erro
 	}
 	audience := []viewer{{me.Genres, all[0]}}
 	for index, theirs := range all[1:] {
-		// Someone who was only asked has not agreed to anything yet. What they want is all that counts of theirs.
-		if !in.hasJoined(others[index].ID) {
-			continue
+		// A friend outside a party adds only what they want.
+		if id == "" {
+			break
 		}
 		audience = append(audience, viewer{others[index].Genres, theirs.shared()})
 		// It can't become a match any more. The person is not told that it is missing, or why.

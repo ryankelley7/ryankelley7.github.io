@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -17,9 +18,12 @@ func (p person) named() named { return named{p.ID, p.Name} }
 
 type meAnswer struct {
 	named
-	Invite  string       `json:"invite"`
-	Friends []named      `json:"friends"`
-	Taste   *tasteAnswer `json:"taste,omitempty"` // missing until they have been asked
+	Username string       `json:"username,omitempty"` // missing until they have chosen one
+	Invite   string       `json:"invite"`
+	Friends  []named      `json:"friends"`
+	Requests []known      `json:"requests,omitempty"`
+	Asked    []known      `json:"asked,omitempty"`
+	Taste    *tasteAnswer `json:"taste,omitempty"` // missing until they have been asked
 }
 
 type tasteAnswer struct {
@@ -27,14 +31,15 @@ type tasteAnswer struct {
 }
 
 func (s *server) sendMe(w http.ResponseWriter, r *http.Request, status int, me person) error {
-	found, err := s.store.friendsOf(r.Context(), me)
+	people, err := s.store.peopleOf(r.Context(), slices.Concat(me.Friends, shown(me), me.Sent))
 	if err != nil {
 		return err
 	}
-	answer := meAnswer{named: me.named(), Invite: me.Invite, Friends: make([]named, len(found))}
-	for index, friend := range found {
-		answer.Friends[index] = friend.named()
+	answer := meAnswer{named: me.named(), Username: me.Username, Invite: me.Invite, Friends: []named{}}
+	for _, friend := range friendsAmong(me, people) {
+		answer.Friends = append(answer.Friends, friend.named())
 	}
+	answer.Requests, answer.Asked = requestsAmong(me, people)
 	if me.Asked {
 		answer.Taste = &tasteAnswer{append([]int{}, me.Genres...)}
 	}
@@ -47,11 +52,17 @@ func (s *server) getMe(w http.ResponseWriter, r *http.Request, me person) error 
 
 func (s *server) join(w http.ResponseWriter, r *http.Request, who account) error {
 	var sent struct {
-		Name   string `json:"name"`
-		Invite string `json:"invite"`
+		Name     string `json:"name"`
+		Username string `json:"username"`
+		Invite   string `json:"invite"`
 	}
 	read(w, r, &sent)
-	me, err := s.store.join(r.Context(), who.uid, strings.TrimSpace(sent.Name), sent.Invite)
+	// Pages from before usernames existed send none, and then the person can choose one later.
+	username := asUsername(sent.Username)
+	if username != "" && !goodUsername(username) {
+		return errBadUsername
+	}
+	me, err := s.store.join(r.Context(), who.uid, strings.TrimSpace(sent.Name), username, sent.Invite)
 	if err != nil {
 		return err
 	}
@@ -87,13 +98,13 @@ func (s *server) getInvite(w http.ResponseWriter, r *http.Request, who account) 
 			return err
 		}
 	}
-	var session *invitedTo
-	if from.session != nil {
-		session = &invitedTo{from.session.ID, from.session.hasJoined(who.uid)}
+	var into *invitedTo
+	if from.party != nil {
+		into = &invitedTo{from.party.ID, from.party.has(who.uid)}
 	}
 	return reply(w, r, http.StatusOK, struct {
 		named
 		Relation string     `json:"relation"`
-		Session  *invitedTo `json:"session,omitempty"`
-	}{host.named(), relation, session})
+		Party    *invitedTo `json:"party,omitempty"`
+	}{host.named(), relation, into})
 }

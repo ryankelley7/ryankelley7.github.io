@@ -135,9 +135,9 @@ To stop it, open Cloud Build and then Triggers, choose the region `us-east1`, an
 All of this happens in the Firebase console:
 
 - To keep someone out, find them under Authentication and choose "Disable account". They can't sign in again, and what they have open stops working within the hour. Their friends still see them until you delete the account.
-- To delete someone's account, copy their User UID under Authentication and delete them there. Then delete the documents with that id in both `people` and `marks` under Firestore. Their friends no longer see them from then on, and they are gone from their matching sessions. They can join again as someone new, so disable the account instead if they shouldn't.
+- To delete someone's account, copy their User UID under Authentication and delete them there. Then delete the documents with that id in both `people` and `marks` under Firestore. Their friends no longer see them from then on, they are gone from their parties, and their username is free. They can join again as someone new, so disable the account instead if they shouldn't.
 - An account belongs to the email address it was made with. Google and a link by email lead to the same one, and nobody gets in before one of the two has verified the address. Someone who signs in with another address is new to CineVenn.
-- Whoever still has someone's invite link can become their friend. That person can press Replace link on the Friends page, or you can change the text field `invite` in their `people` document. A matching session has a link of its own, which stops working when the session ends.
+- Whoever still has someone's invite link can become their friend. That person can press Replace link on the Friends page, or you can change the text field `invite` in their `people` document. A party has a link of its own, which lets anyone into it who signs in, and stops working when the party ends.
 - If CineVenn is no longer used, delete the `movies` collection under Firestore. TMDB allows its details to be kept for six months at most, and the API throws old ones away only while it runs.
 
 ## Working on this app

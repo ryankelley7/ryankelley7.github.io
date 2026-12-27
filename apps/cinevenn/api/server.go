@@ -31,14 +31,18 @@ var (
 	errAlreadyJoined   = refusal{http.StatusConflict, "already-joined"}
 	errOwnInvite       = refusal{http.StatusConflict, "own-invite"}
 	errBadName         = refusal{http.StatusBadRequest, "bad-name"}
+	errBadUsername     = refusal{http.StatusBadRequest, "bad-username"}
+	errUsernameTaken   = refusal{http.StatusConflict, "username-taken"}
+	errOwnUsername     = refusal{http.StatusConflict, "own-username"}
+	errTooManyRequests = refusal{http.StatusConflict, "too-many-requests"}
 	errBadMark         = refusal{http.StatusBadRequest, "bad-mark"}
 	errBadGenres       = refusal{http.StatusBadRequest, "bad-genres"}
 	errBadRequest      = refusal{http.StatusBadRequest, "bad-request"}
 	errNoFriends       = refusal{http.StatusBadRequest, "no-friends"}
 	errNotFound        = refusal{http.StatusNotFound, "not-found"}
 	errMarksFull       = refusal{http.StatusConflict, "marks-full"}
-	errSessionFull     = refusal{http.StatusConflict, "session-full"}
-	errTooManySessions = refusal{http.StatusConflict, "too-many-sessions"}
+	errPartyFull       = refusal{http.StatusConflict, "party-full"}
+	errTooManyParties  = refusal{http.StatusConflict, "too-many-parties"}
 	errSlowDown        = refusal{http.StatusTooManyRequests, "slow-down"}
 	errMovieData       = refusal{http.StatusServiceUnavailable, "movie-data"}
 	errServer          = refusal{http.StatusInternalServerError, "server"}
@@ -63,11 +67,15 @@ func (s *server) handler() http.Handler {
 
 	mux.HandleFunc("GET /api/me", s.joined(s.getMe))
 	mux.HandleFunc("POST /api/me/invite", s.joined(s.newInvite))
+	mux.HandleFunc("PUT /api/me/username", s.joined(s.putUsername))
 	mux.HandleFunc("PUT /api/me/taste", s.joined(s.putTaste))
 	mux.HandleFunc("GET /api/starters", s.joined(s.getStarters))
 	mux.HandleFunc("POST /api/invites/{code}/accept", s.joined(s.acceptInvite))
 	mux.HandleFunc("GET /api/friends/{id}", s.joined(s.getFriend))
 	mux.HandleFunc("DELETE /api/friends/{id}", s.joined(s.deleteFriend))
+	mux.HandleFunc("POST /api/requests", s.joined(s.sendRequest))
+	mux.HandleFunc("POST /api/requests/{id}/accept", s.joined(s.acceptRequest))
+	mux.HandleFunc("DELETE /api/requests/{id}", s.joined(s.deleteRequest))
 	mux.HandleFunc("GET /api/genres", s.joined(s.getGenres))
 	mux.HandleFunc("GET /api/deck", s.joined(s.getDeck))
 	mux.HandleFunc("GET /api/search", s.joined(s.getSearch))
@@ -75,11 +83,11 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("PUT /api/marks/{movie}", s.joined(s.putMark))
 	mux.HandleFunc("DELETE /api/marks/{movie}", s.joined(s.deleteMark))
 	mux.HandleFunc("GET /api/matches", s.joined(s.getMatches))
-	mux.HandleFunc("GET /api/sessions", s.joined(s.getSessions))
-	mux.HandleFunc("POST /api/sessions", s.joined(s.startSession))
-	mux.HandleFunc("GET /api/sessions/{id}", s.joined(s.getSession))
-	mux.HandleFunc("POST /api/sessions/{id}/join", s.joined(s.joinSession))
-	mux.HandleFunc("DELETE /api/sessions/{id}", s.joined(s.leaveSession))
+	mux.HandleFunc("GET /api/parties", s.joined(s.getParties))
+	mux.HandleFunc("POST /api/parties", s.joined(s.startParty))
+	mux.HandleFunc("GET /api/parties/{id}", s.joined(s.getParty))
+	mux.HandleFunc("GET /api/parties/{id}/news", s.joined(s.getPartyNews))
+	mux.HandleFunc("DELETE /api/parties/{id}", s.joined(s.leaveParty))
 	mux.HandleFunc("GET /api/movies/{movie}/where", s.joined(s.getPlaces))
 
 	mux.HandleFunc("/", s.signedIn(func(http.ResponseWriter, *http.Request, account) error { return errNotFound }))
