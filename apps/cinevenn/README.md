@@ -1,6 +1,6 @@
 # CineVenn
 
-Friends mark movies they want to watch or have seen, and CineVenn shows what a group of them all want to watch and nobody has seen. Getting in takes an invite link from a friend.
+A deck of movies to swipe through that follows the taste of whoever swipes, for one person or for a group of friends. CineVenn shows what a group of them all want to watch and nobody has seen. Anyone with an email address can join, and friends are optional.
 
 It has two parts:
 
@@ -19,7 +19,7 @@ npm run emulators   # the API with made-up movies, inside the Firebase emulators
 npm run dev         # in a second terminal: the page at http://localhost:5173/cinevenn/
 ```
 
-Sign in as `owner@example.com`, who needs no invite. Any other address gets in with the invite link on that person's Friends page. Everything in the emulators is made up and is gone when they stop. They answer only on the same computer, so a phone on the same Wi-Fi can't sign in.
+Sign in with any made-up address, such as `olive@example.com`. Everything in the emulators is made up and is gone when they stop. They answer only on the same computer, so a phone on the same Wi-Fi can't sign in.
 
 To sign in with a link by email, type any made-up address and press "Email me a link". Nothing is sent: the first terminal prints the link. Open it in the same browser, or in another one to be asked for the address.
 
@@ -35,7 +35,7 @@ Runs the tests, typecheck, lint and format checks of the page and the API, then 
 
 ## Setting it up
 
-Ryan does this once. CineVenn has a Firebase project of its own, `cinevenn-ffe1e`, because Cloud Run needs the paid Blaze plan and the golf app must stay on the free one. Blaze needs a card, but it keeps the free allowances, and a group of friends should use only a small part of them.
+Ryan does this once. CineVenn has a Firebase project of its own, `cinevenn-ffe1e`, because Cloud Run needs the paid Blaze plan and the golf app must stay on the free one. Blaze needs a card, but it keeps the free allowances, and swiping, lists and matches of a group of friends use only a small part of them. Parties use the most: while one goes on, the page of each person in it asks every 5 seconds what is new. Four people swiping together for two hours can use up the 50,000 reads that Firestore gives away each day, and what is above that costs a few cents. Anyone can join, so the limits of steps 1 and 8 matter: they are what stands between a flood of visitors and the bill. The API itself slows down an account that asks for too much at once, but not someone who makes many accounts.
 
 1. In the [Firebase console](https://console.firebase.google.com), create a project and upgrade it to the Blaze plan. Set the budget alert it offers. An alert warns but does not stop charges.
 2. Under Security > Authentication > Sign-in method, turn on Google. Turn on Email/Password too, and in it "Email link (passwordless sign-in)", then press Save: people can then sign in with a link by email. Under Settings, add `ryankelley7.github.io` to the authorized domains.
@@ -66,14 +66,13 @@ gcloud run deploy cinevenn-api --source apps/cinevenn/api --region us-east1
 
 This deploys what is on main. For a pull request that isn't merged yet, write the name of its branch in place of `main`. The next merge that changes `api/` replaces it.
 
-The second line keeps the settings of the version before.
+The second line keeps the settings of the version before. One of them, `OWNER_EMAIL`, does nothing any more: it named the one person who could join without an invite, back when everyone else needed one.
 
 ### The first time
 
-Before there is a service, run the first line as above, then the lines below in place of the second. They give the API an account of its own, which may use the database and the token and nothing else. Put your own email address in the first line: it is the one person who gets in without an invite.
+Before there is a service, run the first line as above, then the lines below in place of the second. They give the API an account of its own, which may use the database and the token and nothing else.
 
 ```sh
-OWNER=you@example.com
 PROJECT=$(gcloud config get project)
 API=cinevenn-api@$PROJECT.iam.gserviceaccount.com
 BUILD=$(gcloud projects describe "$PROJECT" --format "value(projectNumber)")-compute@developer.gserviceaccount.com
@@ -84,7 +83,7 @@ gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$API"
 gcloud secrets add-iam-policy-binding tmdb-token --member "serviceAccount:$API" --role roles/secretmanager.secretAccessor
 gcloud run deploy cinevenn-api --source apps/cinevenn/api --region us-east1 --max-instances 1 \
   --allow-unauthenticated --service-account "$API" \
-  --set-env-vars "FIREBASE_PROJECT_ID=$PROJECT,OWNER_EMAIL=$OWNER" --set-secrets TMDB_TOKEN=tmdb-token:latest
+  --set-env-vars "FIREBASE_PROJECT_ID=$PROJECT" --set-secrets TMDB_TOKEN=tmdb-token:latest
 ```
 
 A new account can take a minute to be known everywhere. When a line says that one doesn't exist, wait a moment, then run that line and the ones after it again. If the last line asks whether to create a repository in Artifact Registry, answer Y: the built server is kept there.
@@ -131,13 +130,14 @@ To stop it, open Cloud Build and then Triggers, choose the region `us-east1`, an
 
 `firestore.rules` keeps every browser out of the database. Only the API reads and writes it. Whenever that file changes, open Firestore and its Rules tab in the Firebase console, replace everything there with the file's contents, and press Publish.
 
-## Looking after the group
+## Looking after the people
 
 All of this happens in the Firebase console:
 
-- To delete someone's account, copy their User UID under Authentication and delete them there. Then delete the documents with that id in both `people` and `marks` under Firestore. Their friends no longer see them from then on.
+- To keep someone out, find them under Authentication and choose "Disable account". They can't sign in again, and what they have open stops working within the hour. Their friends still see them until you delete the account.
+- To delete someone's account, copy their User UID under Authentication and delete them there. Then delete the documents with that id in both `people` and `marks` under Firestore. Their friends no longer see them from then on, they are gone from their parties, and their username is free. They can join again as someone new, so disable the account instead if they shouldn't.
 - An account belongs to the email address it was made with. Google and a link by email lead to the same one, and nobody gets in before one of the two has verified the address. Someone who signs in with another address is new to CineVenn.
-- Whoever still has a friend's invite link can join again. That friend can press Replace link on the Friends page, or you can change the text field `invite` in the friend's `people` document.
+- Whoever still has someone's invite link can become their friend. That person can press Replace link on the Friends page, or you can change the text field `invite` in their `people` document. A party has a link of its own, which lets anyone into it who signs in, and stops working when the party ends.
 - If CineVenn is no longer used, delete the `movies` collection under Firestore. TMDB allows its details to be kept for six months at most, and the API throws old ones away only while it runs.
 
 ## Working on this app

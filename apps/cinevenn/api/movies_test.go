@@ -12,7 +12,7 @@ func (w *world) wants(movies ...int) []int {
 	w.t.Helper()
 	theirs := marks{}
 	for index, id := range movies {
-		theirs[id] = mark{want, w.now.Add(-time.Duration(index) * time.Minute)}
+		theirs[id] = mark{kind: want, at: w.now.Add(-time.Duration(index) * time.Minute)}
 	}
 	deck, err := (&server{library: w.library}).wantedByFriends(w.t.Context(), []marks{theirs}, 0, map[int]bool{})
 	if err != nil {

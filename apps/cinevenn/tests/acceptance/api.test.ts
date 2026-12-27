@@ -44,16 +44,20 @@ describe("getting in", () => {
     }
   });
 
-  it("R2: lets the owner in without an invite, and nobody else", async () => {
+  it("R2: lets anyone join without an invite, and nobody do more than that before", async () => {
     expect(owner.me).toEqual({ id: expect.any(String), name: "Olive", invite: expect.stringMatching(/^[\w-]{16,}$/), friends: [] });
     const token = await googleToken("stranger@example.com");
-    for (const [method, path, sent] of [["GET", "/me"], ["POST", "/me", { name: "Stranger" }], ["GET", "/marks"], ["GET", "/deck"], ["GET", "/search?q=movie"], ["GET", "/genres"], ["PUT", "/marks/1", { mark: "want" }]] as const) {
+    for (const [method, path, sent] of [["GET", "/me"], ["GET", "/marks"], ["GET", "/deck"], ["GET", "/search?q=movie"], ["GET", "/genres"], ["PUT", "/marks/1", { mark: "want" }]] as const) {
       const { status, body } = await call(api, token, method, path, sent);
       expect([method, path, status, body.error]).toEqual([method, path, 403, "invite-needed"]);
     }
     const wrong = await call(api, token, "POST", "/me", { name: "Stranger", invite: "wrong-code-wrong-code" });
     expect([wrong.status, wrong.body.error]).toEqual([404, "invite-invalid"]);
     expect((await call(api, token, "GET", "/me")).status).toBe(403);
+    const joined = await call(api, token, "POST", "/me", { name: "Stranger" });
+    expect([joined.status, joined.body]).toEqual([201, { id: expect.any(String), name: "Stranger", invite: expect.stringMatching(/^[\w-]{16,}$/), friends: [] }]);
+    expect(await call(api, token, "GET", "/me")).toMatchObject({ status: 200, body: joined.body });
+    expect((await call(api, owner.token, "GET", "/me")).body).toMatchObject({ friends: [] });
   });
 
   it("R2: does not take an unverified email address for the owner's", async () => {

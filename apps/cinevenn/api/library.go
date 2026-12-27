@@ -29,6 +29,8 @@ const (
 	keepPages  = time.Hour
 	keepGenres = day
 	keepPlaces = day
+	// The same for the well-known movies of a genre and those like another one.
+	keepLists = day
 	// For this many years after a movie came out, atHome asks where it can be watched.
 	newYears = 1
 	// How long one deck asks about the new movies that friends want. The answers are kept, so the next
@@ -37,6 +39,7 @@ const (
 	// The most that is kept in memory, at about a kilobyte for each movie.
 	maxKnown  = 20_000
 	maxPages  = 500
+	maxLists  = 1_000
 	maxPlaces = 5_000
 	// The most pages of the popular list fetched at the same time.
 	maxAtOnce = 8
@@ -87,6 +90,7 @@ type library struct {
 	known  map[int]knownMovie
 	gone   map[int]time.Time // when TMDB said that it has no such movie
 	pages  map[pageKey]page
+	lists  map[listKey]page
 	genres genreList
 	places map[int]places
 }
@@ -97,6 +101,12 @@ type knownMovie struct {
 }
 
 type pageKey struct{ genre, number int }
+
+// listKey names a list that has only one page: the well-known movies of a genre, or those like a movie.
+type listKey struct {
+	kind string
+	id   int
+}
 
 type page struct {
 	movies  []movie
@@ -112,7 +122,7 @@ type genreList struct {
 func newLibrary(tmdb *tmdb, shelf shelf, now func() time.Time) *library {
 	return &library{
 		tmdb: tmdb, shelf: shelf, now: now,
-		known: map[int]knownMovie{}, gone: map[int]time.Time{}, pages: map[pageKey]page{}, places: map[int]places{},
+		known: map[int]knownMovie{}, gone: map[int]time.Time{}, pages: map[pageKey]page{}, lists: map[listKey]page{}, places: map[int]places{},
 	}
 }
 
@@ -162,6 +172,29 @@ func (l *library) fromTMDB(found tmdbMovie, names map[int]string) movie {
 // details returns what is known about these movies. One that has no saved details, and that TMDB can't
 // tell about right now, is missing from the answer. Each id may be there only once.
 func (l *library) details(ctx context.Context, ids []int) (map[int]movie, error) {
+	return l.detailsWithin(ctx, ids, refreshTime)
+}
+
+// detailsWithin is the same with a limit of its own for the time that fetching details may take.
+func (l *library) detailsWithin(ctx context.Context, ids []int, most time.Duration) (map[int]movie, error) {
+	found, err := l.kept(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	var old []int
+	for _, id := range ids {
+		if m, ok := found[id]; !ok || !l.younger(m.Fetched, refreshDetails) {
+			old = append(old, id)
+		}
+	}
+	for _, m := range l.refresh(ctx, old, most) {
+		found[m.ID] = m
+	}
+	return found, nil
+}
+
+// kept is the same without asking TMDB.
+func (l *library) kept(ctx context.Context, ids []int) (map[int]movie, error) {
 	found := make(map[int]movie, len(ids))
 	var unknown []int
 	l.mu.Lock()
@@ -185,16 +218,6 @@ func (l *library) details(ctx context.Context, ids []int) (map[int]movie, error)
 				l.remember(true, m)
 			}
 		}
-	}
-
-	var old []int
-	for _, id := range ids {
-		if m, ok := found[id]; !ok || !l.younger(m.Fetched, refreshDetails) {
-			old = append(old, id)
-		}
-	}
-	for _, m := range l.refresh(ctx, old) {
-		found[m.ID] = m
 	}
 	return found, nil
 }
@@ -226,8 +249,8 @@ func (l *library) keepTidy(ctx context.Context) {
 	}
 }
 
-// refresh fetches as many of these movies from TMDB as it can in a few seconds, and saves them.
-func (l *library) refresh(ctx context.Context, ids []int) []movie {
+// refresh fetches as many of these movies from TMDB as it can in this time, and saves them.
+func (l *library) refresh(ctx context.Context, ids []int, most time.Duration) []movie {
 	l.mu.Lock()
 	var asked []int
 	for _, id := range ids {
@@ -240,7 +263,7 @@ func (l *library) refresh(ctx context.Context, ids []int) []movie {
 		return nil
 	}
 
-	limited, stop := context.WithTimeout(ctx, refreshTime)
+	limited, stop := context.WithTimeout(ctx, most)
 	defer stop()
 	var (
 		mu       sync.Mutex
@@ -425,6 +448,38 @@ func (l *library) popularPage(ctx context.Context, key pageKey) (page, error) {
 	return kept, nil
 }
 
+// wellKnown returns the 20 best known movies of a genre.
+func (l *library) wellKnown(ctx context.Context, genre int) ([]movie, error) {
+	return l.list(ctx, listKey{"well-known", genre}, l.tmdb.wellKnown)
+}
+
+// similar returns up to 20 movies that TMDB recommends to someone who liked this one.
+func (l *library) similar(ctx context.Context, id int) ([]movie, error) {
+	return l.list(ctx, listKey{"similar", id}, l.tmdb.similar)
+}
+
+func (l *library) list(ctx context.Context, key listKey, ask func(context.Context, int) (tmdbList, error)) ([]movie, error) {
+	l.mu.Lock()
+	kept, ok := l.lists[key]
+	l.mu.Unlock()
+	if ok && l.younger(kept.fetched, keepLists) {
+		return kept.movies, nil
+	}
+	list, err := ask(ctx, key.id)
+	if err != nil && !errors.Is(err, errNoMovie) {
+		return nil, err
+	}
+	movies, err := l.fromList(ctx, list.Results)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	makeRoom(l.lists, maxLists)
+	l.lists[key] = page{movies: movies, fetched: l.now()}
+	return movies, nil
+}
+
 // search returns the movies that TMDB finds for this text, the best ones first, and at most the first hundred.
 func (l *library) search(ctx context.Context, text string) ([]movie, error) {
 	first, err := l.tmdb.search(ctx, text, 1)
@@ -487,10 +542,19 @@ func (l *library) placesOf(ctx context.Context, id int) (places, error) {
 	return kept, nil
 }
 
-// atHome returns those of these movies that are out and can be watched at home. It asks TMDB only about
-// the new ones, because a movie that has been out for longer has left the theaters. One that TMDB can't
-// tell about right now is missing, and `failures` says how many of those there are.
-func (l *library) atHome(ctx context.Context, movies []movie) (kept []movie, failures int) {
+// isAway says whether it is known, without asking TMDB, that this movie can't be watched at home.
+func (l *library) isAway(m movie) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	kept, ok := l.places[m.ID]
+	return ok && !kept.atHome && l.younger(kept.fetched, keepPlaces)
+}
+
+// atHome returns those of these movies that are out and can be watched at home. Unless it is `strict`, it
+// asks TMDB only about the new ones, because a movie that has been out for longer has left the theaters,
+// and it takes the old ones as they are. One that TMDB can't tell about right now is missing, and
+// `failures` says how many of those there are.
+func (l *library) atHome(ctx context.Context, movies []movie, strict bool) (kept []movie, failures int) {
 	var failed atomic.Int32
 	now := l.now().UTC()
 	today, old := now.Format(time.DateOnly), now.AddDate(-newYears, 0, 0).Format(time.DateOnly)
@@ -504,7 +568,7 @@ func (l *library) atHome(ctx context.Context, movies []movie) (kept []movie, fai
 			// These details were saved before the day was. Until they are fetched again, the year has to do.
 			released = fmt.Sprintf("%d-12-31", m.Year)
 		}
-		if released <= old {
+		if released <= old && !strict {
 			return true, nil
 		}
 		found, err := l.placesOf(ctx, m.ID)
@@ -517,7 +581,7 @@ func (l *library) atHome(ctx context.Context, movies []movie) (kept []movie, fai
 		return found.atHome, err
 	})
 	if err != nil && ctx.Err() == nil {
-		log.Printf("leaving out new movies that friends want: %v", err)
+		log.Printf("leaving out movies that may not be out at home: %v", err)
 	}
 	for index, m := range movies {
 		if home[index] {
