@@ -27,6 +27,7 @@ const popular = Array.from({ length: MOVIE_COUNT }, (_, index) => {
     overview: `What happens in movie ${id}.`,
     vote_average: 4 + id / 10,
     popularity: 1000 - id,
+    votes: 100,
     poster_path: `/poster-${id}.jpg` as string | null,
   };
 });
@@ -34,13 +35,25 @@ const popular = Array.from({ length: MOVIE_COUNT }, (_, index) => {
 /** Found only by searching: too unpopular for the deck, with gaps in what TMDB knows about it. */
 export const OBSCURE = 900;
 export const HTML_TITLE = '<img src=x onerror="document.title=1"> & Sons';
+/** Found only by searching too. They are for the import from Netflix, which has to tell movies of one name apart. */
+export const COLON = 910;
+export const DUST_1984 = 911;
+export const DUST_2021 = 912;
+export const TWIN_1990 = 913;
+export const TWIN_2005 = 914;
+const named = (id: number, title: string, release_date: string, votes: number) => ({ id, title, release_date, votes, genre: DRAMA, overview: "", vote_average: 5, popularity: 0, poster_path: null });
 const movies = [
   ...popular,
-  { id: OBSCURE, title: HTML_TITLE, release_date: "", genre: DRAMA, overview: "", vote_average: 0, popularity: 0, poster_path: null },
+  { ...named(OBSCURE, HTML_TITLE, "", 100), vote_average: 0 },
+  named(COLON, "Night Train: Homecoming", "2017-07-07", 900),
+  named(DUST_1984, "Dust", "1984-12-14", 300),
+  named(DUST_2021, "Dust", "2021-10-22", 9000),
+  named(TWIN_1990, "Twin Lakes", "1990-05-04", 500),
+  named(TWIN_2005, "Twin Lakes", "2005-05-06", 700),
 ];
 type Known = (typeof movies)[number];
 
-const base = ({ genre: _, ...movie }: Known) => ({ ...movie, original_title: movie.title, adult: false, video: false, vote_count: 100 });
+const base = ({ genre: _, votes, ...movie }: Known) => ({ ...movie, original_title: movie.title, adult: false, video: false, vote_count: votes });
 const inList = (movie: Known) => ({ ...base(movie), genre_ids: [movie.genre] });
 const inFull = (movie: Known) => ({ ...base(movie), genres: GENRES.filter(({ id }) => id === movie.genre), runtime: 100 });
 
