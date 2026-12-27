@@ -1,14 +1,14 @@
 // What SPEC.md asks of the page, checked in Chrome against the real API. The names start with the
 // cases they check.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { type Api, APP, AUTH, clearEmulators, freePort, ids, joinAs, OWNER, type Person, startApi } from "./helpers";
-import { type FakeTmdb, HTML_TITLE, OBSCURE, startTmdb, WATCH_LINK } from "./tmdb";
+import { COLON, type FakeTmdb, HTML_TITLE, OBSCURE, startTmdb, TWIN_2005, WATCH_LINK } from "./tmdb";
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 let tmdb: FakeTmdb;
@@ -310,6 +310,76 @@ it("E11: shows titles and names as plain text", async () => {
   await go(page, "Friends");
   await reads(page, "<b>Ben</b>");
   expect(await page.title()).not.toBe("1");
+});
+
+/** Picks a file with these lines on the page of the import, and notes what the page sends to the API from then on. */
+async function pickHistory(page: Page, ...lines: string[]): Promise<string[]> {
+  const sent: string[] = [];
+  page.on("request", (request) => void (request.url().includes("/api/import") && sent.push(request.postData() ?? "")));
+  const file = join(mkdtempSync(join(tmpdir(), "cinevenn-history-")), "NetflixViewingHistory.csv");
+  writeFileSync(file, `${lines.join("\n")}\n`);
+  const field = await page.waitForSelector('input[type="file"]');
+  await (field as ElementHandle<HTMLInputElement>).uploadFile(file);
+  return sent;
+}
+
+it("R31 to R35: takes a Netflix history to the movies in it, and back", async () => {
+  const owner = await joinOwner();
+  await owner.mark("no", 6);
+  await owner.mark("want", 8, 10);
+  const [year = "", month = "", day = ""] = new Date().toISOString().slice(2, 10).split("-");
+  const page = await openAs(owner, OWNER, "#/movies");
+  await go(page, "Import from Netflix");
+  const sent = await pickHistory(
+    page,
+    "Title,Date",
+    '"Some Show: Season 1: A Secret Episode","3/2/24"',
+    '"Other Show: Limited Series: A Secret Ending","3/3/24"',
+    `"Movie 08","${Number(month)}/${Number(day)}/${year}"`,
+    '"Movie 02","3/4/24"',
+    '"Movie 04","12/31/23"',
+    '"Movie 06","12/30/23"',
+    '"Movie 10","12/29/23"',
+    '"Night Train: Homecoming","1/5/22"',
+    '"Twin Lakes","1/6/22"',
+    '"Nobody Knows This One","1/7/22"',
+    '"Movie 02","1/1/22"',
+  );
+  const checked = (role: string, name: string) => find(page, role, name).map((box) => (box as HTMLInputElement).checked).wait();
+  await find(page, "region", "Found").wait();
+  for (const name of ["Movie 02 (1982)", "Movie 04 (1984)", "Night Train: Homecoming (2017)"]) expect([name, await checked("checkbox", name)]).toEqual([name, true]);
+  await find(page, "radiogroup", "Twin Lakes").wait();
+  expect(await checked("radio", "None of these")).toBe(true);
+  await reads(page, "Nobody Knows This One", 'section, [role="region"]');
+  // It was watched after it was put on the Want list. The other two keep their marks, so they aren't offered.
+  await find(page, "region", "On your Want list").wait();
+  expect(await checked("checkbox", "Movie 08 (1988)")).toBe(true);
+  const text = await page.$eval("main", (main) => main.innerText);
+  for (const title of ["Movie 06", "Movie 10"]) expect(text).not.toContain(title);
+  await find(page, "checkbox", "Movie 04 (1984)").click();
+  await find(page, "radio", "Twin Lakes (2005)").click();
+  // The episodes never leave the page, and nothing is saved yet.
+  expect(sent.join()).toContain("Movie 02");
+  expect(sent.join()).not.toContain("Secret");
+  expect(await marked(owner)).toEqual({ want: [10, 8], seen: [], no: [6] });
+
+  await press(page, "Mark as seen");
+  await expect.poll(() => marked(owner)).toEqual({ want: [10], seen: [8, 2, TWIN_2005, COLON], no: [6] });
+  // The one that most people know comes first.
+  await find(page, "group", "How was it?").wait();
+  await reads(page, "Night Train: Homecoming");
+  await press(page, "Liked it");
+  // It keeps its place, or friends could tell that it was rated.
+  await expect.poll(async () => (await owner.marks()).seen.at(-1)).toMatchObject({ id: COLON, opinion: "liked" });
+  await press(page, "Take it back");
+  await expect.poll(() => marked(owner)).toEqual({ want: [10, 8], seen: [], no: [6] });
+});
+
+it("E31: says when a file isn't a Netflix history, and sends nothing of it", async () => {
+  const page = await openAs(await joinOwner(), OWNER, "#/import");
+  const sent = await pickHistory(page, "Name,Phone", "Ben,555-0100");
+  await page.waitForSelector('[role="alert"]', { visible: true });
+  expect(sent).toEqual([]);
 });
 
 it("R16, R17: fits a narrow phone on every page, and credits TMDB", async () => {
