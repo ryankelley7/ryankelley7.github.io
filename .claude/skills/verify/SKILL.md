@@ -21,7 +21,7 @@ In a cloud session, run `bash scripts/cloud-setup.sh` first: it installs the Nod
 **CineVenn**, from `apps/cinevenn`. It uses the same ports as the golf app, so stop that one first:
 
 1. Run `npm ci` if `node_modules` is missing.
-2. Start `npm run emulators` in the background with its output in a file. Wait for a line that starts with "The API is ready". Its movies are made up.
+2. Start `npm run emulators` in the background with its output in a file. Wait for a line that starts with "The API is ready". Its movies are made up, unless `.env` sets a `TMDB_TOKEN`.
 3. Start `npm run dev` in the background and open http://localhost:5173/cinevenn/.
 4. To sign in, type any made-up address. For what happens between people, such as a friend request or a party, give each of them a browser context of their own.
 
@@ -44,11 +44,11 @@ Say what you did in the app and what happened, attach the screenshots, and paste
 
 ## 4. After a merge, test what is live
 
-Do this for every pull request you worked on, as soon as it is merged, whoever merged it.
+Do this for every pull request you worked on or merged, as soon as it is in. If your session may be gone by then, say so when you ask for the merge, and say what to test.
 
-1. **Wait until it is live.** `gh api repos/ryankelley7/ryankelley7.github.io/commits/MERGE_COMMIT/check-runs` shows it. The site is live once `deploy` has succeeded, which starts after `verify` has passed there. If a newer merge came first, that one publishes yours too. CineVenn's API is live once `cinevenn-api (cinevenn-ffe1e)` has succeeded, and `neutral` means that the merge didn't change it. If one of them fails, tell me at once.
+1. **Wait until it is live.** `gh api repos/ryankelley7/ryankelley7.github.io/commits/MERGE_COMMIT/check-runs` shows it. The site is live once `deploy` and `smoke` have succeeded, which come after `verify` and `build`. When a newer merge overtakes yours, `verify` is cancelled or `deploy` is skipped, and the newer one publishes yours too: follow its checks. CineVenn's API is live once `cinevenn-api (cinevenn-ffe1e)` has succeeded, and `neutral` means that the merge didn't change it. If any of these fails, tell me at once. No merge publishes `firestore.rules`: if they changed, ask me whether I have published them.
 2. **Use the live site** at https://ryankelley7.github.io as far as that goes signed out, without the `--host-resolver-rules` from step 1. Look at what changed, and read the browser's console. Never sign in there, make an account or change what is saved, because real people use it.
 3. **Do the rest on your own machine**, as in step 1, with the merge commit checked out. If you have done that already on exactly the same files, you don't have to do it again.
 4. **Tell me the result:** what you did, what happened, and what you couldn't test. Ask me to test only that, say why you can't, and give me the steps. If something is broken, tell me at once, then fix it in a new pull request.
 
-A merge that changes nothing people can see or do, such as one of docs or tests, needs only 1. If your session has to end before you are done, tell me what is left to test.
+A merge that changes nothing people can see or do, such as one of docs or tests, needs only 1.
