@@ -199,11 +199,13 @@ func readParty(snap *firestore.DocumentSnapshot) (party, error) {
 }
 
 // readParties reads a query's answer, the newest party first. The ones that are over are in it too.
-func readParties(found *firestore.DocumentIterator) ([]party, error) {
+func readParties(ctx context.Context, found *firestore.DocumentIterator) ([]party, error) {
 	snaps, err := found.GetAll()
 	if err != nil {
 		return nil, err
 	}
+	// Someone can join any number of parties, and only now it is known how many there were.
+	spentReads(ctx, len(snaps))
 	all := make([]party, len(snaps))
 	for index, snap := range snaps {
 		if all[index], err = readParty(snap); err != nil {
@@ -226,7 +228,7 @@ func (s *store) partiesWith(uid string) firestore.Query {
 
 // partiesOf returns the parties that this person is in, and deletes the ones that are over.
 func (s *store) partiesOf(ctx context.Context, uid string) ([]party, error) {
-	all, err := readParties(s.partiesWith(uid).Documents(ctx))
+	all, err := readParties(ctx, s.partiesWith(uid).Documents(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +292,7 @@ func (s *store) party(ctx context.Context, uid, id string) (party, error) {
 // with its time starting over.
 func (s *store) startParty(ctx context.Context, uid string) (started party, isNew bool, err error) {
 	err = s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
-		all, err := readParties(tx.Documents(s.partiesWith(uid)))
+		all, err := readParties(ctx, tx.Documents(s.partiesWith(uid)))
 		if err != nil {
 			return err
 		}
