@@ -37,6 +37,7 @@ Name an app's test, typecheck and lint commands only inside that app. CI, hooks,
 - Before opening a PR, run verify, then review the diff against the spec in a fresh context: a new session or a subagent that has not seen the implementation discussion.
 - CI reviews each PR at most three times. After the third round, stop patching findings one at a time and rethink the approach with me. A commit after that round can't be merged from the same PR. On a PR that isn't a draft every push uses a round, so keep it a draft until the work is finished.
 - When a review names a bug class, fix every instance of it, not only the line it cites.
+- Before a pull request that rewrites or shortens an `AGENTS.md`, or changes REVIEW.md or the reviewer in `ci.yml`, ask me whether to run `agent-tests/run`. It shows if agents or the reviewer get worse, and takes a good part of my usage limit.
 - Read the sensitive paths list in REVIEW.md. If your change touches one, say so in the PR description so I can read that part myself.
 - Never read `.env`, `.env.*`, `*.pem` or `*.key` files, anything under `secrets/` or service-account key files, in any folder, or the Firebase CLI login at `~/.config/configstore/firebase-tools.json`. Each app documents its variable names in its own `env.example`.
 - Never deploy, publish a package or create a release unless I ask for it in the current session.

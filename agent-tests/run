@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+// Tests the agent setup of this repo with real Claude sessions. README.md says when and how.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { git, LimitReached, REPO, sideBySide } from "./lib.mjs";
+import { CASES, runReview } from "./reviews.mjs";
+import { report } from "./report.mjs";
+import { runTask, TASKS } from "./tasks.mjs";
+
+const HELP = `Usage: agent-tests/run tasks|reviews [options]
+
+  tasks     builds small changes with and without the agent instructions, and checks what came out
+  reviews   runs the pull request reviewer again on old changes, with and without known bugs
+
+  --only a,b      only these tasks or cases
+  --with x,y      tasks: whose instructions, as commits, or "none" (default: HEAD,none)
+                  reviews: whose REVIEW.md, as commits (default: HEAD)
+  --times n       how often each one runs (default: 3)
+  --model name    tasks: default claude-sonnet-5-6. reviews: default the model in ci.yml
+  --effort level  low, medium, high, xhigh or max (default: the model's own)
+  --side-by-side n  how many sessions at once (default: 4)
+  --up-to percent  starts no new session once this much of a usage limit is used, because your other work
+                  needs the same one (default: 85)
+  --out folder    where the runs are kept (default: ~/.cache/agent-tests/DATE-KIND). Starting again with
+                  the same folder goes on where it stopped.
+  --list          only says what would run`;
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    only: { type: "string" },
+    with: { type: "string" },
+    times: { type: "string", default: "3" },
+    model: { type: "string" },
+    effort: { type: "string" },
+    "side-by-side": { type: "string", default: "4" },
+    "up-to": { type: "string", default: "85" },
+    out: { type: "string" },
+    list: { type: "boolean" },
+    help: { type: "boolean", short: "h" },
+  },
+});
+const [kind] = positionals;
+if (values.help || !["tasks", "reviews"].includes(kind)) {
+  console.log(HELP);
+  process.exit(values.help ? 0 : 2);
+}
+
+const all = kind === "tasks" ? TASKS : CASES;
+const names = values.only?.split(",") ?? all.map((one) => one.name);
+const picked = names.map((name) => all.find((one) => one.name === name) ?? fail(`There is no ${name}. There are: ${all.map((one) => one.name).join(", ")}`));
+const model = values.model ?? (kind === "tasks" ? "claude-sonnet-5-6" : undefined);
+const { effort } = values;
+const shown = [model ?? "model of ci.yml", effort && `${effort} effort`].filter(Boolean).join(", ");
+const arms = (values.with ?? (kind === "tasks" ? "HEAD,none" : "HEAD")).split(",").map((ref) => (ref === "none" ? ref : git(REPO, "rev-parse", "--short=8", `${ref}^{commit}`).trim()));
+
+function fail(message) {
+  console.error(message);
+  process.exit(2);
+}
+
+// Claude Code reads the instructions of every folder above the one it starts in, and none in some temporary folders.
+const out = path.resolve(values.out ?? path.join(os.homedir(), ".cache/agent-tests", `${new Date().toISOString().slice(0, 10)}-${kind}`));
+for (let folder = out; folder !== path.dirname(folder); folder = path.dirname(folder)) {
+  for (const file of ["AGENTS.md", "CLAUDE.md"]) if (fs.existsSync(path.join(folder, file))) fail(`${folder} has a ${file}, which every session under it would read. Use --out with another folder.`);
+}
+
+const jobs = [];
+for (let time = 1; time <= Number(values.times); time += 1) {
+  for (const one of picked) {
+    for (const arm of arms) {
+      const dir = path.join(out, [one.name, arm, model ?? "ci", ...(effort ? [effort] : []), time].join("."));
+      const file = path.join(dir, "result.json");
+      if (fs.existsSync(file)) continue;
+      jobs.push(async () => {
+        const result = await (kind === "tasks" ? runTask(one, arm, { model, effort, dir }) : runReview(one, arm, { model, effort, dir }));
+        fs.writeFileSync(file, JSON.stringify({ kind, name: one.name, arm, model: shown, time, ...result }, null, 2));
+        console.log(`${path.basename(dir)}: ${result.failed ? "no result" : "done"} in ${result.minutes.toFixed(1)} minutes`);
+      });
+    }
+  }
+}
+
+console.log(`${jobs.length} sessions to run, ${values["side-by-side"]} at a time, kept in ${out}`);
+if (values.list) process.exit(0);
+fs.mkdirSync(out, { recursive: true });
+try {
+  await sideBySide(jobs, Number(values["side-by-side"]), Number(values["up-to"]) / 100);
+} catch (error) {
+  if (!(error instanceof LimitReached)) throw error;
+  console.error(`Stopped at the usage limit. Run the same command again later to go on. (${error.message})`);
+  process.exitCode = 1;
+}
+fs.writeFileSync(path.join(out, "report.md"), report(out));
+console.log(`\n${fs.readFileSync(path.join(out, "report.md"), "utf8")}`);
