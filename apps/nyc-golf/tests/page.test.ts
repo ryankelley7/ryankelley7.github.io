@@ -331,7 +331,7 @@ describe("the browser's own parts", () => {
     expect(keys[0]).toBe("nyc-golf-record-v1");
     expect(keys[1]).toMatch(/^nyc-golf-record-v1-corrupt-\d{4}-\d{2}-\d{2}T/);
     expect(keys[2]).toBe("shared-theme");
-    // Firebase keeps nothing under names of its own here. Its two IndexedDB databases are in AGENTS.md.
+    // Firebase keeps nothing under names of its own here. Its two IndexedDB databases are named in SPEC.md.
     expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
     await page.browserContext().close();
   });
