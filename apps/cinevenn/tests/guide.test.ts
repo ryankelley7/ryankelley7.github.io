@@ -59,7 +59,8 @@ describe("R22: the guide", () => {
     // The stamp isn't covered while the card moves.
     await page.waitForFunction(() => getComputedStyle(document.querySelector(".guide") as Element).opacity === "0");
     await finger.end();
-    await shows(page, "Movie 02");
+    if (mark === "seen") await reads(page, "How was it?", "article");
+    else await shows(page, "Movie 02");
     expect(await guides(page)).toBe(0);
     await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: mark });
     await comeBack(page);
@@ -81,13 +82,23 @@ describe("R22: the guide", () => {
     const { page } = await swiping();
     await guide(page);
     await press(page, name);
-    await shows(page, "Movie 02");
+    if (name === "Seen") await reads(page, "How was it?", "article");
+    else await shows(page, "Movie 02");
     expect(await guides(page)).toBe(0);
     await press(page, "Undo");
     await shows(page, "Movie 01");
     expect(await guides(page)).toBe(0);
     await comeBack(page);
     await guide(page);
+  });
+
+  it("isn't on a card that asks how the movie was, because it names the marks", async () => {
+    const { page } = await swiping();
+    await guide(page);
+    await press(page, "Seen");
+    await comeBack(page);
+    await reads(page, "How was it?", "article");
+    expect(await guides(page)).toBe(0);
   });
 
   it("isn't needed after an arrow key", async () => {
@@ -141,7 +152,7 @@ describe("R22: the guide", () => {
     });
     await press(page, "Got it");
     await page.waitForFunction(() => !document.querySelector(".guide"));
-    await press(page, "Seen");
+    await press(page, "Want to watch");
     await shows(page, "Movie 02");
   });
 

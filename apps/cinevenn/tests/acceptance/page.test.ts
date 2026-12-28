@@ -171,6 +171,8 @@ it("R5: marks with the arrow keys and by dragging the card", async () => {
   const page = await openAs(owner, OWNER, "#/swipe");
   for (const [key, next] of [["ArrowRight", "Movie 02"], ["ArrowLeft", "Movie 03"], ["ArrowUp", "Movie 04"]] as const) {
     await page.keyboard.press(key);
+    // After Seen the next movie comes once the person has said how it was (R26).
+    if (key === "ArrowUp") await press(page, "Neutral");
     await shows(page, next);
   }
   for (const [x, y, next] of [[250, 0, "Movie 05"], [-250, 0, "Movie 06"], [0, -300, "Movie 07"]] as const) {
@@ -181,6 +183,7 @@ it("R5: marks with the arrow keys and by dragging the card", async () => {
     await page.mouse.down();
     await page.mouse.move(from.x + x, from.y + y, { steps: 10 });
     await page.mouse.up();
+    if (y) await press(page, "Neutral");
     await shows(page, next);
   }
   await expect.poll(() => marked(owner)).toEqual({ want: [4, 1], no: [5, 2], seen: [6, 3] });
@@ -223,6 +226,7 @@ it("R18: fits a small phone, and takes swipes by touch without scrolling", async
     const finger = await page.touchscreen.touchStart(from.x, from.y);
     for (let step = 1; step <= 10; step += 1) await finger.move(from.x + (x * step) / 10, from.y + (y * step) / 10);
     await finger.end();
+    if (y) await press(page, "Neutral");
     await shows(page, next);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   }
@@ -238,6 +242,7 @@ it("R5, R6: skips without marking, and takes back one step", async () => {
   await press(page, "Undo");
   await shows(page, "Movie 01");
   await press(page, "Seen");
+  await press(page, "Neutral");
   await shows(page, "Movie 02");
   await expect.poll(() => marked(owner)).toEqual({ want: [], seen: [1], no: [] });
   await press(page, "Undo");

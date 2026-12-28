@@ -1,7 +1,7 @@
 // Parties, on the page. What the real API makes of them is tested in tests/emulators/parties.test.ts.
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
-import { count, find, go, hurry, lacks, press, reads, shows, textOf, titles, useBrowser } from "./browser";
+import { card, count, find, go, hurry, lacks, press, reads, shows, textOf, titles, useBrowser } from "./browser";
 import { DOWN, LOST, type Party, type Person } from "./fake-api";
 
 const app = useBrowser();
@@ -488,7 +488,7 @@ describe("a match", () => {
           look();
         });
       });
-    for (const name of ["Not interested", "Undo", "Skip", "Seen", "Liked it", "Seen", "Close the question"]) {
+    for (const name of ["Not interested", "Undo", "Skip", "Seen", "Liked it", "Seen", "Skip"]) {
       await quieten();
       const asked = newsAsked();
       await press(page, name);
@@ -594,6 +594,40 @@ describe("a match", () => {
     await shows(page, "Movie 01");
     const [box, title] = await page.evaluate((news) => [news, "article h2"].map((what) => document.querySelector(what)?.getBoundingClientRect().toJSON() as DOMRect), NEWS);
     expect(box && title && (box.bottom <= title.top || box.top >= title.bottom), JSON.stringify([box, title])).toBe(true);
+  });
+
+  it("R26, R30: makes room for the question after Seen on a phone on its side, and comes back after it", async () => {
+    const { olive, ben } = four();
+    const page = await app.open({ as: olive, hash: `#/party/${app.api.start(olive, ben).id}`, width: 667, height: 331, phone: true });
+    await go(page, "Swipe together");
+    await page.waitForSelector("article");
+    await press(page, "Want to watch");
+    await reads(page, "It's a match!", NEWS);
+    const shows = () => page.$eval(NEWS, (box) => box.checkVisibility({ visibilityProperty: true }));
+    expect(await shows()).toBe(true);
+    await press(page, "Seen");
+    await reads(page, "How was it?", "article");
+    expect(await shows()).toBe(false);
+    await press(page, "Neutral");
+    await expect.poll(shows).toBe(true);
+  });
+
+  it("R18, R30: offers the rest of a description that it makes shorter", async () => {
+    const { olive, ben } = four();
+    // Four lines or five, by the font.
+    for (const movie of app.api.movies) movie.overview = `${"A lighthouse keeper finds a door in the sea. ".repeat(3)}It is open.`;
+    const page = await app.open({ as: olive, hash: `#/party/${app.api.start(olive, ben).id}`, first: hurry, width: 390, height: 844 });
+    await go(page, "Swipe together");
+    await press(page, "Got it");
+    // The next card never had the guide on it.
+    const first = await card(page);
+    await press(page, "Skip");
+    await expect.poll(() => card(page)).not.toBe(first);
+    expect(await count(page, "button", "More")).toBe(0);
+    app.api.mark(olive, "want", 30);
+    app.api.mark(ben, "want", 30);
+    await reads(page, "Movie 30", NEWS);
+    await find(page, "button", "More").wait();
   });
 
   it("E30: comes later when it can't be fetched, and the deck goes on", async () => {
