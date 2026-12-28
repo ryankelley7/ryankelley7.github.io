@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import type { Browser, Dialog, Page, SerializedAXNode } from "puppeteer-core";
 import { build, preview, type PreviewServer } from "vite";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { COURSES } from "../src/courses";
 import { launchChrome, noteOutsideRequests, takeOutsideRequests } from "./chrome";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -86,6 +87,7 @@ const LEFT = {
 // The header's two come from the shared style.
 const EVERYWHERE = {
   "site-name": 1, "theme-switch": 1,
+  "map-shortcut": 1, list: 1, map: 1,
   "max-drive": 1, "max-cost": 1,
   toggle: 50, open: 50, status: 3, region: 6, search: 1, export: 1, import: 1,
   "delete-round": 1, "round-date": 1, "round-score": 1, "round-notes": 1, website: 3,
@@ -407,6 +409,180 @@ describe("the browser's own parts", () => {
       version: 1,
       courses: { "bethpage-black": { played: true, rounds: [{ id: expect.stringMatching(/^[0-9a-f]{32}$/), date: today, score: 88, notes: "" }] } },
     });
+    await page.browserContext().close();
+  });
+});
+
+describe("regional map", () => {
+  const markers = (page: Page) => page.$$eval(".map-marker", (buttons) =>
+    buttons.flatMap((el) => (el.getAttribute("data-ids") ?? "").split(" ")).sort(),
+  );
+  const count = (page: Page) => page.$eval("[data-part=count]", (el) => el.textContent);
+  const previewText = (page: Page) => page.$eval(".map-preview", (el) => el.textContent);
+  const all = COURSES.map((course) => course.id).sort();
+
+  it.each([320, 390, 768, 1280])("fits all 50 just once, with reachable controls at %i px", async (width) => {
+    const page = await open(width);
+    const mapAssets = () => page.evaluate(() =>
+      performance.getEntriesByType("resource").map(({ name }) => name).filter((name) => name.includes("/assets/regional-map-")),
+    );
+    expect(await mapAssets()).toEqual([]);
+    const shortcut = "[data-action=map-shortcut]";
+    expect(await page.$eval(shortcut, (el) => el.getBoundingClientRect().bottom)).toBeLessThan(800);
+    await page.click(shortcut);
+    await page.waitForSelector(".map-marker");
+    expect(await mapAssets()).toHaveLength(1);
+    expect((await mapAssets())[0]).toMatch(new RegExp("^" + url + "assets/"));
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("courses-heading");
+    expect(await page.$eval(".map-canvas", (el) => el.getBoundingClientRect().top)).toBeLessThan(400);
+    expect(await markers(page)).toEqual(all);
+    expect(await page.$(".map-group")).not.toBeNull();
+    expect(await page.$(".map-origin")).not.toBeNull();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const problems = await page.$$eval(".course-map button, .course-map a", (controls) => controls.flatMap((el) => {
+      if (!el.checkVisibility()) return [];
+      const box = el.getBoundingClientRect();
+      const label = el.getAttribute("aria-label") || el.textContent;
+      if (!label?.trim() || box.width < 43.9 || box.height < 43.9 || (el as HTMLElement).tabIndex < 0) return [el.outerHTML];
+      return [];
+    }));
+    expect(problems).toEqual([]);
+    const before = await page.$$eval(".map-marker", (els) => els.map((el) => el.getAttribute("data-ids")));
+    await page.focus(".map-group");
+    await page.keyboard.press("Enter");
+    expect(await page.$$eval(".map-marker", (els) => els.map((el) => el.getAttribute("data-ids")))).not.toEqual(before);
+    expect(await count(page)).toBe("50 of 50 courses");
+    await page.click(".map-fit");
+    expect(await markers(page)).toEqual(all);
+    await page.browserContext().close();
+  });
+
+  it("announces ranks and status and keeps a keyboard pan across List without filtering", async () => {
+    const page = await open(390);
+    await page.click("[data-action=map-shortcut]");
+    await page.waitForSelector(".map-marker");
+    const tree = await page.accessibility.snapshot();
+    const buttons = (node: SerializedAXNode): string[] =>
+      node.role === "button" ? [node.name ?? ""] : (node.children ?? []).flatMap(buttons);
+    const names = buttons(tree!);
+    expect(names).toContain("#7 The Architects Golf Club, Still to play");
+    expect(names).toContain("Fit results");
+    expect(names.some((name) => name.includes("Zoom in.") && name.includes("#6 Bethpage Red, Still to play"))).toBe(true);
+    const x = () => page.$eval(".map-origin", (el) => el.getBoundingClientRect().x);
+    const before = await x();
+    await page.focus(".map-canvas");
+    await page.keyboard.press("ArrowRight");
+    const moved = await x();
+    expect(moved).toBeCloseTo(before - 80, 0);
+    await page.click("[data-part=list-tab]");
+    expect(await page.$$("button.name")).toHaveLength(50);
+    expect(await page.$$(".map-marker")).toHaveLength(0);
+    await page.click("[data-action=map]");
+    expect(await x()).toBe(moved);
+    await page.click(".map-fit");
+    expect(await x()).toBe(before);
+    await page.browserContext().close();
+  });
+
+  it("synchronizes drive and price filters, including the zero-result recovery", async () => {
+    const page = await open(390);
+    await page.select("#max-drive", "60");
+    await page.select("#max-cost", "150");
+    const ids = await page.$$eval("button.name", (els) => els.map((el) => el.getAttribute("data-id")).sort());
+    expect(ids).toHaveLength(10);
+    await page.click("[data-action=map]");
+    await page.waitForSelector(".map-marker");
+    expect(await markers(page)).toEqual(ids);
+    expect(await count(page)).toBe("10 of 50 courses · 3 more with no all-in cost");
+    await page.click("[data-action=clear-drive]");
+    await page.click("[data-action=map-filters]");
+    await page.select("#max-cost", "75");
+    expect(await count(page)).toBe("0 of 50 courses · 17 more with no all-in cost");
+    expect(await markers(page)).toEqual([]);
+    await page.click("[data-action=clear-budget]");
+    expect(await markers(page)).toEqual(all);
+    for (const [minutes, expected] of [[45, 6], [60, 16], [75, 32]] as const) {
+      await page.select("#max-drive", String(minutes));
+      expect(await markers(page)).toHaveLength(expected);
+    }
+    await page.click("[data-part=list-tab]");
+    expect(await page.$$("button.name")).toHaveLength(32);
+    await page.browserContext().close();
+  });
+
+  it("keeps a shared site's layout, editor and draft across details, theme and breakpoint changes", async () => {
+    const page = await open(390);
+    await page.type("#search", "Bethpage");
+    await page.click("[data-action=map]");
+    await page.waitForSelector(".map-site");
+    await page.focus(".map-site");
+    await page.keyboard.press("Enter");
+    expect(await page.$$("[data-action=map-course]")).toHaveLength(2);
+    await page.click('[data-action=map-course][data-id="bethpage-red"]');
+    const text = await previewText(page);
+    for (const word of ["#6", "Bethpage Red", "$53", "$84", "45–55 min"]) expect(text).toContain(word);
+    await page.click("[data-action=map-details]");
+    expect(await page.$eval(".name[aria-expanded=true]", (el) => el.textContent)).toContain("Bethpage Red");
+    await page.type("#round-notes", "Back nine");
+    await page.click("[data-action=back-to-map]");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("data-action"))).toBe("map-details");
+    await page.click(".theme-switch");
+    await page.setViewport({ width: 768, height: 800 });
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await page.click("[data-action=map-details]");
+    await page.waitForSelector("table #round-notes");
+    expect(await page.$$(".round-form")).toHaveLength(1);
+    expect(await page.$eval("#round-notes", (el) => (el as HTMLInputElement).value)).toBe("Back nine");
+    expect(await page.$eval("#search", (el) => (el as HTMLInputElement).value)).toBe("Bethpage");
+    expect(await page.evaluate(() => localStorage.getItem("nyc-golf-record-v1"))).toBeNull();
+    await page.browserContext().close();
+  });
+
+  it("lets a guest narrow a shared site to the unplayed layout without touching saved bytes", async () => {
+    const record = JSON.stringify({ version: 1, courses: { "bethpage-black": { played: true } } });
+    const page = await open(320);
+    await page.evaluate((value) => {
+      localStorage.setItem("nyc-golf-record-v1", value);
+      localStorage.setItem("nyc-golf-browse-v1", "1");
+    }, record);
+    await page.reload();
+    await page.type("#search", "Bethpage");
+    await page.click("[data-action=map]");
+    await page.waitForSelector(".map-site");
+    await page.click("[data-action=status][data-value=todo]");
+    expect(await markers(page)).toEqual(["bethpage-red"]);
+    await page.click(".map-marker");
+    expect(await previewText(page)).toContain("Still to play");
+    await page.click("[data-action=map-close]");
+    expect(await page.evaluate(() => document.activeElement?.matches(".map-marker"))).toBe(true);
+    await page.click("[data-action=status][data-value=played]");
+    expect(await markers(page)).toEqual(["bethpage-black"]);
+    await page.click(".map-played");
+    await page.click("[data-action=map-details]");
+    expect(await page.$$(".round-form, [data-action=toggle], .del")).toEqual([]);
+    expect(await page.evaluate(() => localStorage.getItem("nyc-golf-record-v1"))).toBe(record);
+    await page.browserContext().close();
+  });
+
+  it("keeps List and the search usable when the lazy map request fails", async () => {
+    const page = await open(390);
+    await page.setRequestInterception(true);
+    let offline = true;
+    page.on("request", (request) => {
+      if (offline && request.url().includes("/assets/regional-map-")) void request.abort();
+      else void request.continue();
+    });
+    await page.type("#search", "Bethpage");
+    await page.click("[data-action=map]");
+    await page.waitForSelector("[data-action=map-retry]", { visible: true });
+    await page.click("[data-part=map-error] [data-action=list]");
+    expect(await count(page)).toBe("2 of 50 courses");
+    expect(await page.$$("button.name")).toHaveLength(2);
+    offline = false;
+    await page.click("[data-action=map]");
+    await page.click("[data-action=map-retry]");
+    await page.waitForSelector(".map-site", { timeout: 2000 });
+    expect(await markers(page)).toEqual(["bethpage-black", "bethpage-red"]);
     await page.browserContext().close();
   });
 });

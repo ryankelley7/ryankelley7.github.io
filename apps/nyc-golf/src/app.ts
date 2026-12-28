@@ -26,6 +26,7 @@ import {
   type Status,
 } from "./list";
 import { logoTile } from "./logos";
+import { mapHtml, mountMapView } from "./map-view";
 import { isEmpty } from "./merge";
 import {
   CORRUPT_PREFIX,
@@ -226,6 +227,10 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   // The record the list and stats show: the person's own, or the friend's they are looking at.
   const shown = (): GolfRecord => group?.viewing?.record ?? store.record;
   const state = initialState();
+  let mapOpen = false;
+  let filtersOpen = false;
+  let draft: { id: string; values: FormValues } | null = null;
+  let owner = store.owner?.uid;
   const trips = planTrips(COURSES);
   const listedIds = new Set(COURSES.map((course) => course.id));
   const courseById = new Map(COURSES.map((course) => [course.id, course]));
@@ -251,6 +256,9 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   const dirButton = part<HTMLButtonElement>("dir");
   const countEl = part("count");
   const listEl = part("list");
+  const coursesEl = part("courses");
+  const mapEl = part("map");
+  const map = mountMapView(mapEl, esc, PRICE_LABELS);
   const fileInput = part<HTMLInputElement>("import-file");
   const recordOption = sortSelect.querySelector<HTMLOptionElement>('[value="record"]');
 
@@ -308,6 +316,41 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     noticesEl.innerHTML = html;
   }
 
+  function renderViews(list: Trip[], totals: Progress): void {
+    if (!mapOpen && !mapEl.hidden) map.hide();
+    coursesEl.classList.toggle("on-map", mapOpen);
+    part("list-tab").setAttribute("aria-pressed", String(!mapOpen));
+    part("map-tab").setAttribute("aria-pressed", String(mapOpen));
+    part("filters").hidden = mapOpen && !filtersOpen;
+    const more = part("map-filters");
+    more.hidden = !mapOpen;
+    more.setAttribute("aria-expanded", String(filtersOpen));
+    const active = [state.region !== "all", state.maxDrive !== null, state.maxCost !== null].filter(Boolean).length;
+    more.textContent = active ? `Filters (${active})` : "Filters";
+    const clear = (key: string, label: string, value: string | null) => {
+      const button = part(key);
+      button.hidden = !mapOpen || value === null;
+      button.textContent = value;
+      button.setAttribute("aria-label", `${value} · Clear ${label}`);
+    };
+    clear("clear-region", "region", state.region === "all" ? null : state.region);
+    clear("clear-drive", "drive limit", state.maxDrive === null ? null : `${state.maxDrive} min`);
+    part("clear-budget").hidden = state.maxCost === null;
+    if (state.maxCost !== null) part("clear-budget").textContent = `Clear budget · ${formatCost(state.maxCost)}`;
+    sortBar.hidden = env.wide.matches && !mapOpen;
+    part("map-sort").hidden = !mapOpen;
+    const sort = sortSelect.selectedOptions[0]?.textContent ?? "";
+    const direction = state.dir === 1 ? "ascending" : "descending";
+    part("map-sort").innerHTML = `<span aria-hidden="true">${state.dir === 1 ? "↑" : "↓"} </span>${esc(sort)}<span class="visually-hidden"> ${direction}</span>`;
+    part("empty").hidden = list.length !== 0;
+    const finished = state.status === "todo" && totals.played === totals.total;
+    part("empty-message").textContent = finished ? `All done! All ${totals.total} courses played.` : "No courses match these filters.";
+    listEl.hidden = mapOpen;
+    mapEl.hidden = !mapOpen;
+    part("past").hidden = mapOpen;
+    if (mapOpen) map.show(list, shown(), group?.viewing?.name);
+  }
+
   function render(resetForm = false): void {
     keepingFocus(() => {
       renderNotices();
@@ -324,25 +367,33 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       part("import").hidden = readOnly();
       const holding = store.hasUnsavedChanges || !isEmpty(store.record.courses);
       part("export").hidden = lookingAround && !holding;
-      part("help").hidden = viewing !== null;
+      part("help").hidden = viewing !== null || mapOpen;
       part("help").textContent = lookingAround ? TEXT.helpLooking : TEXT.help;
       part("storage-note").textContent = storageNote(holding);
       statusEl.innerHTML = statusChipsHtml();
       regionEl.innerHTML = regionChipsHtml();
-      sortBar.hidden = env.wide.matches;
       sortSelect.value = state.sort;
       dirButton.innerHTML =
         state.dir === 1 ? `<span aria-hidden="true">↑</span> Ascending` : `<span aria-hidden="true">↓</span> Descending`;
       const list = listCourses(trips, shown(), state);
       const count = countText(list.length);
       if (countEl.textContent !== count) countEl.textContent = count;
-      // Typing in the round form survives a re-render, unless a round was just logged.
-      const kept = resetForm ? null : readOpenForm();
-      const form = kept && kept.id === state.open ? kept.values : defaultForm();
-      listEl.innerHTML = env.wide.matches ? tableHtml(list, form) : cardsHtml(list, form);
-      for (const slot of listEl.querySelectorAll<HTMLElement>("[data-logo]")) {
-        const tile = listTile(slot.dataset.logo ?? "");
-        if (tile) slot.append(tile);
+      renderViews(list, totals);
+      // The editor only lives in List. Keep its values in memory while previewing other
+      // courses, but never carry them to a different course or a different player's record.
+      draft = readOpenForm() ?? draft;
+      const nextOwner = store.owner?.uid;
+      if (resetForm || readOnly() || owner !== nextOwner || draft?.id !== state.open) draft = null;
+      owner = nextOwner;
+      if (mapOpen) {
+        listEl.replaceChildren();
+      } else {
+        const form = draft?.values ?? defaultForm();
+        listEl.innerHTML = env.wide.matches ? tableHtml(list, form) : cardsHtml(list, form);
+        for (const slot of listEl.querySelectorAll<HTMLElement>("[data-logo]")) {
+          const tile = listTile(slot.dataset.logo ?? "");
+          if (tile) slot.append(tile);
+        }
       }
       part("past").innerHTML = pastHtml(pastPlayed(shown()));
       group?.rendered();
@@ -647,6 +698,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     const fixed = readOnly();
     const rounds = roundsHtml(entry, fixed ? undefined : course.id);
     return `<div class="details" id="details-${id}">
+      ${map.selected === course.id ? '<button type="button" class="button back-to-map" data-action="back-to-map" data-focus="back-to-map">Back to map</button>' : ""}
       <dl class="info">${info.map(([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`).join("")}</dl>
       ${rounds || `<p class="small no-rounds">No rounds logged yet.</p>`}
       ${fixed ? "" : roundFormHtml(id, form)}
@@ -686,6 +738,19 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     if (open && !matchesFilters(open, shown(), state)) state.open = null;
   }
 
+  function filtersChanged(): void {
+    closeIfHidden();
+    map.fitOnShow();
+    render();
+  }
+
+  function jumpTo(target: HTMLElement): void {
+    // A friend's name stays pinned to the top of the window, and can wrap.
+    target.style.scrollMarginTop = `calc(${part("viewing").offsetHeight}px + 1rem)`;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({ block: "start" });
+  }
+
   async function importFile(file: File): Promise<void> {
     let text: string;
     try {
@@ -714,6 +779,54 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     const { id = "", value = "", key = "", action = "" } = target.dataset;
     if (lookingAround && CHANGES.includes(action)) return render();
     switch (action) {
+      case "map-shortcut":
+      case "map":
+      case "back-to-map":
+        mapOpen = true;
+        render();
+        if (action === "map-shortcut") jumpTo(part("course-heading"));
+        if (action === "back-to-map") map.focusPreview();
+        break;
+      case "list":
+        mapOpen = false;
+        filtersOpen = false;
+        render();
+        if (target !== part("list-tab")) jumpTo(part("list-tab"));
+        break;
+      case "map-details": {
+        if (!mapOpen || !map.selected) break;
+        state.open = map.selected;
+        mapOpen = false;
+        filtersOpen = false;
+        render();
+        const name = listEl.querySelector<HTMLElement>(".name[aria-expanded=true]");
+        if (name) jumpTo(name);
+        break;
+      }
+      case "map-filters":
+        filtersOpen = !filtersOpen;
+        render();
+        break;
+      case "clear-budget":
+      case "clear-drive":
+      case "clear-region":
+      case "show-all":
+        if (action === "show-all") {
+          state.status = "all";
+          searchInput.value = state.search = "";
+        }
+        if (action === "show-all" || action === "clear-budget") {
+          costSelect.value = "";
+          state.maxCost = null;
+        }
+        if (action === "show-all" || action === "clear-drive") {
+          driveSelect.value = "";
+          state.maxDrive = null;
+        }
+        if (action === "show-all" || action === "clear-region") state.region = "all";
+        filtersChanged();
+        (mapOpen ? part("map-filters") : costSelect).focus();
+        break;
       case "toggle":
         // A mark that has already changed is now what this tap asked for, so it only has to be shown.
         if (String(store.entry(id).played) !== target.dataset.played || store.togglePlayed(id)) render();
@@ -737,15 +850,13 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       case "status":
         if (state.status !== value) {
           state.status = value as Status;
-          closeIfHidden();
-          render();
+          filtersChanged();
         }
         break;
       case "region":
         if (state.region !== value) {
           state.region = value;
-          closeIfHidden();
-          render();
+          filtersChanged();
         }
         break;
       case "delete-round": {
@@ -808,8 +919,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
 
   searchInput.addEventListener("input", () => {
     state.search = searchInput.value;
-    closeIfHidden();
-    render();
+    filtersChanged();
   });
 
   const limitOf = (select: HTMLSelectElement) => (select.value === "" ? null : Number(select.value));
@@ -817,8 +927,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     select.addEventListener("change", () => {
       state.maxDrive = limitOf(driveSelect);
       state.maxCost = limitOf(costSelect);
-      closeIfHidden();
-      render();
+      filtersChanged();
     });
   }
 
@@ -894,6 +1003,11 @@ function shellHtml(): string {
       <div class="column">
         <h1>NYC Public Golf</h1>
         <p class="intro">${esc(TEXT.intro)}</p>
+        <button type="button" class="button map-shortcut" data-action="map-shortcut">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+            <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.75"/>
+          </svg>View map
+        </button>
       </div>
       ${LANDSCAPE}
     </header>
@@ -907,24 +1021,46 @@ function shellHtml(): string {
         <dl class="stats" data-part="stats"></dl>
       </section>
       <section class="friends" data-part="friends" aria-labelledby="friends-heading" hidden></section>
-      <section class="courses" aria-labelledby="courses-heading">
-        <h2 class="serif" id="courses-heading" tabindex="-1">The courses</h2>
+      <section class="courses" aria-labelledby="courses-heading" data-part="courses">
+        <div class="course-heading">
+          <h2 class="serif" id="courses-heading" data-part="course-heading" tabindex="-1">The courses</h2>
+          <div class="chips" role="group" aria-label="Course view">
+            <button type="button" class="chip" data-action="list" data-part="list-tab">List</button>
+            <button type="button" class="chip" data-action="map" data-part="map-tab">Map</button>
+          </div>
+        </div>
         <div class="chips" role="group" aria-label="Record" data-part="status"></div>
-        <div class="chips" role="group" aria-label="Region" data-part="region"></div>
-        <div class="search">
-          <label class="small" for="search">Search</label>
-          <input type="search" class="field" id="search" data-part="search" placeholder="Course or town" autocomplete="off" spellcheck="false">
+        <div class="filter-row">
+          <div class="search">
+            <label class="small" for="search">Search</label>
+            <input type="search" class="field" id="search" data-part="search" placeholder="Course or town" autocomplete="off" spellcheck="false">
+          </div>
+          <button type="button" class="button" data-action="map-filters" data-part="map-filters" aria-controls="course-filters" hidden>Filters</button>
+          <button type="button" class="button filter-limit" data-action="clear-region" data-part="clear-region" hidden></button>
+          <button type="button" class="button filter-limit" data-action="clear-drive" data-part="clear-drive" hidden></button>
+          <button type="button" class="button filter-limit" data-action="clear-budget" data-part="clear-budget" hidden></button>
         </div>
-        <div class="limits">
-          <div><label class="small" for="max-drive">Drive</label><select class="field" id="max-drive" data-part="max-drive">${limits(DRIVE_LIMITS, (minutes) => `${minutes} min`)}</select></div>
-          <div><label class="small" for="max-cost">All-in cost</label><select class="field" id="max-cost" data-part="max-cost">${limits(COST_LIMITS, formatCost)}</select></div>
+        <div id="course-filters" data-part="filters">
+          <div class="chips" role="group" aria-label="Region" data-part="region"></div>
+          <div class="limits">
+            <div><label class="small" for="max-drive">Drive</label><select class="field" id="max-drive" data-part="max-drive">${limits(DRIVE_LIMITS, (minutes) => `${minutes} min`)}</select></div>
+            <div><label class="small" for="max-cost">All-in cost</label><select class="field" id="max-cost" data-part="max-cost">${limits(COST_LIMITS, formatCost)}</select></div>
+          </div>
+          <div class="sort-bar" data-part="sort-bar">
+            <label class="small" for="sort">Sort by</label>
+            <select class="field" id="sort" data-part="sort" data-focus="sort-by">${sortOptions}</select>
+            <button type="button" class="button sort-dir" data-action="reverse" data-part="dir" data-focus="sort-dir"></button>
+          </div>
         </div>
-        <div class="sort-bar" data-part="sort-bar">
-          <label class="small" for="sort">Sort by</label>
-          <select class="field" id="sort" data-part="sort" data-focus="sort-by">${sortOptions}</select>
-          <button type="button" class="button sort-dir" data-action="reverse" data-part="dir" data-focus="sort-dir"></button>
+        <div class="course-count">
+          <p class="small" data-part="count" aria-live="polite"></p>
+          <span class="serif" data-part="map-sort" hidden></span>
         </div>
-        <p class="small" data-part="count" aria-live="polite"></p>
+        <div class="no-results" data-part="empty" hidden>
+          <p data-part="empty-message"></p>
+          <button type="button" class="button" data-action="show-all">Show all courses</button>
+        </div>
+        ${mapHtml}
         <div data-part="list"></div>
         <div data-part="past"></div>
         <p class="small" data-part="help">${esc(TEXT.help)}</p>

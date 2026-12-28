@@ -21,6 +21,10 @@ describe.each(["light", "dark"] as const)("in the %s theme", (theme) => {
     ["muted", ["bg", "card", "stripe", "band"]],
     ["accent", ["bg", "card", "stripe"]],
     ["on-accent", ["accent"]],
+    ["text", ["map-land", "map-water"]],
+    ["muted", ["map-land", "map-water"]],
+    ["map-ocean", ["map-land", "map-water"]],
+    ["board", ["tile-light", "plate", "pin"]],
     ["error-text", ["error-bg", "bg", "card"]],
     ["warning-text", ["warning-bg"]],
   ])("%s has a contrast of at least 4.5:1 on %s", (text, behind) => {
@@ -53,6 +57,12 @@ describe.each(["light", "dark"] as const)("in the %s theme", (theme) => {
     ["the filled part of a slope bar, on the rest of it", "accent", "rule"],
   ])("%s has a contrast of at least 3:1", (_, mark, background) => {
     expect(contrast(color(mark), color(background))).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(["map-land", "map-water"])("map signs, controls, selection and focus stand out on %s", (background) => {
+    for (const edge of ["muted", "map-selection", "accent", theme === "light" ? "board" : "tile-light"]) {
+      expect(contrast(color(edge), color(background)), edge).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it.each([...Object.entries(REGION_COLORS), ["All regions", "--region-all"]])("%s's flag has a contrast of at least 3:1 on its chip, chosen or not", (_, name) => {

@@ -6,6 +6,8 @@ Built with TypeScript and Vite and served at https://ryankelley7.github.io/nyc-g
 
 The live Firebase project is `nyc-public-golf`, and its web config is in `src/auth/config.ts`. With an empty `apiKey` there, the site hides signing in and works as it does signed out.
 
+Choose **View map** under the intro to see the ranked courses around NYC. List and Map share the same results. The regional overview uses approximate course locations and local geography. See [map data and credits](MAP.md).
+
 ## Getting started
 
 Run these from this folder.
