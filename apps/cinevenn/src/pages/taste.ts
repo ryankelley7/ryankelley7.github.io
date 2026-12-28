@@ -10,10 +10,11 @@ import type { Session, View } from "../session";
 
 /** What someone can answer about a movie. Null marks nothing. */
 type Answer = Opinion | null;
-const ANSWERS: [Answer, string, "disliked" | "unseen" | "liked"][] = [
+const ANSWERS: [Answer, string, Opinion | "unseen"][] = [
   ["disliked", MARK_NAMES.disliked, "disliked"],
-  [null, "Haven't seen it", "unseen"],
+  ["neutral", MARK_NAMES.neutral, "neutral"],
   ["liked", MARK_NAMES.liked, "liked"],
+  [null, "Haven't seen it", "unseen"],
 ];
 
 /** Someone new who was invited to a party goes on to that. `party` is empty for everyone else. */
@@ -122,7 +123,7 @@ export function tastePage(session: Session, party: string): View {
     const enough = el("button", { type: "button", class: "button", onclick: () => finish(given()) }, "That's enough");
     const title = el("h2", { tabindex: -1 }, "Did you like these?");
     /** How many movies they liked or disliked. */
-    const given = () => [...answers.values()].filter(Boolean).length;
+    const given = () => [...answers.values()].filter((answer) => answer && answer !== "neutral").length;
     let at = 0;
 
     function show(index: number): void {
