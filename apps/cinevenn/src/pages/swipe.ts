@@ -34,7 +34,11 @@ export function swipePage(session: Session): View {
 
   // --- The genres ---
 
-  const genre = el("select", { class: "field", id: newId("genre"), onchange: () => void deck.choose(Number(genre.value) || null) }, el("option", { value: "" }, "All genres"));
+  const genre = el("select", { class: "field", id: newId("genre"), onchange: () => pick(Number(genre.value) || null) }, el("option", { value: "" }, "All genres"));
+  function pick(id: number | null): void {
+    watch?.awake();
+    void deck.choose(id);
+  }
   function loadGenres(): void {
     session.genres().then(
       (all) => {
@@ -126,7 +130,19 @@ export function swipePage(session: Session): View {
         el("span", {}, MARK_NAMES[opinion]),
       ),
     ),
-    el("button", { type: "button", class: "opinion verdict-close", "aria-label": "Close the question", onclick: () => without(verdict, () => deck.leaveUnsaid()) }, ICONS.no()),
+    el(
+      "button",
+      {
+        type: "button",
+        class: "opinion verdict-close",
+        "aria-label": "Close the question",
+        onclick: () => {
+          watch?.awake();
+          without(verdict, () => deck.leaveUnsaid());
+        },
+      },
+      ICONS.no(),
+    ),
   );
   let asked: Movie | null = null;
   /** Shows the question, and returns it when it is a new one. */
