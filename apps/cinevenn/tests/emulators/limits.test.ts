@@ -112,11 +112,12 @@ it("E2: deals what there is when TMDB fails to send a part of its list, and does
   try {
     const olive = await joinAs(() => fresh, OWNER, "Olive");
     await olive.mark("seen", ...from(1, 20));
-    expect(ids(await olive.deck())).toEqual(from(41, MOVIE_COUNT));
+    // The made-up movies are rated better the higher their number is, and the best rated one comes first.
+    expect(ids(await olive.deck())).toEqual(from(41, MOVIE_COUNT).reverse());
     const rest = `?skip=${from(41, MOVIE_COUNT).join(",")}`;
     expect(await olive.request("GET", `/deck${rest}`)).toMatchObject({ status: 503, body: { error: "movie-data" } });
     broken = false;
-    expect(ids(await olive.deck(rest))).toEqual(from(21, 40));
+    expect(ids(await olive.deck(rest))).toEqual(from(21, 40).reverse());
   } finally {
     await fresh.stop();
     front.closeAllConnections();

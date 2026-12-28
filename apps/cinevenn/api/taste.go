@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"iter"
 	"maps"
 	"net/http"
 	"slices"
@@ -17,24 +18,33 @@ import (
 const (
 	// With fewer marks than this and no favourite genre, the deck has the popular movies.
 	enoughMarks = 5
-	// How many of someone's newest marks count.
+	// How many of someone's newest marks count, and how many of the movies that they saw without saying more.
 	tasteMarks = 100
+	seenMarks  = 50
 	// A favourite genre counts as much as this many movies of it that they liked.
 	favouriteMarks = 3
 	// As if they had this many more neutral movies of each genre, so that one mark alone doesn't say much.
 	doubt = 3
 	// From here on someone likes a genre enough to look for more of it than the popular movies hold.
 	likedGenre = 0.5
+	// Somebody who likes a movie less than this clearly doesn't like its genres.
+	clearDislike = -0.5
 	// The most of such genres, and the most movies whose like are asked for.
 	moreGenres = 3
 	moreLike   = 6
 	// How many popular movies are put in order at a time, and how much the first one is ahead of the last.
 	poolSize       = 100
-	popularityLead = 0.5
+	popularityLead = 0.1
+	// A movie with this rating is neither better nor worse than others. One that is rated this many points higher
+	// would gain as much as one of a favourite genre. No movie is, so that somebody's taste counts more.
+	middleRating = 6.5
+	ratingPoints = 4
+	// As if this many more people had given the middle rating, so that a few votes don't say much.
+	middleVotes = 500
 	// The most movies like another one that TMDB is asked about for one deck, to see if they are out at home.
 	mostUnsure = 15
-	// Each card at this place is simply the next popular movie, so that the deck stays varied.
-	popularEvery = 4
+	// Each card at this place is simply the next of the popular movies, so that the deck stays varied.
+	popularEvery = 6
 	// How long one deck collects movies. It goes on with those that have come by then.
 	pickTime = 5 * time.Second
 	// The part of that in which it fetches old details of the marked movies again. The next one goes on with the rest.
@@ -53,35 +63,68 @@ type viewer struct {
 // taste is how much somebody likes each genre, from -2 to 2. A genre that is missing counts as 0.
 type taste map[int]float64
 
+// A movie that they saw without saying more says little, so it only fills gaps: it never lowers a genre that
+// they like, and never raises one that their other marks count against.
 func tasteOf(who viewer, details map[int]movie) taste {
 	points, count := map[int]float64{}, map[int]float64{}
+	found := taste{}
+	add := func(ids []int) {
+		for _, id := range ids {
+			for _, genre := range details[id].Genres {
+				points[genre.ID] += weights[who.marks[id].word()]
+				count[genre.ID]++
+			}
+		}
+	}
 	for _, genre := range who.favourites {
 		points[genre] += favouriteMarks * weights[liked]
 		count[genre] += favouriteMarks
 	}
-	for _, id := range who.marks.recent(tasteMarks) {
-		for _, genre := range details[id].Genres {
-			points[genre.ID] += weights[who.marks[id].word()]
-			count[genre.ID]++
-		}
-	}
-	found := taste{}
+	say, only := who.marks.telling()
+	add(say)
 	for genre := range count {
 		found[genre] = points[genre] / (count[genre] + doubt)
+	}
+	add(only)
+	for genre := range count {
+		if now := found[genre]; now >= 0 {
+			found[genre] = max(now, points[genre]/(count[genre]+doubt))
+		}
 	}
 	return found
 }
 
-// of returns how much somebody with this taste likes the movie's genres.
+// telling returns the newest movies whose marks say what somebody likes, and the newest that they only saw.
+func (m marks) telling() (say, only []int) {
+	for _, id := range m.recent(len(m)) {
+		if m[id].word() == seen {
+			only = append(only, id)
+		} else {
+			say = append(say, id)
+		}
+	}
+	return say[:min(len(say), tasteMarks)], only[:min(len(only), seenMarks)]
+}
+
+// of returns how much somebody with this taste likes the movie's genres. Half of that is their average, and half
+// the ones they like most and least, because most movies have other genres besides the one that they like.
 func (t taste) of(m movie) float64 {
 	if len(m.Genres) == 0 {
 		return 0
 	}
-	sum := 0.0
+	sum, most, least := 0.0, 0.0, 0.0
 	for _, genre := range m.Genres {
-		sum += t[genre.ID]
+		one := t[genre.ID]
+		sum, most, least = sum+one, max(most, one), min(least, one)
 	}
-	return sum / float64(len(m.Genres))
+	return (sum/float64(len(m.Genres)) + most + least) / 2
+}
+
+// quality says how good most people find a movie, from -1 to 1.
+func quality(m movie) float64 {
+	votes := float64(m.Votes)
+	over := (m.Rating - middleRating) * votes / (votes + middleVotes)
+	return min(max(over/ratingPoints, -1), 1)
 }
 
 // forAll joins what each person of a group makes of something: as much as it is worth to the one who likes
@@ -124,21 +167,28 @@ type source struct {
 	found []movie
 }
 
-// sourcesOf returns the newest movies that these people liked or want to watch, the same number for each.
+// sourcesOf returns the newest movies that these people liked or want to watch, the same number for each
+// person. Half of them are ones that they liked, as far as there are enough of both. For the others in a group
+// those only fill up, because what they want shows in a party, and what they liked doesn't.
 func sourcesOf(audience []viewer) []source {
 	var all []source
 	each := max(1, moreLike/len(audience))
 	for who, one := range audience {
-		left := each
+		var loved, wanted []source
 		for _, id := range one.marks.recent(len(one.marks)) {
-			if left == 0 {
-				break
-			}
-			if word := one.marks[id].word(); word == liked || word == want {
-				all = append(all, source{id: id, who: who, word: word})
-				left--
+			switch word := one.marks[id].word(); word {
+			case liked:
+				loved = append(loved, source{id: id, who: who, word: word})
+			case want:
+				wanted = append(wanted, source{id: id, who: who, word: word})
 			}
 		}
+		half := each - each/2
+		if who > 0 {
+			half = 0
+		}
+		loved = loved[:min(len(loved), max(half, each-len(wanted)))]
+		all = append(append(all, loved...), wanted[:min(len(wanted), each-len(loved))]...)
 	}
 	return all
 }
@@ -163,9 +213,12 @@ func (l *library) pick(ctx context.Context, audience []viewer, genre, count int,
 	for _, from := range sources {
 		rated = append(rated, from.id)
 	}
+	var seenOnly []int
 	for _, one := range audience {
-		rated = append(rated, one.marks.recent(tasteMarks)...)
+		say, only := one.marks.telling()
+		rated, seenOnly = append(rated, say...), append(seenOnly, only...)
 	}
+	rated = append(rated, seenOnly...)
 	// Without the details of some, the others still say enough.
 	details, err := l.detailsWithin(ctx, eachOnce(rated), tasteTime)
 	if err != nil {
@@ -177,9 +230,9 @@ func (l *library) pick(ctx context.Context, audience []viewer, genre, count int,
 	}
 
 	found := l.collect(ctx, limited, tastes, sources, genre, used)
-	order := found.order(tastes)
+	order := found.order(maps.Keys(found.movies), func(m movie) float64 { return found.worth(tastes, m) })
 	cards := make([]card, 0, count)
-	for _, id := range mix(order, found.popular, count) {
+	for _, id := range mix(order, found.varied(tastes), count) {
 		one := card{movie: found.movies[id]}
 		// In a group it would give away what somebody else marked.
 		if from := found.because[id]; from != nil && len(audience) == 1 && details[from.id].Title != "" {
@@ -264,7 +317,7 @@ func (l *library) collect(ctx, limited context.Context, tastes []taste, sources 
 	for index := range sources {
 		from := &sources[index]
 		for _, m := range from.found {
-			if used[m.ID] || (genre != 0 && !m.hasGenre(genre)) {
+			if used[m.ID] || m.tier() != bestTier || (genre != 0 && !m.hasGenre(genre)) {
 				continue
 			}
 			if found.alike[m.ID] == nil {
@@ -291,8 +344,22 @@ func (l *library) collect(ctx, limited context.Context, tastes []taste, sources 
 	return found
 }
 
-// worth says how much these people are likely to enjoy a movie, whether it is popular or not.
-func (c collection) worth(tastes []taste, m movie) float64 {
+// varied returns the popular movies in any genre, the best first. It leaves out what these people clearly don't
+// like, unless that is most of it: whoever turns down nearly everything would get only one kind of movie.
+func (c collection) varied(tastes []taste) []int {
+	all := c.order(slices.Values(c.popular), quality)
+	left := slices.DeleteFunc(slices.Clone(all), func(id int) bool { return c.liking(tastes, c.movies[id]) < clearDislike })
+	if len(left) < len(all)/2 {
+		return all
+	}
+	return left
+}
+
+// worth says how much these people are likely to enjoy a movie, by their taste and its rating.
+func (c collection) worth(tastes []taste, m movie) float64 { return c.liking(tastes, m) + quality(m) }
+
+// liking is the part of that which is their taste.
+func (c collection) liking(tastes []taste, m movie) float64 {
 	each := make([]float64, len(tastes))
 	for index, one := range tastes {
 		each[index] = one.of(m)
@@ -303,14 +370,15 @@ func (c collection) worth(tastes []taste, m movie) float64 {
 	return forAll(each)
 }
 
-// order puts all movies in order, the one that these people are likely to enjoy most first.
-func (c collection) order(tastes []taste) []int {
-	worth := make(map[int]float64, len(c.movies))
-	for id, m := range c.movies {
-		worth[id] = c.worth(tastes, m) - popularityLead*float64(c.place[id])/poolSize
+// order puts these movies in order: tier by tier, and in each the one that is worth most first. What is popular
+// is a little ahead.
+func (c collection) order(ids iter.Seq[int], worth func(movie) float64) []int {
+	points := map[int]float64{}
+	for id := range ids {
+		points[id] = worth(c.movies[id]) - popularityLead*float64(c.place[id])/poolSize
 	}
-	return slices.SortedFunc(maps.Keys(c.movies), func(a, b int) int {
-		return cmp.Or(cmp.Compare(worth[b], worth[a]), c.place[a]-c.place[b])
+	return slices.SortedFunc(maps.Keys(points), func(a, b int) int {
+		return cmp.Or(cmp.Compare(c.movies[a].tier(), c.movies[b].tier()), cmp.Compare(points[b], points[a]), c.place[a]-c.place[b])
 	})
 }
 
@@ -331,7 +399,7 @@ func likedGenres(tastes []taste) []int {
 	return all[:min(len(all), moreGenres)]
 }
 
-// mix deals from the first list, and at every fourth place the next one from the second. Each movie comes once.
+// mix deals from the first list, and at each place set by popularEvery the next one from the second. Each movie comes once.
 func mix(order, popular []int, count int) []int {
 	var dealt []int
 	used := map[int]bool{}
