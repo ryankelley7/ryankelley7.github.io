@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { mountApp, type AppEnv } from "./app";
 import { COURSES, type Course } from "./courses";
 import { initials, logoOf, logoTile } from "./logos";
-import { CORRUPT_PREFIX, RECORD_KEY } from "./record";
+import { CORRUPT_PREFIX, OWNER_KEY, RECORD_KEY } from "./record";
 import { MemoryStorage } from "./test-helpers";
 
 // 17 December 2026, 9:30 in the morning, local time.
@@ -19,7 +19,20 @@ beforeAll(() => {
   const traps = { get: directUse, set: directUse, has: directUse, ownKeys: directUse, deleteProperty: directUse };
   vi.stubGlobal("localStorage", new Proxy({}, traps));
 });
+// Listeners a mounted page leaves on the window are removed after each test. Otherwise one "storage"
+// event re-renders the page of every earlier test too, which is slow enough to time out on CI.
+let cleanUp: (() => void)[] = [];
+beforeEach(() => {
+  const add = window.addEventListener.bind(window);
+  const spy = vi.spyOn(window, "addEventListener").mockImplementation((type: string, listener: unknown, options?: unknown) => {
+    add(type, listener as EventListener, options as boolean);
+    cleanUp.push(() => window.removeEventListener(type, listener as EventListener, options as boolean));
+  });
+  cleanUp.push(() => spy.mockRestore());
+});
 afterEach(() => {
+  for (const undo of cleanUp) undo();
+  cleanUp = [];
   expect(directUse).not.toHaveBeenCalled();
 });
 afterAll(() => {
@@ -114,6 +127,220 @@ describe("page text", () => {
     const notes = setup().all("footer p").map((p) => p.textContent);
     expect(notes.at(-1)).toBe("Course logos belong to their owners. This site isn't affiliated with any course.");
     expect(notes.at(-2)).toContain("Drive times are estimates");
+  });
+});
+
+type MapDriver = typeof import("./regional-map");
+const map = vi.hoisted(() => {
+  const update = vi.fn<ReturnType<MapDriver["createMap"]>["update"]>();
+  const focusMarker = vi.fn();
+  const createMap = vi.fn<MapDriver["createMap"]>(() => ({ update, focusMarker }));
+  return { createMap, update, focusMarker, hasPosition: vi.fn<MapDriver["hasPosition"]>(() => true) };
+});
+vi.mock("./regional-map", () => ({ ...map, siteName: () => "Bethpage" }));
+
+describe("regional map", () => {
+  beforeEach(() => {
+    map.createMap.mockClear();
+    map.update.mockClear();
+    map.focusMarker.mockClear();
+    map.hasPosition.mockReset();
+  });
+  async function open(page: ReturnType<typeof setup>) {
+    page.byText("button", "Map").click();
+    await vi.waitFor(() => expect(map.update).toHaveBeenCalled());
+    return map.createMap.mock.calls[0]![1];
+  }
+  function select(page: ReturnType<typeof setup>, field: string, value: string) {
+    const select = page.one<HTMLSelectElement>(field);
+    select.value = value;
+    select.dispatchEvent(new Event("change"));
+  }
+
+  it("starts in List and takes the shortcut straight to the same search and filters", () => {
+    const { one, byText, search, listed, count } = setup();
+    expect(byText("button", "List").getAttribute("aria-pressed")).toBe("true");
+    expect(map.createMap).not.toHaveBeenCalled();
+    search("bethpage");
+    byText("button", "Still to play").click();
+    byText("button", "View map").click();
+    expect(document.activeElement).toBe(one("#courses-heading"));
+    expect(byText("button", "Map").getAttribute("aria-pressed")).toBe("true");
+    expect(one('[data-part="list"]').hidden).toBe(true);
+    expect(count()).toBe("2 of 50 courses");
+    byText("button", "List").click();
+    expect(one<HTMLInputElement>("#search").value).toBe("bethpage");
+    expect(byText("button", "Still to play").getAttribute("aria-pressed")).toBe("true");
+    expect(listed()).toEqual(["Bethpage Black", "Bethpage Red"]);
+  });
+
+  it("refits when filtering, keeps sorting and counts, and clears a budget in one tap", async () => {
+    const page = setup({ wide: true });
+    const { one, count, byText, listed } = page;
+    await open(page);
+    expect(map.update.mock.lastCall?.[2]).toBe(true);
+    expect(one("#course-filters").hidden).toBe(true);
+    byText("button", "Filters").click();
+    expect(one("#course-filters").hidden).toBe(false);
+    for (const [minutes, matches] of [["45", 6], ["75", 32], ["60", 16]] as const) {
+      select(page, "#max-drive", minutes);
+      expect(count()).toBe(`${matches} of 50 courses`);
+      expect(map.update.mock.lastCall?.[0]).toHaveLength(matches);
+      expect(map.update.mock.lastCall?.[2]).toBe(true);
+    }
+    select(page, "#max-cost", "150");
+    expect(count()).toBe("10 of 50 courses · 3 more with no all-in cost");
+    select(page, "#sort", "cost");
+    one(".sort-dir").click();
+    expect(map.update.mock.lastCall?.[2]).toBe(false);
+    expect(one('[data-part="map-sort"]').textContent).toContain("All-in cost descending");
+    one('[data-action="clear-drive"]').click();
+    select(page, "#max-cost", "75");
+    expect(count()).toBe("0 of 50 courses · 17 more with no all-in cost");
+    expect(one('[data-part="empty"]').hidden).toBe(false);
+    one('[data-action="clear-budget"]').click();
+    expect(count()).toBe("50 of 50 courses");
+    const names = map.update.mock.lastCall?.[0].map((course) => course.name);
+    byText("button", "List").click();
+    expect(listed()).toEqual(names);
+    expect(one("[aria-sort]").getAttribute("aria-sort")).toBe("descending");
+    expect(one<HTMLSelectElement>("#max-cost").value).toBe("");
+  });
+
+  it("distinguishes no search results from having completed the 50, and restores all courses", async () => {
+    const page = setup({ saved: { version: 1, courses: Object.fromEntries(COURSES.map((c) => [c.id, { played: true }])) } });
+    await open(page);
+    page.search("missing course");
+    expect(page.one('[data-part="empty-message"]').textContent).toContain("No courses match");
+    page.byText("button", "Show all courses").click();
+    expect(page.one<HTMLInputElement>("#search").value).toBe("");
+    page.byText("button", "Still to play").click();
+    expect(page.one('[data-part="empty-message"]').textContent).toContain("All done");
+    page.byText("button", "Show all courses").click();
+    expect(page.count()).toBe("50 of 50 courses");
+    expect(page.one("h2").textContent).toContain("50 of 50 played");
+  });
+
+  it("previews both layouts, returns to the selected one and preserves a draft through a resize", async () => {
+    const page = setup();
+    const { all, one, byText, setWide, saved } = page;
+    page.search("Bethpage");
+    byText("button.name", "Bethpage Red").click();
+    one<HTMLInputElement>("#round-notes").value = "half typed";
+    one<HTMLInputElement>("#round-score").value = "8";
+    const pick = await open(page);
+    pick(["bethpage-black", "bethpage-red"]);
+    expect(all(".map-choice")).toHaveLength(2);
+    one('.map-choice[data-id="bethpage-black"]').click();
+    expect(one(".map-preview").textContent).toContain("$116");
+    setWide(true);
+    byText("button", "Both courses").click();
+    one('.map-choice[data-id="bethpage-red"]').click();
+    const preview = one(".map-preview");
+    for (const text of ["#6", "Bethpage Red", "Farmingdale, NY", "State park", "Still to play", "45–55 min", "$53", "$84"]) {
+      expect(preview.textContent).toContain(text);
+    }
+    expect(all("form.round-form")).toHaveLength(0);
+    byText("button", "View details").click();
+    expect(document.activeElement).toBe(byText("button.name", "Bethpage Red"));
+    expect(all("form.round-form")).toHaveLength(1);
+    expect(one<HTMLInputElement>("#round-notes").value).toBe("half typed");
+    expect(one<HTMLInputElement>("#round-score").value).toBe("8");
+    byText("button", "Back to map").click();
+    expect(document.activeElement).toBe(byText("button", "View details"));
+    expect(map.update.mock.lastCall?.slice(1)).toEqual(["bethpage-red", false]);
+    expect(map.createMap).toHaveBeenCalledTimes(1);
+    one('[data-action="map-close"]').click();
+    expect(map.focusMarker).toHaveBeenCalledWith("bethpage-red");
+    expect(saved()).toBeNull();
+  });
+
+  it("shares the open-course exception, then removes the played layout when the filters change", async () => {
+    const page = setup();
+    page.byText("button", "Still to play").click();
+    page.byText("button.name", "Bethpage Black").click();
+    page.logRound({ score: "82" });
+    const pick = await open(page);
+    expect(page.count()).toBe("50 of 50 courses");
+    pick(["bethpage-black"]);
+    expect(page.one(".map-status").textContent).toContain("Played · 1 rd · best 82");
+    page.search("Bethpage");
+    expect(map.update.mock.lastCall?.[0]).toEqual([{ id: "bethpage-red", name: "Bethpage Red", rank: 6, played: false }]);
+    expect(page.all(".map-status")).toHaveLength(0);
+  });
+
+  it("keeps price warnings for missing, older and unofficial rates", async () => {
+    const page = setup();
+    const pick = await open(page);
+    for (const [id, warning] of [["ballyowen", "Price not published"], ["galloping-hill", "older price"], ["mansion-ridge", "unofficial price"]] as const) {
+      pick([id]);
+      expect(page.one(".map-preview").textContent).toContain(warning);
+      expect(page.one(".map-preview").textContent).not.toContain("$0");
+    }
+  });
+
+  it("refreshes the selected course without refitting and never takes a draft to a friend's view", async () => {
+    const page = setup();
+    page.byText("button.name", "Bethpage Black").click();
+    page.one<HTMLInputElement>("#round-notes").value = "private draft";
+    const pick = await open(page);
+    pick(["bethpage-black"]);
+    const friend = { name: "<Sam>", record: { version: 1 as const, courses: { "bethpage-black": { played: true, rounds: [] } } } };
+    const group = {
+      viewing: friend as typeof friend | null, inAccount: true, signingIn: true,
+      playedBy: () => [], rendered: vi.fn(), savedElsewhere: vi.fn(),
+    };
+    page.app.setGroup(group);
+    expect(map.update.mock.lastCall?.[2]).toBe(false);
+    expect(map.update.mock.lastCall?.[0][0]?.played).toBe(true);
+    expect(page.one(".map-status").textContent).toContain("<Sam>’s record / Played");
+    expect(page.all(".map-status sam")).toHaveLength(0);
+    page.byText("button", "View details").click();
+    expect(page.all("form.round-form, button.toggle")).toHaveLength(0);
+    group.viewing = null;
+    page.app.render();
+    expect(page.one<HTMLInputElement>("#round-notes").value).toBe("");
+    page.byText("button", "Back to map").click();
+    expect(map.update.mock.lastCall?.[0][0]?.played).toBe(false);
+    expect(page.saved()).toBeNull();
+  });
+
+  it("keeps a half-typed round when the player signs in for the first time, and drops it for another account", async () => {
+    const page = setup();
+    const notes = () => page.one<HTMLInputElement>("#round-notes");
+    const signIn = (uid: string) => {
+      page.storage.setItem(OWNER_KEY, JSON.stringify({ uid, name: uid }));
+      page.app.render();
+    };
+    page.byText("button.name", "Bethpage Black").click();
+    notes().value = "half typed";
+    signIn("ryan");
+    expect(notes().value).toBe("half typed");
+    await open(page);
+    page.byText("button", "List").click();
+    expect(notes().value).toBe("half typed");
+    page.storage.removeItem(OWNER_KEY);
+    page.app.render();
+    expect(notes().value).toBe("half typed");
+    signIn("sam");
+    expect(notes().value).toBe("");
+  });
+
+  it("offers Retry and List on failure and explains any missing positions without dropping list results", async () => {
+    const page = setup();
+    map.createMap.mockImplementationOnce(() => { throw new Error("Map unavailable"); });
+    map.hasPosition.mockImplementation((id) => id !== "bethpage-red");
+    page.search("bethpage");
+    page.byText("button", "Map").click();
+    await vi.waitFor(() => expect(page.one('[data-part="map-error"]').hidden).toBe(false));
+    expect(page.one('[data-part="map-error"]').textContent).toContain("List");
+    page.byText("button", "Retry").click();
+    await vi.waitFor(() => expect(map.update).toHaveBeenCalled());
+    expect(map.update.mock.lastCall?.[0]).toHaveLength(1);
+    expect(page.one('[data-part="map-missing"]').textContent).toContain("Bethpage Red");
+    expect(page.count()).toBe("2 of 50 courses");
+    page.byText("button", "List").click();
+    expect(page.listed()).toEqual(["Bethpage Black", "Bethpage Red"]);
   });
 });
 

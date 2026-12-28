@@ -3,6 +3,7 @@ import "shared/controls.css";
 import "./colors.css";
 import "./styles.css";
 import "./friends.css";
+import "./regional-map.css";
 import { mountApp, type AppEnv } from "./app";
 import { signInSetup } from "./auth/config";
 import { mountGroup } from "./group";

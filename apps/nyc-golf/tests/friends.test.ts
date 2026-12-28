@@ -183,3 +183,56 @@ it.each([0, 1, 3])("goes to the line naming a friend with %i records set aside l
   await expectAtTheLine(page);
   await page.browserContext().close();
 });
+
+it("uses the viewed friend's marks and restores the owner's map without changing either record", async () => {
+  const page = await open(390, "al", "[data-action=friend]");
+  await page.click("[data-uid=sam]");
+  await page.waitForSelector("[data-action=back]");
+  await page.type("#search", "Bethpage Black");
+  await page.click("[data-action=map]");
+  await page.waitForSelector(".map-played");
+  await page.click(".map-played");
+  const previewText = () => page.$eval(".map-preview", (el) => el.textContent);
+  expect(await previewText()).toContain("Sam");
+  expect(await previewText()).toContain("Played");
+  expect(await page.$$(".round-form, [data-action=toggle], .del")).toEqual([]);
+  await page.click("[data-action=back]");
+  await page.waitForSelector(".map-marker:not(.map-played)");
+  expect(await previewText()).toContain("Still to play");
+  expect(await previewText()).not.toContain("Sam");
+  await page.browserContext().close();
+});
+
+it.each([[320, 568], [568, 320], [768, 400]])("returns focus below the friend's banner at %i × %i", async (width, height) => {
+  const page = await open(width, "al", "[data-action=friend]");
+  await page.setViewport({ width, height });
+  async function expectVisibleFocus(selector: string): Promise<void> {
+    // A resize redraw can replace the marker between Puppeteer calls. Read the
+    // current marker, focus and bounds together in the same browser task.
+    const target = await page.evaluate((selector) => {
+      const el = document.querySelector(selector)!;
+      const { top, bottom } = el.getBoundingClientRect();
+      const banner = document.querySelector("[data-part=viewing]")!.getBoundingClientRect();
+      return { focused: el === document.activeElement, top, bottom, bannerBottom: banner.bottom };
+    }, selector);
+    expect(target.focused).toBe(true);
+    expect(target.top).toBeGreaterThanOrEqual(target.bannerBottom);
+    expect(target.bottom).toBeLessThanOrEqual(height);
+  }
+
+  await page.click("[data-uid=sam]");
+  await page.waitForSelector("[data-action=back]");
+  await page.focus("#search");
+  await page.keyboard.sendCharacter("Bethpage Black");
+  await page.click("[data-action=map]");
+  await page.waitForSelector(".map-played");
+  await page.click(".map-played");
+  await expectVisibleFocus(".map-preview h3");
+  await page.click("[data-action=map-details]");
+  await page.click("[data-action=back-to-map]");
+  await expectVisibleFocus("[data-action=map-details]");
+  await page.focus("[data-action=map-close]");
+  await page.keyboard.press("Enter");
+  await expectVisibleFocus(".map-marker");
+  await page.browserContext().close();
+});
