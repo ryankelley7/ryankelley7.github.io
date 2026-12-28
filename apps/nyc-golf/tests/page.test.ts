@@ -459,6 +459,28 @@ describe("regional map", () => {
     await page.browserContext().close();
   });
 
+  it("leaves room to swipe back to the filters on a short touchscreen, even with no results", async () => {
+    const page = await open(568);
+    await page.setViewport({ width: 568, height: 320, hasTouch: true });
+    await page.waitForSelector("[data-action=google]:enabled");
+    await page.type("#search", "missing course");
+    await page.tap("[data-action=map-shortcut]");
+    await page.waitForSelector(".map-fit");
+    await page.$eval(".map-canvas", (el) => el.scrollIntoView({ block: "start" }));
+    const top = await page.evaluate(() => window.scrollY);
+    const edges = await page.$eval(".map-canvas", (el) => {
+      const box = el.getBoundingClientRect();
+      return [box.left, innerWidth - box.right];
+    });
+    expect(Math.min(...edges)).toBeGreaterThanOrEqual(44);
+    await page.touchscreen.touchStart(28, 60);
+    for (let y = 80; y <= 260; y += 20) await page.touchscreen.touchMove(28, y);
+    await page.touchscreen.touchEnd();
+    await page.waitForFunction((start) => window.scrollY < start - 80, { timeout: 1500 }, top);
+    expect(await count(page)).toBe("0 of 50 courses");
+    await page.browserContext().close();
+  });
+
   it("announces ranks and status and keeps a keyboard pan across List without filtering", async () => {
     const page = await open(390);
     await page.click("[data-action=map-shortcut]");

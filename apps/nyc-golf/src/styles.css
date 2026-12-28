@@ -1178,6 +1178,15 @@ footer {
   }
 }
 
+/* Short screens can fit entirely inside the draggable map. Leave room on
+   either side for a page swipe, including when a friend's banner is pinned. */
+@media (width < 640px) and (height < 560px) {
+  .map-canvas {
+    width: max(270px, 100% - 88px);
+    margin-inline: auto;
+  }
+}
+
 /* A wide map sits alongside the scorecard. Changing the preview never resizes
    the map, so a second selection keeps the same scale and centre. */
 @media (width >= 60rem) {
