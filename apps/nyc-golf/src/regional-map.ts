@@ -52,7 +52,7 @@ function marker(items: Place[], site: boolean, zoom: boolean, selected: string |
   el.dataset.ids = items.map((item) => item.id).join(" ");
   el.classList.toggle("map-site", !single && site);
   el.classList.toggle("map-group", !site);
-  el.classList.toggle("map-played", single && first.played);
+  el.classList.toggle("map-played", site && items.every((item) => item.played));
   if (items.some((item) => item.id === selected)) el.setAttribute("aria-current", "true");
 
   const sign = document.createElement("span");
@@ -122,8 +122,16 @@ export function createMap(host: HTMLElement, onPick: (ids: string[]) => void, fo
   let needsFit = true;
   const visible = new Map<string, HTMLButtonElement>();
   let view: { zoom: number; origin: Point } | undefined;
+  // Replacing a button under a fingertip would detach its touch events, so Leaflet would never
+  // receive touchend. While a finger is on the map, a new drawing waits until it is lifted.
+  let touched = false;
+  let waiting = false;
 
   function draw() {
+    if (touched) {
+      waiting = true;
+      return;
+    }
     const focused = document.activeElement;
     const restore = focused instanceof HTMLButtonElement && pane.contains(focused) ? focused.dataset.ids?.split(" ")[0] : null;
     const size = map.getSize();
@@ -208,8 +216,7 @@ export function createMap(host: HTMLElement, onPick: (ids: string[]) => void, fo
   }
 
   map.on("movestart", () => { fitted = false; });
-  // Keep signs attached to the land between pinch frames. Replacing a button under a
-  // fingertip mid-gesture would detach its touch events before Leaflet receives touchend.
+  // Keep signs attached to the land between pinch frames, as they are redrawn only afterwards.
   map.on("zoom", () => {
     if (!view) return;
     const scale = map.getZoomScale(map.getZoom(), view.zoom);
@@ -220,6 +227,10 @@ export function createMap(host: HTMLElement, onPick: (ids: string[]) => void, fo
 
   function render() {
     if (!host.clientWidth || !host.clientHeight) return;
+    if (touched) {
+      waiting = true;
+      return;
+    }
     const oldSize = map.getSize();
     const resize = oldSize.x !== host.clientWidth || oldSize.y !== host.clientHeight;
     const refit = needsFit || (fitted && resize);
@@ -233,6 +244,14 @@ export function createMap(host: HTMLElement, onPick: (ids: string[]) => void, fo
     else draw();
   }
   new ResizeObserver(render).observe(host);
+  for (const type of ["touchstart", "touchend", "touchcancel"] as const) {
+    host.addEventListener(type, (event) => {
+      touched = [...event.touches].some(({ target }) => host.contains(target as Node));
+      if (touched || !waiting) return;
+      waiting = false;
+      render();
+    }, { passive: true });
+  }
 
   return {
     update(items: Item[], selected: string | null, fit: boolean) {

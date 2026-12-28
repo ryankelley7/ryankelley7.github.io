@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { mountApp, type AppEnv } from "./app";
 import { COURSES, type Course } from "./courses";
 import { initials, logoOf, logoTile } from "./logos";
-import { CORRUPT_PREFIX, RECORD_KEY } from "./record";
+import { CORRUPT_PREFIX, OWNER_KEY, RECORD_KEY } from "./record";
 import { MemoryStorage } from "./test-helpers";
 
 // 17 December 2026, 9:30 in the morning, local time.
@@ -290,6 +290,24 @@ describe("regional map", () => {
     page.byText("button", "Back to map").click();
     expect(map.update.mock.lastCall?.[0][0]?.played).toBe(false);
     expect(page.saved()).toBeNull();
+  });
+
+  it("keeps a half-typed round when the player signs in for the first time, and drops it for another account", async () => {
+    const page = setup();
+    const notes = () => page.one<HTMLInputElement>("#round-notes");
+    const signIn = (uid: string) => {
+      page.storage.setItem(OWNER_KEY, JSON.stringify({ uid, name: uid }));
+      page.app.render();
+    };
+    page.byText("button.name", "Bethpage Black").click();
+    notes().value = "half typed";
+    signIn("ryan");
+    expect(notes().value).toBe("half typed");
+    await open(page);
+    page.byText("button", "List").click();
+    expect(notes().value).toBe("half typed");
+    signIn("sam");
+    expect(notes().value).toBe("");
   });
 
   it("offers Retry and List on failure and explains any missing positions without dropping list results", async () => {

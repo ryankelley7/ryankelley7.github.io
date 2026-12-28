@@ -382,8 +382,10 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
       // The editor only lives in List. Keep its values in memory while previewing other
       // courses, but never carry them to a different course or a different player's record.
       draft = readOpenForm() ?? draft;
-      const nextOwner = store.owner?.uid;
-      if (resetForm || readOnly() || owner !== nextOwner || draft?.id !== state.open) draft = null;
+      // Signing in for the first time gives this record its owner, so it is still the same player.
+      const nextOwner = store.owner?.uid ?? owner;
+      const switched = owner !== undefined && owner !== nextOwner;
+      if (resetForm || readOnly() || switched || draft?.id !== state.open) draft = null;
       owner = nextOwner;
       if (mapOpen) {
         listEl.replaceChildren();

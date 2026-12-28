@@ -459,9 +459,10 @@ describe("regional map", () => {
     await page.browserContext().close();
   });
 
-  it("leaves room to swipe back to the filters on a short touchscreen, even with no results", async () => {
-    const page = await open(568);
-    await page.setViewport({ width: 568, height: 320, hasTouch: true });
+  // Phones on their side, from the smallest to the widest that still has its preview below the map.
+  it.each([[568, 320], [667, 375], [844, 390], [956, 440]])("leaves room to swipe back to the filters on a %i × %i touchscreen, even with no results", async (width, height) => {
+    const page = await open(width);
+    await page.setViewport({ width, height, hasTouch: true });
     await page.waitForSelector("[data-action=google]:enabled");
     await page.type("#search", "missing course");
     await page.tap("[data-action=map-shortcut]");
@@ -479,6 +480,62 @@ describe("regional map", () => {
     await page.waitForFunction((start) => window.scrollY < start - 80, { timeout: 1500 }, top);
     expect(await count(page)).toBe("0 of 50 courses");
     await page.browserContext().close();
+  });
+
+  it("follows a finger that started on a sign while the page re-renders, then shows the new record", async () => {
+    const page = await open(390);
+    await page.setViewport({ width: 390, height: 800, hasTouch: true });
+    await page.type("#search", "Bethpage Black");
+    await page.tap("[data-action=map-shortcut]");
+    await page.waitForSelector(".map-marker");
+    const at = (selector: string) => page.$eval(selector, (el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    });
+    const sign = await at(".map-marker");
+    await page.touchscreen.touchStart(sign.x, sign.y);
+    await page.touchscreen.touchMove(sign.x - 10, sign.y);
+    // What another tab or a sync does: the saved record changes, and the page is brought up to date.
+    await page.evaluate(() => {
+      const newValue = JSON.stringify({ version: 1, courses: { "bethpage-black": { played: true } } });
+      localStorage.setItem("nyc-golf-record-v1", newValue);
+      window.dispatchEvent(new StorageEvent("storage", { key: "nyc-golf-record-v1", newValue }));
+    });
+    expect(await page.$eval("#played-heading", (el) => el.textContent)).toContain("1 of 50 played");
+    for (const moved of [20, 40, 60]) await page.touchscreen.touchMove(sign.x - moved, sign.y);
+    expect((await at(".map-marker")).x).toBeCloseTo(sign.x - 60, 0);
+    await page.touchscreen.touchEnd();
+    await page.waitForSelector(".map-played", { timeout: 1500 });
+    expect((await at(".map-played")).x).toBeCloseTo(sign.x - 60, 0);
+    // The next swipe above the map scrolls the page and leaves the map where it is.
+    const [top, before] = [await page.evaluate(() => window.scrollY), await at(".map-marker")];
+    const above = await at("#courses-heading");
+    await page.touchscreen.touchStart(above.x, above.y);
+    for (const moved of [20, 60, 100, 140]) await page.touchscreen.touchMove(above.x, above.y + moved);
+    await page.touchscreen.touchEnd();
+    await page.waitForFunction((start) => window.scrollY < start - 80, { timeout: 1500 }, top);
+    expect((await at(".map-marker")).x).toBe(before.x);
+    await page.browserContext().close();
+  });
+
+  it("marks a shared site as played only when every matching layout has been", async () => {
+    const saved = (...ids: string[]) => ({
+      "nyc-golf-record-v1": JSON.stringify({ version: 1, courses: Object.fromEntries(ids.map((id) => [id, { played: true }])) }),
+    });
+    for (const [ids, played] of [[["bethpage-black"], false], [["bethpage-black", "bethpage-red"], true]] as const) {
+      const page = await open(390, { saved: saved(...ids) });
+      await page.type("#search", "Bethpage");
+      await page.click("[data-action=map]");
+      await page.waitForSelector(".map-site");
+      const sign = await page.$eval(".map-site", (el) => ({
+        played: el.classList.contains("map-played"),
+        fill: getComputedStyle(el.querySelector("span")!).backgroundColor,
+        pin: getComputedStyle(document.querySelector("[data-action=map]")!).backgroundColor,
+      }));
+      expect(sign.played).toBe(played);
+      expect(sign.fill === sign.pin).toBe(played);
+      await page.browserContext().close();
+    }
   });
 
   it("announces ranks and status and keeps a keyboard pan across List without filtering", async () => {

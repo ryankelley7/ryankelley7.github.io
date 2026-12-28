@@ -1187,6 +1187,14 @@ footer {
   }
 }
 
+/* A wider phone on its side has the page's gutter there, which is a little too narrow. */
+@media (640px <= width < 60rem) and (height < 560px) {
+  .map-canvas {
+    width: calc(100% - 2 * (44px - var(--gutter)));
+    margin-inline: auto;
+  }
+}
+
 /* A wide map sits alongside the scorecard. Changing the preview never resizes
    the map, so a second selection keeps the same scale and centre. */
 @media (width >= 60rem) {
