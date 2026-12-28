@@ -49,11 +49,11 @@ Ryan does this once. CineVenn has a Firebase project of its own, `cinevenn-ffe1e
 
 ## Deploying the API
 
-A merge to main that changes `api/` deploys the API too, a few minutes before or after the page. A trigger in Google Cloud Build sees the merge and runs `cloudbuild.yaml`. Its builds are in the Google Cloud console under Cloud Build and then History, in the region `us-east1`. When one fails, the version before keeps running.
+A merge to main that changes `api/` deploys the API too, a few minutes after the page. A trigger in Google Cloud Build sees the merge and runs `cloudbuild.yaml`, which runs `scripts/deploy-api`. That waits until the site is published from the merged commit or a later one, which happens only after `ci` has passed on main. Then it deploys the API from the published commit and checks that the live API answers. A merge that changes only that script starts no build, so run the trigger by hand after one. Its builds are in the Google Cloud console under Cloud Build and then History, in the region `us-east1`. When one fails before or during the deploy, the version before keeps running. When only the check at the end fails, the new version is live, and the end of the log shows what it answered. When `ci` fails on main, the build gives up after 30 minutes: once the site is published again, run the trigger `cinevenn-api` again under Cloud Build and then Triggers, unless a later merge deployed the API already.
 
-The page and the API go live separately: neither waits for the other, and people keep a page open for days. So a new page has to work with the API before it, and a new API with the page before it. When a page needs something new from the API, merge the API's part first, in a pull request of its own, and wait until its build has succeeded.
+The page goes live first and the API some minutes later, or not at all if its build fails, and people keep a page open for days. So a new page has to work with the API before it, and a new API with the page before it. When a page needs something new from the API, merge the API's part first, in a pull request of its own, and wait until its build has succeeded.
 
-Wait for that too before merging another change to the API. Two builds at the same time don't know of each other, and the one that ends last is live, even if it is the older one. If that happened, run the trigger `cinevenn-api` again under Cloud Build and then Triggers.
+Wait for that too before merging another change to the API. Two builds at the same time don't know of each other, and the one that ends last is live. Each deploys the newest published commit, so an older version can win only if the site was published again between the two. If that happened, run the trigger again.
 
 ### By hand
 

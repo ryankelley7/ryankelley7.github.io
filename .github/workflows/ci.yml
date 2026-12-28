@@ -1,4 +1,5 @@
 name: ci
+# Every action is locked to one commit, so new code in one runs here only after a pull request changes it.
 on:
   push:
     branches: [main]
@@ -7,7 +8,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A draft's run and a ready one never cancel each other, so marking a PR ready right after a push still gets its review.
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'ready' }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -15,17 +17,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The root scripts/verify compares the branch with its base to pick the apps to check.
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/*/package-lock.json
       # nyc-golf's verify tests its access rules on the Firestore emulator, which needs Java 25.
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
@@ -35,9 +37,11 @@ jobs:
           VERIFY_BASE: origin/${{ github.base_ref || 'main' }}
 
   # AI review of pull requests. Runs only after verify passes; skips drafts and forks.
-  # A skipped run counts as a passing check, so `verify` is the real merge gate.
+  # The branch rules ask for a check named `review`, and GitHub counts a skipped one as passed. So the job
+  # is called that only when it runs, and a PR can't be merged until a review ran. Keep this condition and
+  # the one under `if` the same.
   review:
-    name: review
+    name: ${{ needs.verify.result == 'success' && github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && 'review' || 'review (not run)' }}
     needs: verify
     if: >-
       github.event_name == 'pull_request' &&
@@ -54,7 +58,7 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -81,6 +85,7 @@ jobs:
           eof="EOF_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
           {
             echo "rounds=$rounds"
+            echo "last=$last"
             echo "round=$((rounds + 1))"
             echo "range=$range"
             echo "earlier<<$eof"
@@ -93,17 +98,25 @@ jobs:
             echo "$eof"
           } >> "$GITHUB_OUTPUT"
 
+      # Past the cap the check passes only for the commit that the last round reviewed.
       - name: Stop at the three-round cap
         if: fromJSON(steps.ctx.outputs.rounds) >= 3
         env:
           GH_TOKEN: ${{ github.token }}
+          LAST: ${{ steps.ctx.outputs.last }}
         run: |
+          stop() {
+            [ "$LAST" != "$HEAD_SHA" ] || exit 0
+            echo "::error title=Not reviewed::The three review rounds are used up and this commit came after the last one. Open a fresh pull request to have it reviewed."
+            exit 1
+          }
           bodies=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
           if grep -q '<!-- ai-review cap -->' <<<"$bodies"; then
-            exit 0
+            stop
           fi
-          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "**AI review stopped.** This PR has had three review rounds, so no more automated findings will be raised here. Stop patching findings one at a time: rethink the approach, or split the PR and open a fresh one. <!-- ai-review cap -->"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "**AI review stopped.** This PR has had three review rounds, so no more automated findings will be raised here, and commits after the third round can't be merged from this PR. Stop patching findings one at a time: rethink the approach, or split the PR and open a fresh one. <!-- ai-review cap -->"
+          stop
 
       # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB makes the reviewer run its commands in a sandbox, which needs
       # bubblewrap and socat. The action installs them itself only when allowed_non_write_users is set,
@@ -128,7 +141,7 @@ jobs:
       - name: Review
         id: review
         if: fromJSON(steps.ctx.outputs.rounds) < 3
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           # Runs on my Claude Pro subscription. This repo has its own token from `claude setup-token`, stored
           # as the CLAUDE_CODE_OAUTH_TOKEN repository secret and not shared with other repos; HARNESS.md

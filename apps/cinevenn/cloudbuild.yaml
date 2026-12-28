@@ -1,10 +1,12 @@
 # Deploys the API after a merge to main that changes it. A trigger in the Google Cloud project runs this,
-# and README.md says how it was set up. The deploy keeps the variables, the secret and the limits that
-# the service has already.
+# and README.md says how it was set up. scripts/deploy-api waits for the checks on main first. The deploy
+# keeps the variables, the secret and the limits that the service has already.
 steps:
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
-    entrypoint: gcloud
-    args: [run, deploy, cinevenn-api, --source, apps/cinevenn/api, --region, us-east1, --quiet]
+    entrypoint: bash
+    args: [apps/cinevenn/scripts/deploy-api, $COMMIT_SHA]
+# Up to 30 minutes of waiting, then the build. Without this, Cloud Build stops after 10 minutes.
+timeout: 2700s
 options:
   # Needed because the trigger has a service account of its own.
   logging: CLOUD_LOGGING_ONLY
