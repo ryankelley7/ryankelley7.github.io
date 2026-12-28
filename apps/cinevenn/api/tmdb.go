@@ -59,6 +59,7 @@ type tmdbMovie struct {
 	PosterPath  string  `json:"poster_path"`
 	Overview    string  `json:"overview"`
 	VoteAverage float64 `json:"vote_average"`
+	VoteCount   int     `json:"vote_count"`
 	GenreIDs    []int   `json:"genre_ids"`
 	Genres      []genre `json:"genres"`
 }
@@ -75,8 +76,8 @@ func (t *tmdb) movie(ctx context.Context, id int) (tmdbMovie, error) {
 }
 
 // popular returns one page of the most popular movies that are out by this day and can be watched at
-// home in the United States, or of those of one genre when it is not 0.
-func (t *tmdb) popular(ctx context.Context, genre, page int, day string) (tmdbList, error) {
+// home in the United States, or of those of one genre when it is not 0. All of them are of one tier.
+func (t *tmdb) popular(ctx context.Context, key pageKey, day string) (tmdbList, error) {
 	query := url.Values{
 		"sort_by":                  {"popularity.desc"},
 		"include_adult":            {"false"},
@@ -85,10 +86,20 @@ func (t *tmdb) popular(ctx context.Context, genre, page int, day string) (tmdbLi
 		// The same ways as in atHome. Without "buy", because pre-orders of movies that are still in
 		// theaters count as that.
 		"with_watch_monetization_types": {"flatrate|free|ads|rent"},
-		"page":                          {strconv.Itoa(page)},
+		"page":                          {strconv.Itoa(key.number)},
 	}
-	if genre != 0 {
-		query.Set("with_genres", strconv.Itoa(genre))
+	switch key.tier {
+	case bestTier:
+		query.Set("vote_count.gte", strconv.Itoa(knownVotes))
+		query.Set("vote_average.gte", strconv.FormatFloat(goodRating, 'f', -1, 64))
+	case knownTier:
+		query.Set("vote_count.gte", strconv.Itoa(knownVotes))
+		query.Set("vote_average.lte", strconv.FormatFloat(goodRating, 'f', -1, 64))
+	case otherTier:
+		query.Set("vote_count.lte", strconv.Itoa(knownVotes-1))
+	}
+	if key.genre != 0 {
+		query.Set("with_genres", strconv.Itoa(key.genre))
 	}
 	var list tmdbList
 	err := t.get(ctx, "/discover/movie", query, &list)

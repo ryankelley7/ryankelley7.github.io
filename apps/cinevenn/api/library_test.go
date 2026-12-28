@@ -36,6 +36,9 @@ type fakeTMDB struct {
 	genres map[int]string // the genres there are besides comedy
 	kind   map[int][]int  // the genres of a movie
 	alike  map[int][]int  // the movies that TMDB recommends to someone who liked this one
+
+	rating map[int]float64 // what a movie is rated, if not 7.5
+	votes  map[int]int     // how many people rated it, if not 5000
 }
 
 const listSize = 20
@@ -54,7 +57,7 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			released = "1999-03-31"
 		}
-		movie := map[string]any{"id": id, "title": fmt.Sprintf("%s %d", f.title, id), "release_date": released, "vote_average": 7.5}
+		movie := map[string]any{"id": id, "title": fmt.Sprintf("%s %d", f.title, id), "release_date": released, "vote_average": f.ratingOf(id), "vote_count": f.votesFor(id)}
 		if len(path) != 2 {
 			movie["genre_ids"] = f.kind[id]
 			return movie
@@ -94,6 +97,16 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		kind, _ := strconv.Atoi(r.URL.Query().Get("with_genres"))
 		all := of(kind)
+		for name, value := range map[string]func(id int) float64{
+			"vote_count": func(id int) float64 { return float64(f.votesFor(id)) }, "vote_average": f.ratingOf,
+		} {
+			if least, err := strconv.ParseFloat(r.URL.Query().Get(name+".gte"), 64); err == nil {
+				all = slices.DeleteFunc(all, func(id int) bool { return value(id) < least })
+			}
+			if most, err := strconv.ParseFloat(r.URL.Query().Get(name+".lte"), 64); err == nil {
+				all = slices.DeleteFunc(all, func(id int) bool { return value(id) > most })
+			}
+		}
 		for _, id := range all[min((page-1)*listSize, len(all)):min(page*listSize, len(all))] {
 			results = append(results, full(id))
 		}
@@ -121,6 +134,10 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(full(id))
 	}
 }
+
+func (f *fakeTMDB) votesFor(id int) int { return cmp.Or(f.votes[id], 5000) }
+
+func (f *fakeTMDB) ratingOf(id int) float64 { return cmp.Or(f.rating[id], 7.5) }
 
 func (f *fakeTMDB) set(change func()) {
 	f.mu.Lock()
@@ -509,8 +526,9 @@ func TestPopularPassesOverMarkedMovies(t *testing.T) {
 	same(t, "the next ones", numbers(3), []int{991, 992, 993})
 	same(t, "the last ones", numbers(20), []int{994, 995, 996, 997, 998, 999, 1000})
 	same(t, "after the last one", numbers(20), []int{})
-	if pages := len(w.tmdb.requests()) - 1; pages != 50 {
-		t.Errorf("asked for %d pages of the 50 there are", pages)
+	// All of them are well known and good. Whether there are others takes one page of each other tier.
+	if pages := len(w.tmdb.requests()) - 1; pages != 50+2 {
+		t.Errorf("asked for %d pages of the 50 there are, and 2 empty ones", pages)
 	}
 }
 
@@ -557,11 +575,14 @@ func TestPopularGoesOnWithoutAPageThatFails(t *testing.T) {
 	same(t, "with the second page", ids(found), from(26, 40))
 }
 
-// Without these TMDB's list has movies that are still in theaters, or not even there yet.
+// Without these TMDB's list has movies that are still in theaters, or not even there yet, and starts with ones
+// that hardly anybody knows.
 func TestPopularAsksOnlyForWhatIsOutAtHome(t *testing.T) {
 	w := newWorld(t, 100)
-	for _, genre := range []int{0, 35} {
-		if _, err := w.popular(t.Context(), genre, 1, map[int]bool{}); err != nil {
+	for _, key := range []pageKey{
+		{number: 1}, {number: 1, tier: knownTier}, {number: 1, tier: otherTier}, {genre: 35, number: 1},
+	} {
+		if _, err := w.popularPage(t.Context(), key); err != nil {
 			t.Fatal(err)
 		}
 		want := url.Values{
@@ -572,11 +593,16 @@ func TestPopularAsksOnlyForWhatIsOutAtHome(t *testing.T) {
 			"include_adult":                 {"false"},
 			"page":                          {"1"},
 		}
-		if genre != 0 {
-			want.Set("with_genres", strconv.Itoa(genre))
+		maps.Copy(want, map[tier]url.Values{
+			bestTier:  {"vote_count.gte": {"1000"}, "vote_average.gte": {"6.5"}},
+			knownTier: {"vote_count.gte": {"1000"}, "vote_average.lte": {"6.5"}},
+			otherTier: {"vote_count.lte": {"999"}},
+		}[key.tier])
+		if key.genre != 0 {
+			want.Set("with_genres", strconv.Itoa(key.genre))
 		}
 		if got := w.tmdb.query.Encode(); got != want.Encode() {
-			t.Errorf("genre %d: asked for %s, not %s", genre, got, want.Encode())
+			t.Errorf("%+v: asked for %s, not %s", key, got, want.Encode())
 		}
 	}
 }
@@ -619,7 +645,9 @@ func TestSearchReadsMoreThanOnePage(t *testing.T) {
 func TestPopularEndsAtTMDBsLastPage(t *testing.T) {
 	w := newWorld(t, 0)
 	for number := 1; number <= 500; number++ {
-		w.pages[pageKey{0, number}] = page{movies: []movie{{ID: 1}}, last: 900, fetched: w.now}
+		for _, tier := range []tier{bestTier, knownTier, otherTier} {
+			w.pages[pageKey{number: number, tier: tier}] = page{movies: []movie{{ID: 1}}, last: 900, fetched: w.now}
+		}
 	}
 	found, err := w.popular(t.Context(), 0, 20, map[int]bool{1: true})
 	if err != nil || len(found) != 0 {

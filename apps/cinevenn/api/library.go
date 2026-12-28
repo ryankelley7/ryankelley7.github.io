@@ -41,6 +41,11 @@ const (
 	maxPages  = 500
 	maxLists  = 1_000
 	maxPlaces = 5_000
+	// A movie that this many people have rated at TMDB is well known. TMDB's popularity alone doesn't say that:
+	// it follows what is new and looked at this week.
+	knownVotes = 1_000
+	// One that is rated at least this well at TMDB is good.
+	goodRating = 6.5
 	// The most pages of the popular list fetched at the same time.
 	maxAtOnce = 8
 	// The most pages of a search that are read, with 20 movies each. Whoever looks for another one types
@@ -60,7 +65,19 @@ type movie struct {
 	Genres   []genre   `firestore:"genres"`
 	Overview string    `firestore:"overview"`
 	Rating   float64   `firestore:"rating"`
+	Votes    int       `firestore:"votes"` // how many people have rated it
 	Fetched  time.Time `firestore:"fetched"`
+}
+
+func (m movie) tier() tier {
+	switch {
+	case m.Votes < knownVotes:
+		return otherTier
+	case m.Rating < goodRating:
+		return knownTier
+	default:
+		return bestTier
+	}
 }
 
 func (m movie) hasGenre(id int) bool {
@@ -100,7 +117,20 @@ type knownMovie struct {
 	saved bool
 }
 
-type pageKey struct{ genre, number int }
+// pageKey names a page of the popular movies in one tier.
+type pageKey struct {
+	genre, number int
+	tier          tier
+}
+
+// tier says which movies come first in a deck, whoever it is for.
+type tier int
+
+const (
+	bestTier  tier = iota // well known, and good
+	knownTier             // well known
+	otherTier             // all others
+)
 
 // listKey names a list that has only one page: the well-known movies of a genre, or those like a movie.
 type listKey struct {
@@ -156,7 +186,7 @@ func makeRoom[K comparable, V any](kept map[K]V, most int) {
 func (l *library) fromTMDB(found tmdbMovie, names map[int]string) movie {
 	m := movie{
 		ID: found.ID, Title: found.Title, Poster: found.PosterPath, Genres: found.Genres,
-		Overview: found.Overview, Rating: found.VoteAverage, Released: found.ReleaseDate, Fetched: l.now(),
+		Overview: found.Overview, Rating: found.VoteAverage, Votes: found.VoteCount, Released: found.ReleaseDate, Fetched: l.now(),
 	}
 	if len(found.ReleaseDate) >= 4 {
 		m.Year, _ = strconv.Atoi(found.ReleaseDate[:4])
@@ -386,17 +416,30 @@ func (l *library) fromList(ctx context.Context, list []tmdbMovie) ([]movie, erro
 	return movies, nil
 }
 
-// popular returns the next `count` popular movies that aren't in `used`, and adds them to it. With a
-// genre other than 0 they are all of that genre. It returns fewer only when TMDB's list has no more, or
-// with the error that kept it from the rest.
+// popular returns the next `count` popular movies that aren't in `used`, and adds them to it. Those of a tier
+// come only when none of the tier before are left. With a genre other than 0 they are all of that genre. It
+// returns fewer only when TMDB has no more, or with the error that kept it from the rest.
 func (l *library) popular(ctx context.Context, genre, count int, used map[int]bool) ([]movie, error) {
+	var found []movie
+	for tier := bestTier; tier <= otherTier && len(found) < count; tier++ {
+		more, err := l.popularOf(ctx, pageKey{genre: genre, tier: tier}, count-len(found), used)
+		found = append(found, more...)
+		if err != nil {
+			return found, err
+		}
+	}
+	return found, nil
+}
+
+// popularOf does that for one tier.
+func (l *library) popularOf(ctx context.Context, key pageKey, count int, used map[int]bool) ([]movie, error) {
 	var found []movie
 	// Someone new needs one page, and someone with a thousand marks fifty, so each step fetches twice
 	// as many pages as the one before.
 	last := 1
 	for first, width := 1, 1; first <= last; first, width = first+width, min(width*2, maxAtOnce) {
 		pages, err := atOnce(first, min(first+width-1, last), func(number int) (page, error) {
-			return l.popularPage(ctx, pageKey{genre, number})
+			return l.popularPage(ctx, pageKey{key.genre, number, key.tier})
 		})
 		for _, page := range pages {
 			last = min(page.last, tmdbLastPage)
@@ -437,7 +480,7 @@ func (l *library) popularPage(ctx context.Context, key pageKey) (page, error) {
 	if ok && l.younger(kept.fetched, keepPages) {
 		return kept, nil
 	}
-	list, err := l.tmdb.popular(ctx, key.genre, key.number, l.now().UTC().Format(time.DateOnly))
+	list, err := l.tmdb.popular(ctx, key, l.now().UTC().Format(time.DateOnly))
 	if err != nil {
 		return page{}, err
 	}

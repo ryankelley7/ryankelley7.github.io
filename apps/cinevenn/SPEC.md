@@ -16,6 +16,8 @@ On 2026-12-27 Ryan asked for CineVenn to be worth using alone, with friends as a
 
 Later that day, before any of it was live, Ryan settled how friends find each other and watch together: no lasting matching sessions, but friends by username, and a party that someone joins with a link when they plan to watch a movie. Ryan chose usernames with a request to accept, a party link that works for anyone who signs in and makes nobody friends, a party that ends by itself after 24 hours or sooner by hand, and "It's a match" for everyone at once.
 
+After the first evening with real movies, Ryan wrote that many of them were random ones they had never heard of, and asked for movies that are relevant, related to the person's interests and highly rated. R25 says so since then.
+
 ## Goal
 
 Each person finds movies they will like, by swiping through a deck that follows their taste. That works alone, from the first minute. Friends are an option on top: a group finds a movie that all of them want to watch and none of them has seen.
@@ -61,9 +63,13 @@ Marking movies
   - Among what friends want, the movies that the most friends want come first, then the newest marks.
   - Search still finds every movie, so someone can mark what they saw in a theater. My movies, a friend's lists and the matches show every marked movie, out at home or not.
 - **R25**: The deck follows the person's taste, and every new mark changes it:
-  - Someone who has picked no genre and marked fewer than 5 movies gets the popular ones, in the order of TMDB's popularity score, which is the same for everyone.
-  - After that the movies are ordered by two things. How much the person likes their genres: the genres they picked, and their newest 100 marks, where a liked movie counts twice as much as one they want to watch, one seen without an opinion counts a little, a neutral one not at all, one they turned down counts against its genres, and a disliked one twice as much. And whether TMDB recommends them to people who liked a movie that this person liked or wants to watch.
-  - Every fourth card is the next popular movie, whatever its genres, so that the deck never narrows down to one kind.
+  - Well-known and good movies come before all others, for everyone. Well known means that at least 1,000 people have rated it at TMDB, and good means a rating of 6.5 or more. When the person has marked all of those, the other well-known ones follow, and then the rest.
+  - Someone who has picked no genre and marked fewer than 5 movies gets them in the order of TMDB's popularity score, which is the same for everyone.
+  - After that they are ordered by three things, and the most popular ones are a little ahead:
+    - How much the person likes their genres: the genres they picked, and their newest 100 marks that say something. A liked movie counts twice as much as one they want to watch, a neutral one not at all, one they turned down counts against its genres, and a disliked one twice as much. The newest 50 movies that they saw without giving an opinion only fill gaps. They can raise a genre a little, but never lower one the person likes, or raise one that their other marks count against. A movie with several genres counts half by their average, and half by the ones the person likes most and least.
+    - Whether TMDB recommends them to people who liked a movie that this person liked or wants to watch. Only well-known and good movies come from there.
+    - Their rating at TMDB, which counts less than the person's taste: four points more would count as much as a genre they picked.
+  - Every sixth card is one of the popular movies in any genre, the best rated first, so that the deck never narrows down to one kind. Movies whose genres the person clearly doesn't like are left out there, unless that would be most of them.
   - A card that comes from one of the person's own movies says so: "Because you liked Heat", or "Because you want to watch Heat".
   - It is plain counting, done anew for each request. Nothing is trained and nobody else's marks count, except for the movies that friends want (R7).
 - **R8**: The My movies page lists the person's movies under Want, Seen and Not interested, newest mark first. Search finds any movie by title, and each result can be marked, changed or cleared there.
@@ -146,9 +152,10 @@ Look
 - The page asks for a party's news instead of keeping a connection open, because Cloud Run charges for as long as one is open. That answer has only ids, so it reads two documents for each person in it, their name and their marks, and nothing about movies.
 - The answers about taste are on the person's own document. They are the genres, and that the person was asked.
 - TMDB filters the popular movies itself: `/discover/movie` with the region `US`, the ways to watch `flatrate|free|ads|rent` and a release date up to today. Looking at its website with the same filters on 2026-12-26, the 20 most popular movies had none that was only in theaters. With `buy` added, they had one that had come to theaters the day before.
+- TMDB's popularity score follows what is new and looked at this week, so it says little about how many people know a movie. The number of people who rated it says more, so the deck asks for the popular movies in three steps: those with `vote_count.gte=1000` and `vote_average.gte=6.5`, those with `vote_count.gte=1000` and `vote_average.lte=6.5`, and those with `vote_count.lte=999`. On its website on 2026-12-27, 8 of the 20 most popular movies were outside the first step, such as "Ghost Soldier" and "Recep Ivedik 8". Around place 2,000 of the first step were still movies such as "The Maltese Falcon" and "A League of Their Own".
 - Where a movie can be watched changes often, so it is kept for at most a day. The page asks for it after the matches are on the screen, so a slow answer never holds them up.
 - TMDB reserves machine learning use, so the deck's order is the plain rules in R7, R25 and R28. No model is trained, and nothing goes to an AI service.
-- Well-known movies are those with the most votes at TMDB: `/discover/movie` sorted by `vote_count.desc`, for each genre. Movies like one that someone liked come from `/movie/{id}/recommendations`, for the newest 6 that a person liked or wants to watch. Those can be ones that nobody can watch at home, so TMDB is asked about each before it is dealt, also for old ones. The answers are kept for a day.
+- Well-known movies are those with the most votes at TMDB: `/discover/movie` sorted by `vote_count.desc`, for each genre. Movies like one that someone liked come from `/movie/{id}/recommendations`, for the newest 3 that a person liked and the newest 3 that they want to watch, or more of one kind when there are fewer of the other. In a party they are shared out among the people in it, and for the others there the movies they want come first, because those show in the party and what they liked does not. Those can be ones that nobody can watch at home, so TMDB is asked about each before it is dealt, also for old ones. The answers are kept for a day.
 - Many apps match movies by swiping, among them FLIX, ReelMatch, MatchWatch and MovieMates. Write all code, text and drawings for this app. Don't copy theirs, take their screenshots as a model, or add their named features, such as FLIX's "taste print". Our page about taste is called "Your taste". The name "Flix" appears nowhere on the page.
 - Until the live addresses are in the page's config, a production build shows "CineVenn isn't open yet" and offers no sign-in.
 - Browser storage keys start with `cinevenn-`.
@@ -291,7 +298,7 @@ The acceptance tests in `tests/acceptance/` start their names with the cases the
 | R20, E12 | Acceptance tests. Build test: an answer older than a day is fetched again |
 | R4, R11, R26, opinions | Build tests on the emulators: each is kept, replaced and taken back, counts as seen everywhere, and never shows to a friend |
 | R24, the well-known movies | Build tests: which ones come for no genre and for one, that a marked one is left out, and what is saved |
-| R25, R28, E27 | Build tests of the order for made-up tastes: a liked genre, a disliked one, a movie like a liked one, every fourth card, somebody new, a group whose tastes differ. After the API is deployed, look at the deck on the live site before and after a few marks |
+| R25, R28, E27 | Build tests of the order for made-up tastes: a liked genre, a disliked one, a movie like a liked one, a movie with several genres, every sixth card, well-known movies before others, the best rated first, movies seen without an opinion, somebody who turns down nearly everything, somebody new, a group whose tastes differ. After the API is deployed, look at the deck on the live site before and after a few marks |
 | R27, R12, E24, E25 | Build tests on the emulators: starting, joining by link, who sees whom, ending by itself after 24 hours, leaving, ending by hand, removing a friend. Friends and marks are the same after it |
 | R29, E28, E29 | Build tests on the emulators: usernames chosen, changed, taken and chosen by two at once, and requests sent, accepted, turned down, taken back and sent both ways |
 | R30, E30 | Build tests with two people on the page: both read of the match, whoever made it |
