@@ -413,7 +413,7 @@ describe("another person", () => {
     const release = app.api.hold("PUT /marks");
     await press(page, "Want to watch");
     await shows(page, "Movie 02");
-    await press(page, "Seen");
+    await press(page, "Not interested");
     await shows(page, "Movie 03");
     const other = await app.openTab(page, "#/friends");
     await press(other, "Sign out");
@@ -478,13 +478,13 @@ describe("signing out", () => {
     const release = app.api.hold("PUT /marks");
     await press(page, "Want to watch");
     await shows(page, "Movie 02");
-    await press(page, "Seen");
+    await press(page, "Not interested");
     await shows(page, "Movie 03");
     await go(page, "Friends");
     await press(page, "Sign out");
     release();
     await find(page, "region", "How it works").wait();
-    expect(app.api.marksOf(olive)).toEqual({ 1: "want", 2: "seen" });
+    expect(app.api.marksOf(olive)).toEqual({ 1: "want", 2: "no" });
   });
 
   it("does the same in every other tab, which isn't an expired sign-in", async () => {
@@ -623,10 +623,14 @@ describe("the keyboard alone", () => {
     // The buttons are in view already, so the page doesn't move.
     expect(await page.evaluate(() => scrollY)).toBe(0);
     await page.keyboard.press("Space");
+    await reads(page, "How was it?", "article");
+    // The answers are right there for the keys.
+    await tabTo(page, "Liked it");
+    await page.keyboard.press("Space");
     await shows(page, "Movie 02");
     await page.keyboard.press("ArrowLeft");
     await shows(page, "Movie 03");
-    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 9: "want", 1: "seen", 2: "no" });
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 9: "want", 1: "liked", 2: "no" });
 
     await tabTo(page, "My movies");
     await page.keyboard.press("Enter");
@@ -750,7 +754,7 @@ describe("the controls", () => {
     };
     await check("#/swipe", "Movie 39", 13);
     await press(page, "Seen");
-    await check("#/swipe", "How was it?", 16);
+    await check("#/swipe", "How was it?", 13);
     await press(page, "Undo");
     await shows(page, "Movie 39");
     app.api.mark(olive, "liked", 38);
@@ -759,7 +763,7 @@ describe("the controls", () => {
     await check("#/movies", "Liked it", 16);
     await check("#/taste", "Which genres do you like?", 11);
     await press(page, "Next");
-    await check("#/taste", "4 movies to go", 11);
+    await check("#/taste", "4 movies to go", 12);
     await check("#/friends", "Invite a friend", 11);
     await check("#/friends/ben", "Remove Ben", 11);
     await check("#/match", "Who is watching", 8);

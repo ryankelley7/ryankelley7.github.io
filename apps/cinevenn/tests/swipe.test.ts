@@ -43,12 +43,12 @@ describe("the card", () => {
     const { page, olive } = await swiping();
     const off = () => find(page, "button", "Undo").map((button) => button.getAttribute("aria-disabled")).wait();
     expect(await off()).toBe("true");
-    await press(page, "Seen");
+    await press(page, "Not interested");
     await shows(page, "Movie 02");
     expect(await off()).toBe("false");
     // Whoever can't see the card hears which one is next.
     await reads(page, "Now showing Movie 02", '[role="status"]');
-    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen" });
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "no" });
     await press(page, "Undo");
     await shows(page, "Movie 01");
     expect(await off()).toBe("true");
@@ -60,9 +60,14 @@ describe("the card", () => {
     for (let times = 0; times < 4; times += 1) await page.keyboard.down("ArrowRight");
     await page.keyboard.up("ArrowRight");
     await shows(page, "Movie 02");
-    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowLeft");
     await shows(page, "Movie 03");
-    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "want", 2: "seen" });
+    // The question after Seen doesn't get its answer from a key that is still down.
+    for (let times = 0; times < 4; times += 1) await page.keyboard.down("ArrowUp");
+    await page.keyboard.up("ArrowUp");
+    await reads(page, "How was it?", "article");
+    expect(await card(page)).toBe("Movie 03");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "want", 2: "no", 3: "seen" });
   });
 
   it("R7: deals what a friend wants first, and only one genre once it is picked", async () => {
@@ -235,6 +240,18 @@ describe("a swipe", () => {
 });
 
 describe("a description", () => {
+  it.each([
+    [390, 664, 5],
+    [320, 568, 4],
+    [667, 331, 3],
+    [1280, 800, 5],
+  ])("R18: has as many lines as the poster can spare, on a screen of %i by %i", async (width, height, lines) => {
+    const { page } = await swiping({ width, height });
+    // On a small screen the guide takes its place.
+    await press(page, "Got it");
+    expect(await page.$eval("article .overview", (words) => Math.round(words.clientHeight / parseFloat(getComputedStyle(words).lineHeight)))).toBe(lines);
+  });
+
   it("R18: is cut short when it is long, and opens with a tap", async () => {
     const { page, olive } = await swiping();
     const shown = await page.$eval("article .overview", (words) => ({ height: words.clientHeight, all: words.scrollHeight }));
@@ -274,79 +291,175 @@ describe("a description", () => {
 });
 
 describe("the question after Seen", () => {
-  const strip = ".verdict";
-  const asks = (page: Page) => page.waitForFunction(() => document.querySelector<HTMLElement>(".verdict")?.hidden === false);
-  const isOver = (page: Page) => page.waitForFunction(() => document.querySelector<HTMLElement>(".verdict")?.hidden);
+  const asks = (page: Page) => find(page, "group", "How was it?").wait();
+  const isOver = (page: Page) => find(page, "group", "This movie").wait();
+  /** The buttons below the card, in their order. */
+  const row = (page: Page) => page.$$eval(".actions button", (all) => all.map((button) => button.textContent));
+  const QUESTION = ["Undo", "Disliked it", "Neutral", "Liked it", "Skip"];
+  const USUAL = ["Undo", "Not interested", "Seen", "Want to watch", "Skip"];
 
-  it("R26: comes while the next card is there already, and saves the answer", async () => {
+  it("R26: keeps the movie there until the person says how it was, and only then shows the next one", async () => {
     const { page, olive } = await swiping();
-    expect(await count(page, "group", "How was it?")).toBe(0);
+    expect(await row(page)).toEqual(USUAL);
     await press(page, "Seen");
-    await shows(page, "Movie 02");
-    await reads(page, "Movie 01 How was it?", strip);
-    // Whoever can't see it hears about the next card and the question.
-    await reads(page, "Now showing Movie 02. How was Movie 01?", '[role="status"]');
+    await asks(page);
+    // It is marked already, whatever comes next.
     await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen" });
+    expect([await card(page), await row(page)]).toEqual(["Movie 01", QUESTION]);
+    const text = await textOf(page, "article");
+    expect(text).toContain("How was it?");
+    expect(text).not.toContain("What happens in movie");
+    // Whoever can't see the card hears the question, and which movie it is about.
+    await reads(page, "How was Movie 01?", '[role="status"]');
     await press(page, "Disliked it");
-    await isOver(page);
-    // Whoever can't see that the question is gone hears it, and the keys go on.
-    await reads(page, "Movie 01: Disliked it", '[role="status"]');
-    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "disliked" });
-    expect(await card(page)).toBe("Movie 02");
-    await page.keyboard.press("ArrowUp");
-    await reads(page, "Movie 02 How was it?", strip);
-    await press(page, "Neutral");
-    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "disliked", 2: "neutral" });
-    await press(page, "Undo");
     await shows(page, "Movie 02");
+    await reads(page, "Now showing Movie 02.", '[role="status"]');
+    expect(await row(page)).toEqual(USUAL);
+    expect(await textOf(page, "article")).not.toContain("How was it?");
     await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "disliked" });
-  });
-
-  it("R26: never stands in the way, and goes with the next mark or skip", async () => {
-    const { page, olive } = await swiping();
-    await press(page, "Seen");
-    await asks(page);
-    await page.keyboard.press("ArrowRight");
-    await shows(page, "Movie 03");
-    await isOver(page);
-    await press(page, "Seen");
-    await asks(page);
-    await press(page, "Skip");
-    await isOver(page);
-    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen", 2: "want", 3: "seen" });
-  });
-
-  it("R26: can be closed, which leaves the movie at seen and the genres free", async () => {
-    const { page, olive } = await swiping();
-    await press(page, "Seen");
-    await asks(page);
-    await find(page, "button", "Close the question").map((button) => (button as HTMLElement).focus()).wait();
-    await page.keyboard.press("Enter");
-    await isOver(page);
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Swipe");
-    expect(app.api.marksOf(olive)).toEqual({ 1: "seen" });
-    // Undo still takes the mark back.
+    // Undo takes back the answer and the mark.
     await press(page, "Undo");
     await shows(page, "Movie 01");
-    await isOver(page);
+    expect(await row(page)).toEqual(USUAL);
     await expect.poll(() => app.api.marksOf(olive)).toEqual({});
   });
 
   it.each([
-    [320, 568],
-    [667, 331],
-    [1280, 720],
-  ])("E7, R26: covers no word when that was the last movie, on a screen of %i by %i", async (width, height) => {
-    const { page } = await swiping({ width, height });
+    ["left", -180, 0, "ArrowLeft", "Disliked it", "disliked"],
+    ["up", 0, -240, "ArrowUp", "Neutral", "neutral"],
+    ["right", 180, 0, "ArrowRight", "Liked it", "liked"],
+  ] as const)("R18, R26: is answered by a swipe or the arrow key %s too", async (_, x, y, key, name, opinion) => {
+    const { page, olive } = await swiping({ phone: true });
+    const swipe = async (x: number, y: number) => {
+      const from = await middle(page);
+      const finger = await page.touchscreen.touchStart(from.x, from.y + 60);
+      for (let step = 1; step <= 5; step += 1) await finger.move(from.x + (x * step) / 5, from.y + 60 + (y * step) / 5);
+      return finger;
+    };
+    // Not even from under the card that goes up does the next movie show.
+    const hides = () => page.$eval(".next-card", (next) => getComputedStyle(next).visibility === "hidden");
+    expect(await hides()).toBe(false);
+    const up = await swipe(0, -240);
+    expect(await hides()).toBe(true);
+    await up.end();
+    await asks(page);
+    expect(await hides()).toBe(true);
+    // The card lies in its place again, without a stamp.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("article") as Element).transform === "none" && getComputedStyle(document.querySelector(".stamp") as Element).opacity === "0");
+    expect(await card(page)).toBe("Movie 01");
+    const finger = await swipe(x, y);
+    await expect.poll(() => stamp(page)).toEqual({ words: name, shows: 1 });
+    await finger.end();
+    await shows(page, "Movie 02");
+    await isOver(page);
+    await page.keyboard.press("ArrowUp");
+    await asks(page);
+    await page.keyboard.press(key);
+    await shows(page, "Movie 03");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: opinion, 2: opinion });
+  });
+
+  it("R26: can be skipped, which leaves the movie at seen", async () => {
+    const { page, olive } = await swiping();
+    await press(page, "Seen");
+    await asks(page);
+    await press(page, "Skip");
+    await shows(page, "Movie 02");
+    await isOver(page);
+    expect(app.api.marksOf(olive)).toEqual({ 1: "seen" });
+    // Undo still takes the mark back.
+    await press(page, "Undo");
+    await shows(page, "Movie 01");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({});
+  });
+
+  it("R6, R26: goes with Undo, which leaves the movie there without its mark", async () => {
+    app.api.movies[0] = { ...app.api.movies[0], overview: LONG } as (typeof app.api.movies)[0];
+    const { page, olive } = await swiping();
+    await press(page, "Seen");
+    await asks(page);
+    expect(await count(page, "button", "More")).toBe(0);
+    await press(page, "Undo");
+    await isOver(page);
+    expect([await card(page), await row(page)]).toEqual(["Movie 01", USUAL]);
+    // The description is back, with its button for the rest.
+    await find(page, "button", "More").wait();
+    await reads(page, "Now showing Movie 01.", '[role="status"]');
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({});
+  });
+
+  it("R26: is still there for someone who comes back to the page", async () => {
+    const { page, olive } = await swiping();
+    await press(page, "Seen");
+    await asks(page);
+    await go(page, "Friends");
+    await go(page, "Swipe");
+    await asks(page);
+    await shows(page, "Movie 01");
+    await press(page, "Liked it");
+    await shows(page, "Movie 02");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "liked" });
+  });
+
+  it("E1, R26: goes when Seen itself can't be saved, and the movie stays", async () => {
+    const { page } = await swiping();
+    const release = app.api.hold("PUT /marks");
+    app.api.break("PUT /marks", DOWN);
+    await press(page, "Seen");
+    await asks(page);
+    release();
+    await reads(page, "“Movie 01” could not be marked as Seen.", '[role="alert"]');
+    await isOver(page);
+    expect([await card(page), await row(page)]).toEqual(["Movie 01", USUAL]);
+  });
+
+  it("E1, R26: goes in the middle of a swipe that was going to answer it, which marks nothing then", async () => {
+    const { page, olive } = await swiping({ phone: true });
+    const release = app.api.hold("PUT /marks");
+    app.api.break("PUT /marks", DOWN);
+    await press(page, "Seen");
+    await asks(page);
+    const { x, y } = await middle(page);
+    const finger = await page.touchscreen.touchStart(x, y);
+    await finger.move(x + 90, y);
+    await finger.move(x + 180, y);
+    await expect.poll(() => stamp(page)).toEqual({ words: "Liked it", shows: 1 });
+    release();
+    await reads(page, "“Movie 01” could not be marked as Seen.", '[role="alert"]');
+    app.api.mend();
+    await finger.end();
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("article") as Element).transform === "none");
+    expect([await card(page), await row(page)]).toEqual(["Movie 01", USUAL]);
+    expect(app.api.marksOf(olive)).toEqual({});
+  });
+
+  it("R7, R26: stays while another genre is picked, whose first movie comes after the answer", async () => {
+    const { page, olive } = await swiping();
+    await page.waitForFunction(() => document.querySelectorAll("select option").length === 4);
+    await press(page, "Seen");
+    await asks(page);
+    await page.select("select", "37");
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    expect([await card(page), await row(page)]).toEqual(["Movie 01", QUESTION]);
+    await press(page, "Liked it");
+    await shows(page, "Movie 40");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "liked" });
+  });
+
+  it("E7, R26: comes for the last movie too, before the page says that there are no more", async () => {
+    const { page, olive } = await swiping();
+    await page.waitForFunction(() => document.querySelectorAll("select option").length === 4);
     await page.select("select", "37");
     await shows(page, "Movie 40");
     await press(page, "Seen");
-    await reads(page, "You have been through every Western movie.");
     await asks(page);
-    await page.waitForFunction(() => !document.querySelector(".leaving"));
-    const [question, ...others] = await page.$$eval(".verdict, .stage p, .stage button, select", (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect).sort((one, two) => two.height - one.height));
-    expect(others).toHaveLength(3);
-    for (const other of others) expect(other.top >= (question as DOMRect).bottom || other.bottom <= (question as DOMRect).top || other.left >= (question as DOMRect).right).toBe(true);
+    expect(await card(page)).toBe("Movie 40");
+    await press(page, "Neutral");
+    await reads(page, "You have been through every Western movie.");
+    expect(await count(page, "group", "How was it?")).toBe(0);
+    // Nor does whoever can't see the page hear of it any more.
+    expect(await textOf(page, ".visually-hidden[role=status]")).toBe("");
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 40: "neutral" });
   });
 
   it.each([
@@ -354,24 +467,29 @@ describe("the question after Seen", () => {
     [320, 568],
     [667, 331],
     [1280, 720],
-  ])("R18, R26: leaves the next card's title and every button of the card free on a screen of %i by %i", async (width, height) => {
+  ])("R18, R26: leaves nothing of the next movie to see, and has room for itself, on a screen of %i by %i", async (width, height) => {
+    app.api.movies[0] = { ...app.api.movies[0], title: "The Long and Winding Road Back to the Lighthouse", overview: LONG } as (typeof app.api.movies)[0];
     const { page, olive } = await swiping({ width, height });
+    const place = (selector: string) => page.$$eval(selector, (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
+    const [before] = await place("article");
     await press(page, "Seen");
     await asks(page);
-    const place = (selector: string) => page.$$eval(selector, (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
-    const [[question], buttons, others] = (await Promise.all([strip, ".verdict button", "article h2, .action"].map(place))) as [[DOMRect], DOMRect[], DOMRect[]];
-    expect(others).toHaveLength(6);
-    for (const other of others) expect(other.top >= question.bottom || other.bottom <= question.top || other.left >= question.right).toBe(true);
+    const [[article], [next], [title], [question], buttons] = (await Promise.all(["article", ".next-card", "article h2", "article .question", ".actions button"].map(place))) as [[DOMRect], [DOMRect], [DOMRect], [DOMRect], DOMRect[]];
+    // The card lies where it was, and over all of the next one. It can get a little taller, when the buttons need fewer lines.
+    expect([article.left, article.top, article.width]).toEqual([before?.left, before?.top, before?.width]);
+    expect(article.height).toBeGreaterThanOrEqual(before?.height ?? Infinity);
+    expect(next).toEqual(article);
+    expect(await page.$eval("article", (element) => getComputedStyle(element).opacity)).toBe("1");
+    expect(question.height).toBeGreaterThan(0);
+    expect(title.top).toBeGreaterThanOrEqual(article.top);
+    expect(title.bottom).toBeLessThanOrEqual(question.top);
+    expect(question.bottom).toBeLessThanOrEqual(article.bottom);
+    expect(buttons).toHaveLength(5);
     for (const button of buttons) {
-      expect(button.height).toBeGreaterThan(43.9);
-      expect(button.left).toBeGreaterThanOrEqual(question.left);
-      expect(button.right).toBeLessThanOrEqual(question.right);
+      expect(Math.min(button.width, button.height)).toBeGreaterThan(43.9);
+      expect(button.top >= article.bottom || button.left >= article.right).toBe(true);
     }
-    expect(question.left).toBeGreaterThanOrEqual(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    // It stays where it is while a button has the focus, so that a tap arrives.
-    await find(page, "button", "Neutral").map((button) => (button as HTMLElement).focus()).wait();
-    expect((await place(strip))[0]).toEqual(question);
     await press(page, "Neutral");
     await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "neutral" });
   });

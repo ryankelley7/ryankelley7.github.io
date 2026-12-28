@@ -1,7 +1,7 @@
 // Parties, on the page. What the real API makes of them is tested in tests/emulators/parties.test.ts.
 import type { Page } from "puppeteer-core";
 import { describe, expect, it } from "vitest";
-import { count, find, go, hurry, lacks, press, reads, shows, textOf, titles, useBrowser } from "./browser";
+import { card, count, find, go, hurry, lacks, press, reads, shows, textOf, titles, useBrowser } from "./browser";
 import { DOWN, LOST, type Party, type Person } from "./fake-api";
 
 const app = useBrowser();
@@ -28,6 +28,8 @@ const rows = (page: Page, name: string) => page.$$eval(`ul[aria-label="${name}"]
 /** Presses the button in the window over the page. */
 const confirm = (page: Page, name: string) => page.locator(`dialog ::-p-aria([name="${name}"][role="button"])`).click();
 const newsAsked = () => app.api.requests.filter((request) => request.endsWith("/news")).length;
+/** Waits until the page knows how the party is now. What it finds the first time it asks is on the page, and isn't told as news. */
+const follows = () => expect.poll(newsAsked, { timeout: 5_000 }).toBeGreaterThan(1);
 /** Goes to another party's page. Its name can be the same as before, so this waits until the page follows that one. */
 async function visit(page: Page, { id }: Party): Promise<void> {
   const asked = () => app.api.requests.filter((request) => request === `GET /parties/${id}/news`).length;
@@ -58,6 +60,7 @@ describe("starting one", () => {
     // The bar still says where the page belongs.
     expect(await page.$eval(".bar [aria-current]", (link) => link.textContent)).toBe("Match");
     // It shows by itself that somebody has come, and what both want already.
+    await follows();
     party?.others.add(ben);
     await calls(page, "Party with Ben");
     await find(page, "region", "Matches").wait();
@@ -453,12 +456,82 @@ describe("a match", () => {
     await reads(page, "You and Ben both want to watch Movie 30.", NEWS);
   });
 
+  it("R30: comes soon again after a quiet while, whatever the person does with a movie", async () => {
+    const { olive, ben } = four();
+    const party = app.api.start(olive, ben);
+    // As in hurry, but the long wait of a quiet party never ends by itself.
+    const page = await app.open({
+      as: olive,
+      hash: `#/party/${party.id}`,
+      first: () => {
+        const { setTimeout } = window;
+        const all = window as unknown as { quiet: number };
+        all.quiet = 0;
+        window.setTimeout = ((run: TimerHandler, time = 0, ...rest: unknown[]) => (time === 30_000 ? ++all.quiet : setTimeout(run, time / 20, ...rest))) as typeof window.setTimeout;
+      },
+    });
+    await calls(page, "Party with Ben");
+    await go(page, "Swipe together");
+    await shows(page, "Movie 13");
+    // The first answer is news to this page, and starts the while anew.
+    const before = newsAsked();
+    await expect.poll(newsAsked, { timeout: 5_000 }).toBeGreaterThan(before + 1);
+    /** Lets four minutes pass, until the page asks less often. */
+    const quieten = () =>
+      page.evaluate(() => {
+        const all = window as unknown as { quiet: number };
+        const { now } = Date;
+        Date.now = () => now.call(Date) + 4 * 60_000;
+        return new Promise<void>((resolve) => {
+          const before = all.quiet;
+          const look = () => (all.quiet > before ? resolve() : requestAnimationFrame(look));
+          look();
+        });
+      });
+    for (const name of ["Not interested", "Undo", "Skip", "Seen", "Liked it", "Seen", "Skip"]) {
+      await quieten();
+      const asked = newsAsked();
+      await press(page, name);
+      // Once at once, and then as often as before.
+      await expect.poll(newsAsked, { timeout: 5_000, message: name }).toBeGreaterThan(asked + 1);
+    }
+    await quieten();
+    const asked = newsAsked();
+    await page.select(".genre select", await page.$eval(".genre select option:nth-child(2)", (option) => (option as HTMLOptionElement).value));
+    await expect.poll(newsAsked, { timeout: 5_000 }).toBeGreaterThan(asked + 1);
+  });
+
+  it("R30: doesn't ask for news once more with every swipe", async () => {
+    const { olive, ben } = four();
+    const party = app.api.start(olive, ben);
+    const page = await app.open({
+      as: olive,
+      hash: `#/party/${party.id}`,
+      // The page's own times to ask never come.
+      first: () => {
+        const { setTimeout } = window;
+        window.setTimeout = ((run: TimerHandler, time = 0, ...rest: unknown[]) => (time >= 5_000 ? 0 : setTimeout(run, time, ...rest))) as typeof window.setTimeout;
+      },
+    });
+    await calls(page, "Party with Ben");
+    await go(page, "Swipe together");
+    await shows(page, "Movie 13");
+    await page.waitForNetworkIdle({ idleTime: 200 });
+    const asked = newsAsked();
+    for (const name of ["Not interested", "Undo", "Skip", "Seen", "Liked it"]) {
+      await press(page, name);
+      await page.waitForNetworkIdle({ idleTime: 200 });
+    }
+    expect(newsAsked()).toBe(asked);
+  });
+
   it("R30: comes also when it was made before the page knew who had joined", async () => {
     const { olive, dana } = four();
     app.api.mark(olive, "want", 30);
     const party = app.api.start(olive);
     const page = await open(olive, party);
     await reads(page, "Nobody else is here yet.");
+    await follows();
     await hide(page, true);
     app.api.mark(dana, "want", 30);
     party.others.add(dana);
@@ -521,6 +594,40 @@ describe("a match", () => {
     await shows(page, "Movie 01");
     const [box, title] = await page.evaluate((news) => [news, "article h2"].map((what) => document.querySelector(what)?.getBoundingClientRect().toJSON() as DOMRect), NEWS);
     expect(box && title && (box.bottom <= title.top || box.top >= title.bottom), JSON.stringify([box, title])).toBe(true);
+  });
+
+  it("R26, R30: makes room for the question after Seen on a phone on its side, and comes back after it", async () => {
+    const { olive, ben } = four();
+    const page = await app.open({ as: olive, hash: `#/party/${app.api.start(olive, ben).id}`, width: 667, height: 331, phone: true });
+    await go(page, "Swipe together");
+    await page.waitForSelector("article");
+    await press(page, "Want to watch");
+    await reads(page, "It's a match!", NEWS);
+    const shows = () => page.$eval(NEWS, (box) => box.checkVisibility({ visibilityProperty: true }));
+    expect(await shows()).toBe(true);
+    await press(page, "Seen");
+    await reads(page, "How was it?", "article");
+    expect(await shows()).toBe(false);
+    await press(page, "Neutral");
+    await expect.poll(shows).toBe(true);
+  });
+
+  it("R18, R30: offers the rest of a description that it makes shorter", async () => {
+    const { olive, ben } = four();
+    // Four lines or five, by the font.
+    for (const movie of app.api.movies) movie.overview = `${"A lighthouse keeper finds a door in the sea. ".repeat(3)}It is open.`;
+    const page = await app.open({ as: olive, hash: `#/party/${app.api.start(olive, ben).id}`, first: hurry, width: 390, height: 844 });
+    await go(page, "Swipe together");
+    await press(page, "Got it");
+    // The next card never had the guide on it.
+    const first = await card(page);
+    await press(page, "Skip");
+    await expect.poll(() => card(page)).not.toBe(first);
+    expect(await count(page, "button", "More")).toBe(0);
+    app.api.mark(olive, "want", 30);
+    app.api.mark(ben, "want", 30);
+    await reads(page, "Movie 30", NEWS);
+    await find(page, "button", "More").wait();
   });
 
   it("E30: comes later when it can't be fetched, and the deck goes on", async () => {

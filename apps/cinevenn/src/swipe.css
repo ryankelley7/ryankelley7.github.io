@@ -26,10 +26,6 @@
   padding-block: 0.5rem;
 }
 
-.genre {
-  position: relative;
-}
-
 /* The line around it would be half behind the header's hem. */
 .genre select:focus,
 .company:focus-within {
@@ -77,13 +73,6 @@
   inset: 0.25rem 0.25rem auto;
 }
 
-/* Below the question about a movie that was seen, when that shows too. On a wide, low screen that is further down. */
-@media (height >= 30rem) or (width < 35rem) {
-  .genre:has(.verdict:not([hidden])) + .match-spot .match-box {
-    top: 2.75rem;
-  }
-}
-
 /* On a small or a sideways phone the title of the movie below stays free only without the poster. */
 @media (height < 38rem) {
   .swipe .match-box {
@@ -122,75 +111,20 @@
   flex: none;
 }
 
-/* The question about a movie that was just marked as seen lies over the genres and the top of the next
-   card's poster, so that nothing moves and the card stays free to swipe. */
-.verdict {
-  position: absolute;
-  z-index: 6;
-  top: -0.125rem;
-  right: -0.25rem;
-  left: -0.25rem;
-  display: grid;
-  grid-template-columns: repeat(3, auto) 44px;
-  gap: 0.25rem;
-  padding: 0.5rem 0.5rem 0.375rem;
-  border: 2px solid var(--gold);
-  border-radius: 0.5rem;
-  background: var(--card);
-}
-
-.verdict-about {
-  overflow: hidden;
-  grid-column: 1 / -1;
-  padding-inline: 0.25rem;
-  font-size: 0.875rem;
-  line-height: 1.3;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.verdict .opinion {
-  border-color: var(--edge);
-  color: var(--text);
-  font-weight: 600;
-}
-
-.opinion-liked .icon,
 .action-liked .icon {
   color: var(--accent);
 }
 
-.opinion-neutral .icon {
+.action-neutral .icon {
   color: var(--seen);
 }
 
-.opinion-disliked .icon,
 .action-disliked .icon {
   color: var(--no);
 }
 
-.verdict .verdict-close {
-  border-color: var(--clear);
-}
-
-/* Without a card there is nothing that has to stay in its place, only words that have to be read. */
-.bare .verdict {
-  position: static;
-  margin: 0.5rem 0 0;
-}
-
-@media (width < 23.5rem) {
-  .verdict .opinion {
-    flex-direction: column;
-    gap: 0;
-    line-height: 1.1;
-  }
-}
-
-/* While the next card moves, its stamp says what is about to happen. */
-.swipe:has(.held) .match-spot,
-.swipe:has(.held) .verdict {
+/* While the card moves, its stamp says what is about to happen. */
+.swipe:has(.held) .match-spot {
   opacity: 0;
   pointer-events: none;
 }
@@ -227,6 +161,12 @@
 .next-card,
 .leaving {
   pointer-events: none;
+}
+
+/* A movie that gets marked as seen stays for the question, so the next one doesn't show from under it. */
+.next-card:has(+ .asks),
+.next-card:has(+ .movie-card > .stamp[data-mark='seen']) {
+  visibility: hidden;
 }
 
 .poster-card {
@@ -280,7 +220,37 @@
   font-size: 0.9375rem;
   line-height: 1.45;
   -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+/* On a small phone the poster needs the room of one line. */
+@container stage (height < 24rem) {
+  .overview {
+    -webkit-line-clamp: 4;
+  }
+}
+
+/* The guide needs the room of two, and so does the news of a match. A stage that is lower still has its own rule. */
+:where(.guide + .card-text, .match-spot:not(:empty) + .stage) .overview {
   -webkit-line-clamp: 3;
+}
+
+/* How a movie was that was just marked as seen. It takes the place of the description, right above the
+   buttons that answer it. */
+.question {
+  display: none;
+  margin-top: 0.375rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.asks .question {
+  display: block;
+}
+
+.asks .overview-box {
+  display: none;
 }
 
 .more {
@@ -629,25 +599,11 @@
   }
 
   .genre {
-    position: static;
     grid-row: 2;
     grid-column: 2;
   }
 
-  /* Beside the card there is no room for it, so it lies over the description. */
-  .verdict {
-    top: auto;
-    right: 16.5rem;
-    bottom: 0.25rem;
-    left: 1rem;
-  }
-
-  .bare .verdict {
-    position: absolute;
-    margin: 0;
-  }
-
-  /* So does the news of a match, above that. */
+  /* Beside the card there is no room for the news of a match, so it lies over the description. */
   .swipe .match-spot {
     position: absolute;
     right: 16.5rem;
@@ -660,8 +616,9 @@
     inset: auto 0 0;
   }
 
-  .genre:has(.verdict:not([hidden])) + .match-spot .match-box {
-    bottom: 5.25rem;
+  /* It would hide the question, and waits until that is answered. */
+  .match-spot:has(+ .stage .asks) {
+    visibility: hidden;
   }
 
   .stage .empty {
@@ -711,6 +668,10 @@
     min-width: 0;
     padding: 0.75rem 1rem;
     background: none;
+  }
+
+  .overview {
+    -webkit-line-clamp: 3;
   }
 
   /* The poster beside the words is too narrow for the guide, so it gets wider meanwhile. */

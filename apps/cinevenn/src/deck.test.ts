@@ -461,6 +461,26 @@ describe("the question about a movie that was seen", () => {
     expect(deck.card?.id).toBe(1);
   });
 
+  it("E1, R26: stays when an older mark is taken back at last", async () => {
+    const { deck, marks, troubles, breakApi } = await deckOf(9);
+    deck.mark("no");
+    await settle();
+    breakApi();
+    deck.undo();
+    await settle();
+    breakApi(null);
+    // The first movie still has its mark, and the page says so.
+    expect(troubles.all).toHaveLength(1);
+    deck.mark("seen");
+    expect(deck.asking?.id).toBe(2);
+    troubles.retry();
+    expect([deck.asking?.id, deck.showing?.id]).toEqual([2, 2]);
+    deck.rate("liked");
+    await settle();
+    expect([...marks]).toEqual([[2, "liked"]]);
+    expect(deck.showing?.id).toBe(1);
+  });
+
   it("E23: leaves the movie seen when only the answer can't be saved, and saves it on request", async () => {
     const { deck, marks, troubles, breakApi } = await deckOf(9);
     deck.mark("seen");

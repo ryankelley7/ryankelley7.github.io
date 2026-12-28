@@ -18,6 +18,8 @@ Later that day, before any of it was live, Ryan settled how friends find each ot
 
 After the first evening with real movies, Ryan wrote that many of them were random ones they had never heard of, and asked for movies that are relevant, related to the person's interests and highly rated. R25 says so since then.
 
+After swiping with those, Ryan asked for three more changes. The questions about taste got a neutral answer, for a movie that someone neither liked nor disliked (R24). After Seen the next movie waits until the person has said how the last one was, because it was easy to take the question to be about the next one (R26). And the card shows more of the description (R18). This changed three of the agreed acceptance tests, the ones for the arrow keys and dragging (R5), for Skip and Undo (R5, R6) and for swiping on a small phone (R18), which expected the next movie right after Seen.
+
 ## Goal
 
 Each person finds movies they will like, by swiping through a deck that follows their taste. That works alone, from the first minute. Friends are an option on top: a group finds a movie that all of them want to watch and none of them has seen.
@@ -47,10 +49,10 @@ Signing in and getting in
 On your own
 - **R23**: Everything but matching works without a friend: joining, the questions about taste, swiping, searching and the lists. No page asks for an invite link or a friend before it can be used, and what someone marks is theirs, with or without a party or a friend.
 - **R24**: Someone who has just joined is asked about their taste, in two short steps on a page of its own:
-  - First the genres they like best, any number of them. Then up to 12 well-known movies of different genres, one at a time, about two thirds from the genres they picked: "Liked it", "Disliked it" or "Haven't seen it". It says how many are left.
+  - First the genres they like best, any number of them. Then up to 12 well-known movies of different genres, one at a time, about two thirds from the genres they picked: "Disliked it", "Neutral", "Liked it" or "Haven't seen it". It says how many are left.
   - Each step can be skipped, and the whole thing too. It never stands in the way: the bar with the four pages shows, and the deck works without any answer.
   - It opens by itself until it was answered or skipped once, but only at the app's plain address or right after joining. Someone who joined before it existed gets it the same way.
-  - Liked and disliked movies are marked as such (R26). "Haven't seen it" marks nothing, so the movie can still come up in the deck.
+  - The first three are opinions on a movie they have seen (R26). "Haven't seen it" marks nothing, so the movie can still come up in the deck.
   - It can be opened again from My movies, to change the genres and to go through other movies.
 
 Marking movies
@@ -66,7 +68,7 @@ Marking movies
   - Well-known and good movies come before all others, for everyone. Well known means that at least 1,000 people have rated it at TMDB, and good means a rating of 6.5 or more. When the person has marked all of those, the other well-known ones follow, and then the rest.
   - Someone who has picked no genre and marked fewer than 5 movies gets them in the order of TMDB's popularity score, which is the same for everyone.
   - After that they are ordered by three things, and the most popular ones are a little ahead:
-    - How much the person likes their genres: the genres they picked, and their newest 100 marks that say something. A liked movie counts twice as much as one they want to watch, a neutral one not at all, one they turned down counts against its genres, and a disliked one twice as much. The newest 50 movies that they saw without giving an opinion only fill gaps. They can raise a genre a little, but never lower one the person likes, or raise one that their other marks count against. A movie with several genres counts half by their average, and half by the ones the person likes most and least.
+    - How much the person likes their genres: the genres they picked, and their newest 100 marks that say something. A liked movie counts twice as much as one they want to watch, a neutral one pulls its genres towards the middle, one they turned down counts against its genres, and a disliked one twice as much. The newest 50 movies that they saw without giving an opinion only fill gaps. They can raise a genre a little, but never lower one the person likes, or raise one that their other marks count against. A movie with several genres counts half by their average, and half by the ones the person likes most and least.
     - Whether TMDB recommends them to people who liked a movie that this person liked or wants to watch. Only well-known and good movies come from there.
     - Their rating at TMDB, which counts less than the person's taste: four points more would count as much as a genre they picked.
   - Every sixth card is one of the popular movies in any genre, the best rated first, so that the deck never narrows down to one kind. Movies whose genres the person clearly doesn't like are left out there, unless that would be most of them.
@@ -74,7 +76,9 @@ Marking movies
   - It is plain counting, done anew for each request. Nothing is trained and nobody else's marks count, except for the movies that friends want (R7).
 - **R8**: The My movies page lists the person's movies under Want, Seen and Not interested, newest mark first. Search finds any movie by title, and each result can be marked, changed or cleared there.
 - **R26**: Someone can say what they thought of a movie they have seen: "Liked it", "Neutral" or "Disliked it".
-  - The Swipe page asks right after Seen, by button, swipe or key. The movie is marked and the next card is there at once, so the question never holds anyone up. It goes with an answer, when it is closed, or with the next mark, skip or Undo.
+  - The Swipe page asks right after Seen, by button, swipe or key. The movie is marked at once, but its card stays, with the question in the place of its description. The next movie shows only after the answer or a Skip, so nobody can take the question to be about that one.
+  - The three buttons below the card are the answers then, and a swipe or an arrow key in their direction gives the same one: left "Disliked it", up "Neutral", right "Liked it". Skip goes on without an answer, and the movie is just `seen`. Undo takes the mark back, and the card stays.
+  - The question stays for someone who goes to another page and comes back.
   - Without an answer the movie is just `seen`. My movies shows the answer for each movie under Seen, where it can be given, changed and taken back. The movie keeps its place in the list then.
   - Undo right after an answer takes back the whole mark.
   - An opinion is private, like `no`: friends see that a movie was seen, never what the person thought of it.
@@ -109,7 +113,7 @@ Finding a movie
   - It holds up to 10 people, and one person can have 10 going that they started. Starting one while nobody has joined the last one opens that again, for another 24 hours.
 - **R28**: The deck of a party starts with what the others in it want, then deals movies that everyone in it is likely to enjoy. Each person's taste is worked out as in R25, and a movie counts as much as it does for the one who likes it least. The average counts a little as well, but never for a movie that somebody is unlikely to enjoy. A movie that anyone in it has seen or turned down is left out without saying so or why. What the others turned down counts in no other way, and the cards give no reason as soon as somebody else is in it. Marks made there are ordinary marks, saved to each person's own lists.
 - **R30**: When everyone in a party wants the same movie, all of them read "It's a match!" at once:
-  - Whoever swipes the party's deck or looks at its page sees it, with the movie, also when somebody else's swipe made the match. For that the page asks the API every 5 seconds, less often once nothing has happened for a while, and not at all while it is out of sight.
+  - Whoever swipes the party's deck or looks at its page sees it, with the movie, also when somebody else's swipe made the match. For that the page asks the API every 5 seconds, less often once nothing has happened for a while and the person hasn't done anything with the deck either, and not at all while it is out of sight.
   - It never ends the swiping: one tap goes on with the deck, another opens the matches. Someone who doesn't tap anything can go on swiping as well.
   - Each match is announced once. When somebody joins, the others also read what all of them want by then, because that person can have made the match before the page knew of them. Whoever joins finds those matches on the party's page.
 
@@ -118,7 +122,7 @@ Look
 - **R17**: The page credits TMDB with its logo and the sentence "This product uses the TMDB API but is not endorsed or certified by TMDB."
 - **R18**: CineVenn is made for a phone first, in Safari on an iPhone and Chrome on Android, and also works on a computer:
   - The four pages are in a bar at the bottom of the screen, within reach of a thumb and clear of the phone's own home bar.
-  - On a 375×667 screen the whole movie card and all its buttons fit without scrolling. A long description is cut short and opens with a tap.
+  - On a 375×667 screen the whole movie card and all its buttons fit without scrolling. A long description is cut short and opens with a tap. It has 5 lines, or 4 when the card is small, as on a small phone. On a phone on its side, and while the guide (R22) or the news of a match (R30) needs the room, it has 3.
   - The card follows the finger and shows which mark it is about to get. Letting go too early puts it back. Swiping it never scrolls the page, reloads it or goes back in the browser. Lists scroll as usual.
   - Fields have text of at least 16 pixels, because an iPhone zooms in on smaller ones.
   - The invite link can be sent through the phone's own share menu, where it has one. Copying always works.
@@ -222,8 +226,8 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 - An invite, for someone who has joined: the button "Connect", or "Join the party" for the link of a party.
 - Swipe: the movie is an `article` with its title as a heading. Buttons: "Want to watch", "Not interested", "Seen", "Skip", "Undo". Right arrow, left arrow and up arrow do the first three.
 - The guide on the Swipe page: a `note` named "How to swipe", with the button "Got it" and no heading or other control of its own.
-- After Seen, on the Swipe page: a `group` named "How was it?" with the buttons "Liked it", "Neutral", "Disliked it" and "Close the question".
-- Taste: buttons named after the genres, and for each movie "Liked it", "Disliked it" and "Haven't seen it".
+- After Seen, on the Swipe page: the movie's `article` says "How was it?", and the `group` of the buttons below it, usually named "This movie", has that name too. "Disliked it", "Neutral" and "Liked it" are there in the place of "Not interested", "Seen" and "Want to watch". Left arrow, up arrow and right arrow press them.
+- Taste: buttons named after the genres, and for each movie "Disliked it", "Neutral", "Liked it" and "Haven't seen it".
 - Friends: the field "Your friend's username" with the button "Send request", the buttons "Accept" and "No thanks" for each request, and the read-only field "Your invite link". The link in the bar is named "Friends", with the number of requests after it when there are any.
 - Match: a checkbox per friend, with the friend's name, the button "Start a party", and regions named "Matches" and "Almost". The page of a party has these two regions too, the link "Swipe together", or "Start swiping" while nobody else is in it, the read-only field "Link to this party", and "End party" or "Leave party".
 - The deck of a party, on the Swipe page: a link to the party with the names of the others and the number of matches, and the button "Just me", which goes back to the person's own deck.

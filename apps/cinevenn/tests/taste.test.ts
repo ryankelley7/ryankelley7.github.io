@@ -147,6 +147,24 @@ describe("the movies", () => {
     await asks(page, "Movie 02");
   });
 
+  it("R24, R26: can be neither liked nor disliked, which is an answer like the others", async () => {
+    const { nora, page } = await rating();
+    await press(page, "Neutral");
+    await asks(page, "Movie 02");
+    await press(page, "Back");
+    await asks(page, "Movie 01");
+    expect([await pressed(page, "Neutral"), await pressed(page, "Haven't seen it")]).toEqual(["true", "false"]);
+    await expect.poll(() => app.api.marksOf(nora)).toEqual({ 1: "neutral" });
+    await press(page, "That's enough");
+    // It says nothing that their movies could be picked by.
+    await reads(page, "All set");
+    // It counts as seen from now on, and My movies has the same answer.
+    await go(page, "My movies");
+    await page.locator(".chips ::-p-text(Seen)").click();
+    await reads(page, "Movie 01");
+    expect(await pressed(page, "Neutral")).toBe("true");
+  });
+
   it("R24: come to an end, and there are others to go on with", async () => {
     const { nora, page } = await rating();
     for (let left = 12; left > 0; left -= 1) {
