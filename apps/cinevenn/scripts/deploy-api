@@ -1,0 +1,54 @@
+#!/bin/bash
+# Deploys the API to Cloud Run once the site was published from a commit that holds the change, then asks
+# the live API for an answer. cloudbuild.yaml runs this in Google Cloud Build after a merge to main.
+# The site is published only after ci has passed on main (.github/workflows/deploy.yml), so the API never
+# goes live from a commit that failed there. tests/deploy-api.test.ts runs this with a made-up gcloud and curl.
+# Keep `set -euo pipefail` so any failing command fails the build.
+set -euo pipefail
+
+merged=${1:?usage: deploy-api COMMIT}
+site=https://ryankelley7.github.io
+repo=https://github.com/ryankelley7/ryankelley7.github.io.git
+region=us-east1
+
+# The published commit is often newer than the merged one, so work in a clone that can catch up with it.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git clone --quiet "$repo" "$work/repo"
+cd "$work/repo"
+
+echo "Waiting until the site is published from $merged or a later commit."
+published=
+for attempt in $(seq 60); do
+  [ "$attempt" = 1 ] || sleep 30
+  # GitHub's servers keep a copy of each address for some minutes, so ask for a new one every time.
+  answer=$(curl -fsS --max-time 20 "$site/commit.txt?$merged-$(date +%s)" || true)
+  [[ $answer =~ ^[0-9a-f]{40}$ ]] || continue
+  git fetch --quiet origin main || continue
+  if git merge-base --is-ancestor "$merged" "$answer" 2>/dev/null; then
+    published=$answer
+    break
+  fi
+done
+if [ -z "$published" ]; then
+  echo "The site wasn't published from $merged within 30 minutes, so the API stays as it was. Look at ci and deploy on main in GitHub Actions, then run the trigger again." >&2
+  exit 1
+fi
+
+echo "The site is at $published. Deploying the API from there."
+git checkout --quiet --detach "$published"
+gcloud run deploy cinevenn-api --source apps/cinevenn/api --region "$region" --quiet
+
+# Someone who isn't signed in must be turned away by the API itself, which shows that it runs.
+api=$(sed -n 's/^  api: "\(https:[^"]*\)",$/\1/p' apps/cinevenn/src/live.ts)
+[ -n "$api" ] || { echo "No address of the API found in src/live.ts." >&2; exit 1; }
+for attempt in $(seq 6); do
+  [ "$attempt" = 1 ] || sleep 10
+  answer=$(curl -sS --max-time 20 -w ' %{http_code}' "$api/api/me" || true)
+  if [[ $answer == *'"sign-in"'*' 401' ]]; then
+    echo "The live API answers."
+    exit 0
+  fi
+done
+echo "The new API is live but doesn't answer as it should. Its last answer: $answer" >&2
+exit 1
