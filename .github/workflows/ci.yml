@@ -38,10 +38,10 @@ jobs:
 
   # AI review of pull requests. Runs only after verify passes; skips drafts and forks.
   # The branch rules ask for a check named `review`, and GitHub counts a skipped one as passed. So the job
-  # has another name when it skips a draft or a fork, and the PR can't be merged until a review ran. A review
-  # skipped because `verify` failed keeps the name, but then `verify` blocks the merge.
+  # is called that only when it runs, and a PR can't be merged until a review ran. Keep this condition and
+  # the one under `if` the same.
   review:
-    name: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository) && 'review (not run)' || 'review' }}
+    name: ${{ needs.verify.result == 'success' && github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && 'review' || 'review (not run)' }}
     needs: verify
     if: >-
       github.event_name == 'pull_request' &&

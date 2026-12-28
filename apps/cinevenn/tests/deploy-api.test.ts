@@ -89,7 +89,8 @@ test("deploys nothing when the merged commit is never published", () => {
   const result = run(two, [one]);
   expect(result).toMatchObject({ status: 1, deploys: "" });
   expect(result.errors).toContain("the API stays as it was");
-});
+  // It looks 60 times, and each look starts a few programs.
+}, 60_000);
 
 test("fails when the live API doesn't answer as it should", () => {
   const [, , three = ""] = commits;
