@@ -79,7 +79,7 @@ function overlaps(a: Box, b: Box) {
 
 /** Leaflet owns the projection, land and gestures. Native buttons in its marker pane handle both
  * keyboard and pointer selection. No tile layer, default icon images or outside requests. */
-export function createMap(host: HTMLElement, onPick: (ids: string[]) => void) {
+export function createMap(host: HTMLElement, onPick: (ids: string[]) => void, focusInView: (target: HTMLElement) => void) {
   const map = leafletMap(host, {
     attributionControl: false, zoomControl: false, keyboard: false, trackResize: false,
     scrollWheelZoom: false, boxZoom: false, zoomAnimation: false, inertia: false,
@@ -247,9 +247,7 @@ export function createMap(host: HTMLElement, onPick: (ids: string[]) => void) {
     focusMarker(id: string) {
       const place = places.find((item) => item.id === id);
       if (place && !visible.has(id)) map.setView(place, map.getZoom(), { animate: false });
-      const target = visible.get(id) ?? host;
-      target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: "nearest" });
+      focusInView(visible.get(id) ?? host);
     },
   };
 }

@@ -258,7 +258,7 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
   const listEl = part("list");
   const coursesEl = part("courses");
   const mapEl = part("map");
-  const map = mountMapView(mapEl, esc, PRICE_LABELS);
+  const map = mountMapView(mapEl, esc, PRICE_LABELS, (target) => jumpTo(target, "nearest"));
   const fileInput = part<HTMLInputElement>("import-file");
   const recordOption = sortSelect.querySelector<HTMLOptionElement>('[value="record"]');
 
@@ -744,11 +744,11 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
     render();
   }
 
-  function jumpTo(target: HTMLElement): void {
+  function jumpTo(target: HTMLElement, block: ScrollLogicalPosition = "start"): void {
     // A friend's name stays pinned to the top of the window, and can wrap.
     target.style.scrollMarginTop = `calc(${part("viewing").offsetHeight}px + 1rem)`;
     target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: "start" });
+    target.scrollIntoView?.({ block });
   }
 
   async function importFile(file: File): Promise<void> {

@@ -30,6 +30,7 @@ export function mountMapView(
   root: HTMLElement,
   esc: (text: string) => string,
   priceLabels: Record<Price["from"], string>,
+  focusInView: (target: HTMLElement) => void,
 ) {
   const loading = root.querySelector<HTMLElement>('[data-part="map-loading"]')!;
   const error = root.querySelector<HTMLElement>('[data-part="map-error"]')!;
@@ -110,8 +111,9 @@ export function mountMapView(
 
   function focusPreview(details = true): void {
     const target = preview.querySelector<HTMLElement>(details ? '[data-action="map-details"]' : "h3");
-    target?.focus({ preventScroll: true });
+    // On short screens the whole preview may not fit below a friend's banner.
     preview.scrollIntoView?.({ block: "nearest" });
+    if (target) focusInView(target);
   }
 
   function pick(ids: string[]): void {
@@ -125,7 +127,7 @@ export function mountMapView(
     if (root.hidden || !geography || !error.hidden) return;
     try {
       board.hidden = false;
-      canvas ??= geography.createMap(host, pick);
+      canvas ??= geography.createMap(host, pick, focusInView);
       const { hasPosition } = geography;
       const positioned = list.filter(({ id }) => hasPosition(id));
       const absent = list.filter(({ id }) => !hasPosition(id));
@@ -212,7 +214,6 @@ export function mountMapView(
         choices = [];
         draw();
         if (id) canvas?.focusMarker(id);
-        host.querySelector(":focus")?.scrollIntoView?.({ block: "nearest" });
         break;
       }
     }
