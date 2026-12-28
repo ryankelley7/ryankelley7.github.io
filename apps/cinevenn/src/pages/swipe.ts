@@ -117,6 +117,7 @@ export function swipePage(session: Session): View {
           class: `opinion opinion-${opinion}`,
           onclick: () => {
             const movie = deck.asking;
+            watch?.awake();
             without(verdict, () => deck.rate(opinion));
             if (movie) says.textContent = `${titleOf(movie)}: ${MARK_NAMES[opinion]}`;
           },
@@ -148,7 +149,10 @@ export function swipePage(session: Session): View {
     return made;
   }
   const marks = (["no", "seen", "want"] as const).map((mark) => button(MARK_NAMES[mark], mark, ICONS[mark], () => give(mark)));
-  const undo = button("Undo", "undo", ICONS.undo, () => deck.undo());
+  const undo = button("Undo", "undo", ICONS.undo, () => {
+    watch?.awake();
+    deck.undo();
+  });
   const skip = button("Skip", "skip", ICONS.skip, () => leaveWith(null, () => deck.skip()));
 
   // --- The card ---
@@ -247,6 +251,7 @@ export function swipePage(session: Session): View {
   /** Changes the deck, and sends a copy of the old card off over the new one. */
   function leaveWith(mark: Kind | null, change: () => void): void {
     endGuide();
+    watch?.awake();
     const from = card;
     change();
     if (!from || from.isConnected || calm() || typeof from.animate !== "function") return;
