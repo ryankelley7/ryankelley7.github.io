@@ -28,6 +28,8 @@ const rows = (page: Page, name: string) => page.$$eval(`ul[aria-label="${name}"]
 /** Presses the button in the window over the page. */
 const confirm = (page: Page, name: string) => page.locator(`dialog ::-p-aria([name="${name}"][role="button"])`).click();
 const newsAsked = () => app.api.requests.filter((request) => request.endsWith("/news")).length;
+/** Waits until the page knows how the party is now. What it finds the first time it asks is on the page, and isn't told as news. */
+const follows = () => expect.poll(newsAsked, { timeout: 5_000 }).toBeGreaterThan(1);
 /** Goes to another party's page. Its name can be the same as before, so this waits until the page follows that one. */
 async function visit(page: Page, { id }: Party): Promise<void> {
   const asked = () => app.api.requests.filter((request) => request === `GET /parties/${id}/news`).length;
@@ -58,6 +60,7 @@ describe("starting one", () => {
     // The bar still says where the page belongs.
     expect(await page.$eval(".bar [aria-current]", (link) => link.textContent)).toBe("Match");
     // It shows by itself that somebody has come, and what both want already.
+    await follows();
     party?.others.add(ben);
     await calls(page, "Party with Ben");
     await find(page, "region", "Matches").wait();
@@ -459,6 +462,7 @@ describe("a match", () => {
     const party = app.api.start(olive);
     const page = await open(olive, party);
     await reads(page, "Nobody else is here yet.");
+    await follows();
     await hide(page, true);
     app.api.mark(dana, "want", 30);
     party.others.add(dana);
