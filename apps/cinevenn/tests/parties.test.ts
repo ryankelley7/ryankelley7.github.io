@@ -456,6 +456,75 @@ describe("a match", () => {
     await reads(page, "You and Ben both want to watch Movie 30.", NEWS);
   });
 
+  it("R30: comes soon again after a quiet while, whatever the person does with a movie", async () => {
+    const { olive, ben } = four();
+    const party = app.api.start(olive, ben);
+    // As in hurry, but the long wait of a quiet party never ends by itself.
+    const page = await app.open({
+      as: olive,
+      hash: `#/party/${party.id}`,
+      first: () => {
+        const { setTimeout } = window;
+        const all = window as unknown as { quiet: number };
+        all.quiet = 0;
+        window.setTimeout = ((run: TimerHandler, time = 0, ...rest: unknown[]) => (time === 30_000 ? ++all.quiet : setTimeout(run, time / 20, ...rest))) as typeof window.setTimeout;
+      },
+    });
+    await calls(page, "Party with Ben");
+    await go(page, "Swipe together");
+    await shows(page, "Movie 13");
+    // The first answer is news to this page, and starts the while anew.
+    const before = newsAsked();
+    await expect.poll(newsAsked, { timeout: 5_000 }).toBeGreaterThan(before + 1);
+    /** Lets four minutes pass, until the page asks less often. */
+    const quieten = () =>
+      page.evaluate(() => {
+        const all = window as unknown as { quiet: number };
+        const { now } = Date;
+        Date.now = () => now.call(Date) + 4 * 60_000;
+        return new Promise<void>((resolve) => {
+          const before = all.quiet;
+          const look = () => (all.quiet > before ? resolve() : requestAnimationFrame(look));
+          look();
+        });
+      });
+    for (const name of ["Not interested", "Undo", "Skip", "Seen", "Liked it", "Seen", "Skip"]) {
+      await quieten();
+      const asked = newsAsked();
+      await press(page, name);
+      // Once at once, and then as often as before.
+      await expect.poll(newsAsked, { timeout: 5_000, message: name }).toBeGreaterThan(asked + 1);
+    }
+    await quieten();
+    const asked = newsAsked();
+    await page.select(".genre select", await page.$eval(".genre select option:nth-child(2)", (option) => (option as HTMLOptionElement).value));
+    await expect.poll(newsAsked, { timeout: 5_000 }).toBeGreaterThan(asked + 1);
+  });
+
+  it("R30: doesn't ask for news once more with every swipe", async () => {
+    const { olive, ben } = four();
+    const party = app.api.start(olive, ben);
+    const page = await app.open({
+      as: olive,
+      hash: `#/party/${party.id}`,
+      // The page's own times to ask never come.
+      first: () => {
+        const { setTimeout } = window;
+        window.setTimeout = ((run: TimerHandler, time = 0, ...rest: unknown[]) => (time >= 5_000 ? 0 : setTimeout(run, time, ...rest))) as typeof window.setTimeout;
+      },
+    });
+    await calls(page, "Party with Ben");
+    await go(page, "Swipe together");
+    await shows(page, "Movie 13");
+    await page.waitForNetworkIdle({ idleTime: 200 });
+    const asked = newsAsked();
+    for (const name of ["Not interested", "Undo", "Skip", "Seen", "Liked it"]) {
+      await press(page, name);
+      await page.waitForNetworkIdle({ idleTime: 200 });
+    }
+    expect(newsAsked()).toBe(asked);
+  });
+
   it("R30: comes also when it was made before the page knew who had joined", async () => {
     const { olive, dana } = four();
     app.api.mark(olive, "want", 30);

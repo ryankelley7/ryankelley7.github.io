@@ -36,7 +36,11 @@ export function swipePage(session: Session): View {
 
   // --- The genres ---
 
-  const genre = el("select", { class: "field", id: newId("genre"), onchange: () => void deck.choose(Number(genre.value) || null) }, el("option", { value: "" }, "All genres"));
+  const genre = el("select", { class: "field", id: newId("genre"), onchange: () => pick(Number(genre.value) || null) }, el("option", { value: "" }, "All genres"));
+  function pick(id: number | null): void {
+    watch?.awake();
+    void deck.choose(id);
+  }
   function loadGenres(): void {
     session.genres().then(
       (all) => {
@@ -117,7 +121,10 @@ export function swipePage(session: Session): View {
     put(made, ICONS[look](), el("span", {}, name));
   }
   const ways = (["no", "seen", "want"] as const).map((way) => [way, button(() => give(way))] as const);
-  const undo = button(() => deck.undo());
+  const undo = button(() => {
+    watch?.awake();
+    deck.undo();
+  });
   const skip = button(() => leaveWith(null, () => (deck.asking ? deck.leaveUnsaid() : deck.skip())));
   label(undo, "undo", "Undo");
   label(skip, "skip", "Skip");
@@ -214,7 +221,7 @@ export function swipePage(session: Session): View {
       // It is missing for a moment when the person comes back to a genre.
       const name = genre.selectedOptions[0]?.textContent;
       if (error) put(stage, problem(wordsFor(error), again));
-      else if (over && deck.genre !== null && name) put(stage, el("div", { class: "card empty", role: "status" }, el("p", {}, `You have been through every ${name} movie.`), el("button", { type: "button", class: "button button-main", onclick: () => void deck.choose(null) }, "Show all genres")));
+      else if (over && deck.genre !== null && name) put(stage, el("div", { class: "card empty", role: "status" }, el("p", {}, `You have been through every ${name} movie.`), el("button", { type: "button", class: "button button-main", onclick: () => pick(null) }, "Show all genres")));
       else if (over && deck.genre === null) put(stage, el("div", { class: "card empty", role: "status" }, el("p", {}, "You have been through every movie. You can still find one by its title."), el("a", { class: "button button-main", href: "#/movies" }, "Find a movie")));
       else put(stage, loading());
     }
@@ -246,6 +253,7 @@ export function swipePage(session: Session): View {
   /** Changes the deck, and sends a copy of the old card off over the new one. */
   function leaveWith(mark: Kind | null, change: () => void): void {
     endGuide();
+    watch?.awake();
     const from = card;
     change();
     if (!from || from.isConnected || calm() || typeof from.animate !== "function") return;

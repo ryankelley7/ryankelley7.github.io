@@ -19,7 +19,9 @@ interface Hears {
 }
 
 export interface Watch {
-  /** The person has done something, so there may be news. Asks once what they have marked is saved. */
+  /** The person is there. Asks as often as usual again, and at once when it had been quiet for a while. */
+  awake(): void;
+  /** The person has done something that can make a match, so there may be news. Asks once what they have marked is saved. */
   soon(): void;
   stop(): void;
 }
@@ -68,7 +70,7 @@ export function watchParty(session: Session, id: string, { news, gone }: Hears):
       }
     }
     asking = false;
-    if (!stopped && !document.hidden) timer = setTimeout(() => void ask(), Date.now() - lively > A_WHILE ? SELDOM : OFTEN);
+    if (!stopped && !document.hidden) timer = setTimeout(() => void ask(), quiet() ? SELDOM : OFTEN);
   }
 
   async function take(now: PartyNews): Promise<void> {
@@ -91,9 +93,16 @@ export function watchParty(session: Session, id: string, { news, gone }: Hears):
     told = (await news(now, fresh, party)) === false ? "" : what;
   }
 
+  const quiet = () => Date.now() - lively > A_WHILE;
+
   document.addEventListener("visibilitychange", seen);
   void ask();
   return {
+    awake() {
+      const wasQuiet = quiet();
+      lively = Date.now();
+      if (wasQuiet) void ask();
+    },
     soon() {
       lively = Date.now();
       void saver.idle().then(ask);
