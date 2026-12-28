@@ -19,7 +19,20 @@ beforeAll(() => {
   const traps = { get: directUse, set: directUse, has: directUse, ownKeys: directUse, deleteProperty: directUse };
   vi.stubGlobal("localStorage", new Proxy({}, traps));
 });
+// Listeners a mounted page leaves on the window are removed after each test. Otherwise one "storage"
+// event re-renders the page of every earlier test too, which is slow enough to time out on CI.
+let cleanUp: (() => void)[] = [];
+beforeEach(() => {
+  const add = window.addEventListener.bind(window);
+  const spy = vi.spyOn(window, "addEventListener").mockImplementation((type: string, listener: unknown, options?: unknown) => {
+    add(type, listener as EventListener, options as boolean);
+    cleanUp.push(() => window.removeEventListener(type, listener as EventListener, options as boolean));
+  });
+  cleanUp.push(() => spy.mockRestore());
+});
 afterEach(() => {
+  for (const undo of cleanUp) undo();
+  cleanUp = [];
   expect(directUse).not.toHaveBeenCalled();
 });
 afterAll(() => {
