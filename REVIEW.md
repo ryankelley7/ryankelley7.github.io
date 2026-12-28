@@ -8,6 +8,9 @@ What failure means here: someone loses saved golf records, someone outside the g
 
 - Correctness first: behaviour that contradicts the spec, wrong results, unhandled edge cases, broken error paths, data loss. The spec is the SPEC.md of each app the PR changes (`apps/<name>/SPEC.md`). For a change outside `apps/`, it is the goal and edge cases in the PR description.
 - Security second: secrets in code or logs, injection, missing authorization checks, unsafe handling of untrusted input.
+  - When a change touches signing in, who may see what, or a setting of an outside service, take the part of a stranger who calls the services directly instead of using the page. List what the change newly lets them do, and follow each of those, step by step, to the line on the server that stops it. If no line does, that is a finding.
+  - A sentence in the spec or the PR description that says something is harmless is a claim to test, not that line. A spec that allows harm is a finding too.
+  - Report a weakness that this PR would add in full: it isn't live yet. For one that is live already, say only which file to look at, because the repo is public.
 - Weakened checks third: a test that was removed, skipped or made easier to pass, a raised budget, or a lint or type rule that was turned off. Name each one in the summary, because the PR still turns green and this is how I find out. It is also a finding unless the PR description says why it was needed. If the description names the commit where I agreed to the acceptance tests, compare every `tests/acceptance/` folder with that commit, because the diff against main shows those tests only as new.
 - Report style only when it hides a bug. At most three nits per review, each labelled as a nit.
 
