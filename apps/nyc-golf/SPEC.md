@@ -10,6 +10,8 @@ The app also answers three questions for a weekend morning: where can I play, ho
 
 This spec keeps every requirement of the first milestone (the TypeScript, phone-first port of the prototype, live since December 2026) and changes only what sign-in and sync affect.
 
+The regional map helps a golfer finish this same ranked 50. On 2026-12-27 Ryan approved a minimalist overview around NYC, with the scoreboard and List first, a direct View map shortcut and Grand Central estimates at launch. ZIP estimates are a later project.
+
 ## Requirements
 
 Course data
@@ -98,6 +100,15 @@ Course list (same features as the prototype)
 - Deleting a round asks for confirmation first. The question gives the round's date, and its score when it has one, so two rounds on one date can be told apart.
 - A tap acts on what the page shows. If a sync or another tab has already deleted that round, or changed that played mark, the page is only brought up to date, and no other round or mark is touched. What a sync reads from another tab is shown at once, before the account answers.
 - Export downloads the whole record as JSON, including entries for courses not in the list. The file is named `nyc-golf-record-YYYY-MM-DD.json` with today's local date.
+
+Regional map
+- List is the initial view. View map under the intro jumps straight to The courses, without changing sign-in, browsing or filters. List and Map beside that heading switch between two views of the same results. Keep search and Still to play easy to reach, fold secondary controls in map mode and show the active filters and sort. A count always counts courses.
+- Use the same list, including the open-course exception, sort, search, region, status, drive and rounded solo budget. A cap excludes unknown totals and reports how many. Offer Clear budget in one tap. Distinguish an empty search from finishing all 50, and offer a way back to all courses. Filtering never changes the scoreboard.
+- Show a quiet regional outline with water, a few labels and a distinct NYC origin. The map pans, supports pinch and keyboard zoom, has zoom buttons and Fit results. Fit the matches on first use and on a changed search or filter. Panning alone never filters. Retain the view across List, details, theme changes and ordinary record updates.
+- Each ranked ID has a reviewed approximate regional position and a facility, separately from scores, travel and prices. Use a white rank sign for an unplayed course and yellow with a check for played. An accessible name gives rank, course and status. Nearby signs group into circles with a course count. Tap to zoom, then choose by name if signs still overlap. A stacked sign at one facility opens a chooser directly. Only matching layouts appear. Bethpage, Crystal Springs and Mercer Oaks each have two distinct records.
+- A tap opens a compact scorecard below the map on phones or beside it with room. Show rank, name, town, access, played status and record summary, NYC weekend drive estimate, golf fee and solo trip estimate, retaining missing, older and unofficial price warnings. View details uses the existing details and editor. A clear way back returns to the selected layout. Previewing another course is separate from opening it.
+- Keep the map read-only. Use the displayed record, including a friend's, and refresh marks after record changes. Preserve the friend banner and restrictions. Map actions alone never write a record. Keep one editor and preserve half-typed values through map switches, theme and resize for the same player and open course. Restore focus and position on return. Respect existing record changes, including leaving a draft behind when switching to a friend or looking around.
+- Load the map library and geography only on demand from the app's base path. Aim for at most 150 KB compressed for those resources. Keep the style budget, both golf themes, visible credits, 44 px controls and accessible names. Support keyboard use and reduced motion. No external tile calls, GPS prompt, new persistence or private data in URLs.
 
 Phone-first layout
 - Below 768px wide, the course list shows as stacked cards. Each card shows the logo, name, town, access type, rank, drive, all-in cost, yards and slope, record summary and the played toggle.
@@ -230,6 +241,9 @@ Hosting
 
 ## Edge cases
 
+- With the current 50 and no open details, the 45, 60 and 75 minute limits give 6, 16 and 32. At 60 minutes and $150, 10 match and 3 lack prices. With only $75 selected no course matches and 17 lack prices. Clearing the cap restores all 50.
+- Search for Bethpage, choose Red, see #6, $53 golf and $84 solo, open details and return without losing search or zoom. When Black alone has been played, Still to play shows only Red at that site.
+- If a position is missing, keep that result in List and explain the gap. If the map fails to load, offer Retry and List. Empty results and a single site must still have usable controls.
 - Imported file is not JSON, is JSON but not an object, has an unknown `version`, is version 1 without a `courses` object, or contains an entry or round that fails the validator. It is rejected with a message naming the problem, and the course id where there is one. The current record is unchanged.
 - Imported file with no entries, or only entries for courses not in the list: accepted after confirmation (showing 0 played and 0 rounds), so an empty backup can be restored.
 - Prototype export entry with `played: false` and at least one round: imported as played.
@@ -288,7 +302,7 @@ Hosting
 - Checking tee times, and updating prices by itself. Most courses set new prices in March, so late March is the time to check them again.
 - Offline support or installing as an app (PWA).
 - Asking each course for permission to show its logo. If an owner objects, its logo is taken out and the tile shows initials.
-- Photos and maps of the courses.
+- Photos and maps of the courses. The regional overview above is the only exception. Hole layouts, navigation and unverified directions stay out of scope.
 
 ## Definition of done
 
@@ -301,3 +315,4 @@ Hosting
 - [ ] After the list is cut to 50, checked by Ryan: on a phone, the drive ranges look right for three familiar courses, and the saved record is unchanged.
 - [x] After the shared style merges, checked by Ryan: both themes and the switch look right on his phone and his computer. Ryan said on 2026-12-22 that it "looks good!".
 - [ ] After the golf look merges, checked by Ryan: both themes look right on a phone and a computer.
+- [ ] Manual regional map check at 320, 390, 768 and 1280 px in both themes. Check the shortcut, marker selection, shared sites, touch targets, keyboard and screen reader labels, focus return, a draft round, read-only views, failure recovery, and no new outside requests.
