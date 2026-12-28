@@ -171,7 +171,7 @@ export function createMap(host: HTMLElement, onPick: (ids: string[]) => void) {
     const dot = document.createElement("span");
     dot.className = "map-origin";
     dot.setAttribute("role", "img");
-    dot.setAttribute("aria-label", "NYC, Grand Central, starting point");
+    dot.setAttribute("aria-label", "NYC, starting point");
     if (put(dot, origin, 18, 18)) {
       for (const [x, y] of [[0, 20], [0, 26], [6, 20], [-6, 20], [0, -20], [28, 0], [-28, 0]] as const) {
         if (label("NYC", origin.add([x, y]), "map-nyc")) break;

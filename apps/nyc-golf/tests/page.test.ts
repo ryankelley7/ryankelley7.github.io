@@ -437,7 +437,9 @@ describe("regional map", () => {
     expect(await page.$eval(".map-canvas", (el) => el.getBoundingClientRect().top)).toBeLessThan(400);
     expect(await markers(page)).toEqual(all);
     expect(await page.$(".map-group")).not.toBeNull();
-    expect(await page.$(".map-origin")).not.toBeNull();
+    expect(await page.$eval(".map-origin", (el) => el.getAttribute("aria-label"))).toBe("NYC, starting point");
+    expect(await previewText(page)).toContain("Weekend drive from NYC");
+    expect(await previewText(page)).not.toMatch(/Grand Central|Saturday|Sunday|ZIP/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     const problems = await page.$$eval(".course-map button, .course-map a", (controls) => controls.flatMap((el) => {
       if (!el.checkVisibility()) return [];
@@ -520,7 +522,8 @@ describe("regional map", () => {
     expect(await page.$$("[data-action=map-course]")).toHaveLength(2);
     await page.click('[data-action=map-course][data-id="bethpage-red"]');
     const text = await previewText(page);
-    for (const word of ["#6", "Bethpage Red", "$53", "$84", "45–55 min"]) expect(text).toContain(word);
+    for (const word of ["#6", "Bethpage Red", "$53", "$84", "45–55 min", "NYC drive", "NYC resident on foot"]) expect(text).toContain(word);
+    expect(text).not.toMatch(/Grand Central|Saturday|Sunday|ZIP/);
     await page.click("[data-action=map-details]");
     expect(await page.$eval(".name[aria-expanded=true]", (el) => el.textContent)).toContain("Bethpage Red");
     await page.type("#round-notes", "Back nine");

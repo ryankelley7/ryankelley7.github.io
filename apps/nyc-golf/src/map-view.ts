@@ -101,7 +101,7 @@ export function mountMapView(
         <div><dt>Solo trip</dt><dd>${course.cost === null ? "–" : formatCost(course.cost)}</dd></div>
       </dl>
       ${label ? `<strong class="map-price-note">${label}</strong>` : ""}
-      <p class="small">Weekend morning estimates from Grand Central.${price ? ` NYC resident ${price.walk === null ? "with a cart" : "on foot"}. Solo includes tolls and gas.` : ""} Check before booking.</p>
+      <p class="small">Weekend morning estimates${price ? ` for an NYC resident ${price.walk === null ? "with a cart" : "on foot"}. Solo includes tolls and gas.` : " from NYC."} Check before booking.</p>
       <div class="preview-actions">
         <button type="button" class="button button-main" data-action="map-details" data-focus="map:details">View details</button>
         ${count > 1 ? `<button type="button" class="button" data-action="map-choices" data-focus="map:choices">${count === 2 ? "Both courses" : `All ${count} courses`}</button>` : ""}
@@ -141,7 +141,7 @@ export function mountMapView(
       const course = options.find(({ id }) => id === selected);
       const html = course ? previewHtml(course, options.length) : options.length ? chooserHtml(options) : `
         <h3>Weekend drive from NYC</h3>
-        <p class="small">Estimates from Grand Central, 8 to 10 AM. Locations are approximate.</p>
+        <p class="small">Estimates for 8 to 10 AM. Locations are approximate.</p>
         <p class="small">Choose a rank for a preview. Yellow means played. Tap a circle to zoom in or stacked signs to choose a course.</p>`;
       preview.innerHTML = html;
       const items = positioned.map(({ id, name, rank }) => ({ id, name, rank, played: entryOf(record, id).played }));
