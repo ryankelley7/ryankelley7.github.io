@@ -488,10 +488,10 @@ describe("regional map", () => {
     await page.type("#search", "Bethpage Black");
     await page.tap("[data-action=map-shortcut]");
     await page.waitForSelector(".map-marker");
-    const at = (selector: string) => page.$eval(selector, (el) => {
-      const { x, y, width, height } = el.getBoundingClientRect();
+    const at = (selector: string) => page.evaluate((found) => {
+      const { x, y, width, height } = document.querySelector(found)!.getBoundingClientRect();
       return { x: x + width / 2, y: y + height / 2 };
-    });
+    }, selector);
     const sign = await at(".map-marker");
     await page.touchscreen.touchStart(sign.x, sign.y);
     await page.touchscreen.touchMove(sign.x - 10, sign.y);
@@ -518,6 +518,32 @@ describe("regional map", () => {
     await page.browserContext().close();
   });
 
+  it("keeps the signs on the land when one of two fingers is lifted", async () => {
+    const page = await open(390);
+    await page.setViewport({ width: 390, height: 800, hasTouch: true });
+    await page.tap("[data-action=map-shortcut]");
+    await page.waitForSelector(".map-marker");
+    const { x, y } = await page.evaluate(() => document.querySelector(".map-canvas")!.getBoundingClientRect().toJSON() as DOMRect);
+    const dot = () => page.evaluate(() => document.querySelector(".map-origin")!.getBoundingClientRect().x);
+    const start = await dot();
+    const pan = await page.touchscreen.touchStart(x + 200, y + 380);
+    for (const moved of [10, 30, 50]) await pan.move(x + 200 - moved, y + 380);
+    await pan.end();
+    const first = await page.touchscreen.touchStart(x + 100, y + 380);
+    const second = await page.touchscreen.touchStart(x + 200, y + 380);
+    for (const moved of [5, 10, 15]) {
+      await first.move(x + 100 - moved, y + 380);
+      await second.move(x + 200 - moved, y + 380);
+    }
+    await second.end();
+    const held = await dot();
+    expect(held).toBeLessThan(start - 40);
+    // The last finger's lift redraws the signs where they belong, so they must have been there already.
+    await first.end();
+    expect(await dot()).toBeCloseTo(held, 0);
+    await page.browserContext().close();
+  });
+
   it("marks a shared site as played only when every matching layout has been", async () => {
     const saved = (...ids: string[]) => ({
       "nyc-golf-record-v1": JSON.stringify({ version: 1, courses: Object.fromEntries(ids.map((id) => [id, { played: true }])) }),
@@ -527,9 +553,9 @@ describe("regional map", () => {
       await page.type("#search", "Bethpage");
       await page.click("[data-action=map]");
       await page.waitForSelector(".map-site");
-      const sign = await page.$eval(".map-site", (el) => ({
-        played: el.classList.contains("map-played"),
-        fill: getComputedStyle(el.querySelector("span")!).backgroundColor,
+      const sign = await page.evaluate(() => ({
+        played: document.querySelector(".map-site")!.classList.contains("map-played"),
+        fill: getComputedStyle(document.querySelector(".map-site span")!).backgroundColor,
         pin: getComputedStyle(document.querySelector("[data-action=map]")!).backgroundColor,
       }));
       expect(sign.played).toBe(played);
@@ -549,7 +575,8 @@ describe("regional map", () => {
     expect(names).toContain("#7 The Architects Golf Club, Still to play");
     expect(names).toContain("Fit results");
     expect(names.some((name) => name.includes("Zoom in.") && name.includes("#6 Bethpage Red, Still to play"))).toBe(true);
-    const x = () => page.$eval(".map-origin", (el) => el.getBoundingClientRect().x);
+    // Showing the map redraws it once more a moment later, so find and measure the dot in one task.
+    const x = () => page.evaluate(() => document.querySelector(".map-origin")!.getBoundingClientRect().x);
     const before = await x();
     await page.focus(".map-canvas");
     await page.keyboard.press("ArrowRight");

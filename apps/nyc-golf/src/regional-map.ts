@@ -127,9 +127,18 @@ export function createMap(host: HTMLElement, onPick: (ids: string[]) => void, fo
   let touched = false;
   let waiting = false;
 
+  // Keep signs attached to the land until they are redrawn, as between pinch frames.
+  function follow() {
+    if (!view) return;
+    const scale = map.getZoomScale(map.getZoom(), view.zoom);
+    const offset = map.latLngToLayerPoint(NYC).subtract(view.origin.multiplyBy(scale));
+    DomUtil.setTransform(pane, offset, scale);
+  }
+
   function draw() {
     if (touched) {
       waiting = true;
+      follow();
       return;
     }
     const focused = document.activeElement;
@@ -216,13 +225,7 @@ export function createMap(host: HTMLElement, onPick: (ids: string[]) => void, fo
   }
 
   map.on("movestart", () => { fitted = false; });
-  // Keep signs attached to the land between pinch frames, as they are redrawn only afterwards.
-  map.on("zoom", () => {
-    if (!view) return;
-    const scale = map.getZoomScale(map.getZoom(), view.zoom);
-    const offset = map.latLngToLayerPoint(NYC).subtract(view.origin.multiplyBy(scale));
-    DomUtil.setTransform(pane, offset, scale);
-  });
+  map.on("zoom", follow);
   map.on("moveend", draw);
 
   function render() {

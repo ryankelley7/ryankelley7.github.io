@@ -306,6 +306,9 @@ describe("regional map", () => {
     await open(page);
     page.byText("button", "List").click();
     expect(notes().value).toBe("half typed");
+    page.storage.removeItem(OWNER_KEY);
+    page.app.render();
+    expect(notes().value).toBe("half typed");
     signIn("sam");
     expect(notes().value).toBe("");
   });
