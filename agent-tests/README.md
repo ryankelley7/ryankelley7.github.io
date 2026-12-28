@@ -19,7 +19,7 @@ It needs Claude Code, signed in, a full clone, Go, and `npm ci` done in `apps/ny
 ```sh
 agent-tests/run tasks                             # with the instructions of HEAD, and with none
 agent-tests/run tasks --with HEAD,main            # a change of the instructions against main
-agent-tests/run reviews --with HEAD,main          # a change of REVIEW.md against main
+agent-tests/run reviews --with HEAD,main          # a change of REVIEW.md or ci.yml against main
 agent-tests/run reviews --model claude-opus-5-6   # another model as the reviewer
 agent-tests/run --help
 ```
@@ -35,9 +35,10 @@ agent-tests/run --help
 
 ## What keeps it honest
 
-- Every session starts in a copy of the repo without history, without these tests and with a stand-in for `gh`, so it can't look up the answer or reach GitHub. For a review the copy ends at the commit under review.
+- Every session starts in a copy of the repo without history and without these tests, in a folder whose name says nothing. For a review the copy ends at the commit under review. A run that looked at the real repo doesn't count.
+- A session gets no login but Claude's, and a stand-in for `gh`, so it can't push, deploy or open a real pull request.
 - The copy has no permission rules, like the threads of a Claude Code Project, and its main is one commit behind.
-- The reviewer's prompt, tools and limits come from `ci.yml` as it is, not from a copy.
+- The reviewer's prompt, tools and limits come from the `ci.yml` of the commit you name, not from a copy.
 - The bug `unverified-address` was used to improve `REVIEW.md` on 2026-12-28, so it can't show whether `REVIEW.md` works on new bugs. The others can, until someone tunes for them.
 
 ## Adding a case

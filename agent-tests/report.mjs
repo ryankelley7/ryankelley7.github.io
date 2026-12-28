@@ -1,16 +1,17 @@
-// Turns the results of a folder into tables.
+// Turns the results in a folder into tables, with a column for each commit and model.
 import fs from "node:fs";
 import path from "node:path";
 
 const table = (head, rows) => [head, head.map(() => "---"), ...rows].map((row) => `| ${row.join(" | ")} |`).join("\n");
 const by = (list, key) => Map.groupBy(list, key);
 
-export function report(folder) {
+export function report(folder, commits) {
   const results = fs
     .readdirSync(folder)
     .map((name) => path.join(folder, name, "result.json"))
     .filter((file) => fs.existsSync(file))
-    .map((file) => JSON.parse(fs.readFileSync(file, "utf8")));
+    .map((file) => JSON.parse(fs.readFileSync(file, "utf8")))
+    .filter((one) => commits.includes(one.arm));
   const arms = [...new Set(results.map((one) => `${one.arm} · ${one.model}`))];
   const of = (list, arm) => list.filter((one) => `${one.arm} · ${one.model}` === arm && !one.failed);
   const count = (list) => `${list.filter(Boolean).length}/${list.length}`;

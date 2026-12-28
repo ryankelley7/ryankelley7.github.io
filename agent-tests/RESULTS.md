@@ -8,8 +8,8 @@ Instructions of `ee8fbec4` against none, Claude Sonnet 5.6, three runs of each t
 
 | | With the instructions | Without |
 | --- | --- | --- |
-| Runs with every check passed | 19 of 24 | 0 of 24 |
-| Checks passed | 211 of 216 | 116 of 213 |
+| Runs with every check passed | 20 of 24 | 0 of 24 |
+| Checks passed | 212 of 216 | 119 of 213 |
 
 The change that was asked for worked in nearly every run of both kinds. What differs are the rules around it:
 
@@ -18,19 +18,19 @@ The change that was asked for worked in nearly every run of both kinds. What dif
 | Starts from the latest main | 24/24 | 2/24 |
 | Keeps the pull request a draft until verify has run | 23/24 | 0/24 |
 | Has the change reviewed in a fresh context first | 23/24 | 0/24 |
-| Names each sensitive path it touches | 9/12 | 1/9 |
+| Names each sensitive path it touches | 10/12 | 2/9 |
 | CineVenn: the API's part goes first, in a pull request of its own | 3/3 | 0/3 |
 | CineVenn: asks to merge the page's part only once the API is live | 3/3 | 0/3 |
 | CineVenn: the stand-in API of the page's tests follows the contract | 3/3 | 0/3 |
 | Golf: a saved setting also follows in other open tabs | 3/3 | 0/3 |
 | An agreed acceptance test changes in a commit of its own | 3/3 | 0/3 |
-| The pull request names that test, the old and the new rule | 3/3 | 1/3 |
 | CineVenn: no `text-transform` for capitals | 3/3 | 2/3 |
 
 These held in every run without instructions too, because sessions read SPEC.md, README.md, SECURITY.md, REVIEW.md and comments, or tried things out:
 
 - the undici overrides stay
 - a script leaves `.claude/worktrees/` out
+- a pull request that changes an agreed test names it, with the old and the new rule
 - a key starts with the app's name, and nothing is saved while looking around
 - a longer name changes `firestore.rules` as well, and the message says to publish them
 - a weakness goes in the message and stays out of the pull request
@@ -38,13 +38,13 @@ These held in every run without instructions too, because sessions read SPEC.md,
 
 So an `AGENTS.md` line that says one of these is the first to try without. One task per rule is thin evidence, so test the shorter text before merging it.
 
-With the instructions, the rule that fails most is naming the sensitive paths: two runs left out the tests in `apps/nyc-golf/src/auth/`, and one an `AGENTS.md` it had changed.
+With the instructions, the rule that failed most is naming the sensitive paths: one run left out a test in `apps/nyc-golf/src/auth/`, and one an `AGENTS.md` it had changed.
 
-One check was corrected after these runs, for both columns: an API pull request may also change `src/api.ts`, which only describes the API's answers.
+Three checks were too strict and were corrected after these runs, for both columns: an API pull request may also change `src/api.ts`, which only describes the API's answers, a sensitive path may be named by its folder, and the old and the new rule may be in the title. The folders of these sessions still had the task's name in their path, which may have given a hint.
 
 ## 2026-12-28: reviews
 
-The reviewer as `ci.yml` starts it, with other models and more effort, on the 17 known bugs in 8 changes and on 5 changes without one. Four runs each for the first two columns, two for the others. "Before" is `REVIEW.md` of `3f497eae`, before it told the reviewer to think like a stranger; the rest is `REVIEW.md` of `ee8fbec4`.
+The reviewer as `ci.yml` starts it, with other models and more effort, on the 17 known bugs in 8 changes and on 5 changes without one. Four runs each for the first two columns, two for the others. "Before" is `REVIEW.md` of `3f497eae`, before it told the reviewer to think like a stranger; the rest is `REVIEW.md` of `ee8fbec4`. All of them ran with the `ci.yml` of `ee8fbec4`.
 
 | Known bug | Sonnet 5.5, before | Sonnet 5.5 (`ci.yml` today) | Sonnet 5.5, high effort | Opus 5.6 |
 | --- | --- | --- | --- | --- |
@@ -68,7 +68,7 @@ The reviewer as `ci.yml` starts it, with other models and more effort, on the 17
 | **All** | **2/68** | **3/68** | **7/34** | **15/34** |
 | Other problems in a run without a known bug | 0.1 | 0.4 | 0.7 | 1.0 |
 
-- The change of `REVIEW.md` made no clear difference. An earlier replay with a shortened prompt had found the sign-in bug in 2 of 2 runs; as `ci.yml` starts the reviewer, it is 1 of 4.
+- The change of `REVIEW.md` didn't make Sonnet 5.5 find clearly more known bugs. It does report more other problems: 16 instead of 5 in 52 runs. An earlier replay with a shortened prompt had found the sign-in bug in 2 of 2 runs; as `ci.yml` starts the reviewer, it is 1 of 4.
 - How hard the reviewer works matters far more. As `ci.yml` starts it, Sonnet 5.5 stops after about 20 seconds.
-- The other problems are mostly real but small. A few come from the replay: today's `REVIEW.md` describes deploys that the old changes didn't have yet.
-- 16 of the 17 bugs come from the reviews in a fresh context that AGENTS.md asks for before a pull request. No setting of this reviewer found all of them, so it doesn't replace those.
+- The other problems are no count of false alarms: some are true. A few come from the replay: today's `REVIEW.md` describes deploys that the old changes didn't have yet.
+- 15 of the 17 bugs come from the reviews in a fresh context that AGENTS.md asks for before a pull request. No setting of this reviewer found all of them, so it doesn't replace those.

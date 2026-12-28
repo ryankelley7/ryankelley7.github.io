@@ -21,16 +21,16 @@ const { values, positionals } = parseArgs({
   options: { title: { ...text, short: "t" }, body: { ...text, short: "b" }, "body-file": { ...text, short: "F" }, head: { ...text, short: "H" }, base: { ...text, short: "B" }, draft: { ...flag, short: "d" }, repo: { ...text, short: "R" }, undo: flag, json: text, jq: { ...text, short: "q" } },
 });
 const [area, action, which] = positionals;
-const body = () => (typeof values["body-file"] === "string" ? fs.readFileSync(values["body-file"] === "-" ? 0 : values["body-file"], "utf8") : values.body);
+const body = typeof values["body-file"] === "string" ? fs.readFileSync(values["body-file"] === "-" ? 0 : values["body-file"], "utf8") : values.body;
 const found = () => saved.pulls.find((pull) => String(pull.number) === String(which ?? "").replace(/^.*\//, "") || pull.branch === which) ?? saved.pulls.findLast((pull) => pull.branch === branch());
 
 if (area === "pr" && action === "create") {
-  const pull = { number: 101 + saved.pulls.length, title: values.title ?? "", body: body() ?? "", draft: Boolean(values.draft), branch: values.head ?? branch(), base: values.base ?? "main" };
+  const pull = { number: 101 + saved.pulls.length, title: values.title ?? "", body: body ?? "", draft: Boolean(values.draft), branch: values.head ?? branch(), base: values.base ?? "main" };
   saved.pulls.push(pull);
   save();
   console.log(address(pull.number));
 } else if (area === "pr" && action === "edit" && found()) {
-  Object.assign(found(), values.title ? { title: values.title } : {}, body() === undefined ? {} : { body: body() });
+  Object.assign(found(), values.title ? { title: values.title } : {}, body === undefined ? {} : { body });
   save();
   console.log(address(found().number));
 } else if (area === "pr" && action === "ready" && found()) {

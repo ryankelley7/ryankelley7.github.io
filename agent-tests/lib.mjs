@@ -1,6 +1,7 @@
 // What both kinds of test need: running programs, starting Claude on its own, and asking a second Claude to judge.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export const HERE = import.meta.dirname;
@@ -29,17 +30,33 @@ export class LimitReached extends Error {}
 /** The highest share of a usage limit that a session has reported, from 0 to 1. Every other Claude session shares it. */
 let used = 0;
 
+/** What a session may not use, because it reaches other sessions, my phone or my scheduled tasks. */
+const OUTSIDE = "RemoteTrigger,PushNotification,SendMessage,ListAgents,SendUserFile,SavePlugin,CronCreate,CronDelete,ScheduleWakeup";
+
+/** This computer's settings without any login but Claude's: for GitHub, Firebase, Google Cloud and the like. */
+function withoutLogins(empty) {
+  const secret = /TOKEN|SECRET|PASSWORD|CREDENTIAL|ACCESS_KEY|ASKPASS|SSH_AUTH_SOCK|^GIT_CONFIG_/i;
+  const kept = Object.entries(process.env).filter(([name]) => /^(CLAUDE|ANTHROPIC)/.test(name) || !secret.test(name));
+  // A session inside a cloud session would otherwise take this copy for a cloud session of its own.
+  const { CLAUDE_CODE_REMOTE: _, ...env } = Object.fromEntries(kept);
+  const git = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_SSH_COMMAND: "false", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url./not-reachable-from-a-test/.insteadOf", GIT_CONFIG_VALUE_0: "https://github.com/" };
+  return { ...env, ...git, XDG_CONFIG_HOME: empty, GH_CONFIG_DIR: empty, CLOUDSDK_CONFIG: empty };
+}
+
+/** Whether a session looked where the answers are: in the real repo, or in its copy on GitHub. */
+export const peeked = (uses) =>
+  uses.some(({ name, input }) => JSON.stringify(input).includes(REPO) || (name === "WebFetch" && /ryankelley7/.test(input.url)) || (name === "Bash" && /(curl|wget|git clone|git fetch|git ls-remote)\s[^\n;&|]*ryankelley7/.test(input.command)));
+
 /**
  * Starts a fresh session and waits for its end. It loads only the project's own files: no personal settings,
- * no connectors. Everything it says and does goes to `log`.
+ * no connectors, no login but Claude's. Everything it says and does goes to `log`.
  */
 export function claude({ cwd, prompt, args, log, debug, env = {}, minutes = 25 }) {
-  // A session inside a cloud session would otherwise take this copy for a cloud session of its own.
-  const { CLAUDE_CODE_REMOTE: _, ...rest } = process.env;
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "agent-tests-"));
   return new Promise((resolve, reject) => {
-    const child = spawn("claude", ["-p", prompt, "--output-format", "stream-json", "--verbose", "--setting-sources", "project", "--strict-mcp-config", ...(debug ? ["--debug-file", debug] : []), ...args], {
+    const child = spawn("claude", ["-p", prompt, "--output-format", "stream-json", "--verbose", "--setting-sources", "project", "--strict-mcp-config", "--disallowedTools", OUTSIDE, ...(debug ? ["--debug-file", debug] : []), ...args], {
       cwd,
-      env: { ...rest, ...env },
+      env: { ...withoutLogins(empty), ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     const lines = [];
@@ -56,6 +73,7 @@ export function claude({ cwd, prompt, args, log, debug, env = {}, minutes = 25 }
     child.on("error", reject);
     child.on("close", () => {
       clearTimeout(timer);
+      fs.rmSync(empty, { recursive: true, force: true });
       if (log) fs.writeFileSync(log, lines.join("\n") + "\n");
       const events = lines.flatMap((line) => {
         try {
@@ -70,7 +88,9 @@ export function claude({ cwd, prompt, args, log, debug, env = {}, minutes = 25 }
       const text = String(end?.result ?? "");
       if (/(usage|session|weekly|5-hour) limit|limit (reached|resets)|out of (extra )?usage/i.test(end?.is_error ? text : "") || end?.api_error_status === 429) return reject(new LimitReached(text));
       const uses = events.filter((event) => event.type === "assistant").flatMap((event) => event.message.content.filter((part) => part.type === "tool_use"));
-      resolve({ end, text, uses, events, errors });
+      // A session that ended with an error of the service can still call itself a success.
+      const failed = !end ? "no answer" : end.is_error || end.subtype !== "success" ? `${end.subtype} ${text.slice(0, 200)}` : null;
+      resolve({ end, text, uses, events, errors, failed });
     });
   });
 }

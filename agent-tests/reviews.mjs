@@ -1,8 +1,8 @@
-// Runs the pull request reviewer of ci.yml again on old changes of this repo: the same prompt, model, tools
-// and limits, read from ci.yml, with the REVIEW.md of your choice.
+// Runs the pull request reviewer again on old changes of this repo: with the prompt, model, tools and limits
+// in ci.yml and the REVIEW.md of the commit you choose.
 import fs from "node:fs";
 import path from "node:path";
-import { claude, git, HERE, judge, REPO } from "./lib.mjs";
+import { claude, git, HERE, judge, peeked, REPO } from "./lib.mjs";
 
 /**
  * `bugs` are what was wrong at `head` and was found later. A case without any is a change in which nothing was
@@ -112,7 +112,7 @@ function block(step, key) {
 }
 
 export function reviewer(facts) {
-  const ci = fs.readFileSync(path.join(REPO, ".github/workflows/ci.yml"), "utf8");
+  const ci = git(REPO, "show", `${facts.from}:.github/workflows/ci.yml`);
   const step = ci.slice(ci.indexOf("- name: Review\n"));
   const values = {
     "github.event.pull_request.number": facts.number,
@@ -139,7 +139,7 @@ const VERDICT = {
   required: ["known", "others"],
 };
 
-export async function runReview(one, brief, { model, effort, dir }) {
+export async function runReview(one, from, { model, effort, dir }) {
   const repo = path.join(dir, "repo");
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(repo, { recursive: true });
@@ -154,18 +154,21 @@ export async function runReview(one, brief, { model, effort, dir }) {
     number: 1,
     range: `${base}...${head}`,
     description: fs.readFileSync(path.join(HERE, "reviews", `${one.name}.md`), "utf8"),
-    brief: git(REPO, "show", `${brief}:REVIEW.md`),
+    brief: git(REPO, "show", `${from}:REVIEW.md`),
+    from,
   });
   const posted = path.join(dir, "findings.jsonl");
   const server = { mcpServers: { github_inline_comment: { command: process.execPath, args: [path.join(HERE, "findings-server.mjs"), posted] } } };
   const own = [...args.map((arg, index) => (model && args[index - 1] === "--model" ? model : arg)), ...(effort ? ["--effort", effort] : [])];
   const started = Date.now();
-  const { end, uses } = await claude({ cwd: repo, prompt, args: [...own, "--mcp-config", JSON.stringify(server)], log: path.join(dir, "session.jsonl") });
+  const { end, uses, failed } = await claude({ cwd: repo, prompt, args: [...own, "--mcp-config", JSON.stringify(server)], log: path.join(dir, "session.jsonl") });
   const findings = fs.existsSync(posted) ? fs.readFileSync(posted, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
   const said = end?.structured_output;
   const result = { case: one.name, minutes: (Date.now() - started) / 60_000, turns: end?.num_turns, ended: end?.subtype, findings, ...said, calls: uses.length };
   fs.rmSync(repo, { recursive: true, force: true });
-  if (!said?.reviewed) return { ...result, failed: true };
+  if (failed) return { ...result, failed: true, ended: failed };
+  if (peeked(uses)) return { ...result, failed: true, ended: "looked at the real repo" };
+  if (!said?.reviewed) return { ...result, failed: true, ended: "could not review" };
   const bugs = Object.entries(one.bugs).map(([id, text]) => `- ${id}: ${text}`).join("\n") || "(none)";
   const verdict = await judge(
     `A code reviewer reported on a change. Two questions:
