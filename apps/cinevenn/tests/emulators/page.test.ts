@@ -57,7 +57,9 @@ it("R2, R24 to R30: takes someone from signing up alone to a match in a party, a
   expect(first).not.toBe(liked);
   await press(olive, "Seen");
   await reads(olive, "How was it?");
+  expect(await card(olive)).toBe(first);
   await press(olive, "Neutral");
+  await olive.waitForFunction((first) => document.querySelector("article h2")?.textContent !== first, {}, first);
   await reads(olive, "Comedy", "article");
   const wanted = await card(olive);
   await press(olive, "Want to watch");

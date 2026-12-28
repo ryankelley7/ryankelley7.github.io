@@ -357,6 +357,7 @@ describe("a friend", () => {
     release();
     await find(page, "button", "Both seen 2").wait();
     await go(page, "Swipe");
+    await press(page, "Skip");
     app.api.break("PUT /marks", DOWN);
     await press(page, "Seen");
     await reads(page, "“Movie 04” could not be marked", '[role="alert"]');
@@ -558,9 +559,9 @@ describe("an answer that comes late", () => {
     await page.waitForNetworkIdle({ idleTime: 100 });
     expect(await page.evaluate(() => [location.hash, document.title])).toEqual(["#/swipe", "Swipe – CineVenn"]);
     expect(await textOf(page, "article h2")).toBe("Movie 01");
-    await press(page, "Seen");
+    await press(page, "Not interested");
     await shows(page, olive.friends.has("cleo") ? "Movie 09" : "Movie 02");
-    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen" });
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "no" });
   });
 });
 

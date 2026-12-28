@@ -46,7 +46,7 @@ const TOGETHER = 8;
 
 /** The movies to swipe through. It knows what to show, and nothing about how the page shows it. */
 export class Deck {
-  /** The movies to come. The first one is showing. */
+  /** The movies to come. The first one is showing, unless the page still asks about the one before. */
   cards: Card[] = [];
   genre: number | null = null;
   /** The party that the movies are for, or null when they are for the person alone. */
@@ -97,12 +97,17 @@ export class Deck {
     return this.cards[0] ?? null;
   }
 
+  /** The movie that the page shows. One that was just marked as seen stays there until the person has said how it was. */
+  get showing(): Card | null {
+    return this.asking ?? this.card;
+  }
+
   get canUndo(): boolean {
     return this.last !== null;
   }
 
   /** The movie that was marked as seen last, until the person says what they thought of it or does something else. */
-  get asking(): Movie | null {
+  get asking(): Card | null {
     return this.last && this.last === this.question ? this.last.movie : null;
   }
 
@@ -339,8 +344,8 @@ export class Deck {
   private takeBack(step: Step): void {
     const { movie, mark } = step;
     if (this.last === step) this.last = null;
-    // When it can't be taken back, it is no news any more.
-    this.question = null;
+    // When it can't be taken back, it is no news any more. The question about another movie stays.
+    if (this.question === step) this.question = null;
     this.remove(movie.id);
     this.skipped.delete(movie.id);
     if (!mark && !this.earlier.has(movie.id)) this.skips.remove(movie.id);
