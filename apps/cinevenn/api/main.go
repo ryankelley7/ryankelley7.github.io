@@ -45,7 +45,7 @@ func run() error {
 	store := newStore(db)
 	library := newLibrary(newTMDB(settings.tmdbURL, settings.tmdbToken), movieShelf{store}, time.Now)
 	go library.keepTidy(ctx)
-	api := &server{settings: settings, auth: tokens, store: store, library: library, pace: newPace(time.Now)}
+	api := &server{settings: settings, auth: tokens, accounts: newAccounts(settings.authURL, settings.authKey), store: store, library: library, pace: newPace(time.Now)}
 	web := &http.Server{
 		Addr:              ":" + settings.port,
 		Handler:           api.handler(),

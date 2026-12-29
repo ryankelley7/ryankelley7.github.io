@@ -186,6 +186,31 @@ it("E9: goes on in the tab where the sign-in expired, also when the account's si
   expect(await textOf(page)).not.toContain("Sign in again");
 });
 
+/** What Firebase itself answers, to this person or to the project's owner. */
+async function firebase<T = object>(method: string, body: object, owner = false): Promise<T> {
+  const headers = { "content-type": "application/json", ...(owner ? { authorization: "Bearer owner" } : {}) };
+  const answer = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:${method}?key=demo`, { method: "POST", headers, body: JSON.stringify(body) });
+  if (!answer.ok) throw new Error(`accounts:${method} answered ${answer.status}: ${await answer.text()}`);
+  return (await answer.json()) as T;
+}
+const claimsOf = (token: string) => JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as { sub: string; email: string };
+/** Makes this account an hour old. */
+const setMade = (localId: string) => firebase("update", { localId, createdAt: String(Date.now() - 3_600_000) }, true);
+const MALLORY = "mallory@example.com";
+/** Links the Google account of MALLORY to this person's account. */
+async function linkMallory(idToken: string): Promise<void> {
+  const google = JSON.stringify({ sub: MALLORY, email: MALLORY, email_verified: true });
+  await firebase("signInWithIdp", { idToken, postBody: new URLSearchParams({ id_token: google, providerId: "google.com" }).toString(), requestUri: "http://localhost" });
+  expect(claimsOf(await googleToken(MALLORY)).sub).toBe(claimsOf(idToken).sub);
+}
+/** Makes an account for this address an hour ago, with a name and the Google account of MALLORY. */
+async function accountFromBefore(email: string): Promise<void> {
+  const idToken = await unverifiedToken(email);
+  await linkMallory(idToken);
+  await firebase("update", { idToken, displayName: "Somebody's joke" });
+  await setMade(claimsOf(idToken).sub);
+}
+
 // Anyone can make an account with a password for any address, by asking Firebase itself.
 it("R2, E20: lets nobody in with an address that isn't verified, not even with an invite", async () => {
   const olive = await joinOwner();
@@ -198,35 +223,78 @@ it("R2, E20: lets nobody in with an address that isn't verified, not even with a
   ] as const) {
     expect(await call(api, claimed, method, path, body)).toMatchObject(refused);
   }
-  // The address's owner gets the same Firebase account. What the other person still has opens nothing.
+  // The address's owner starts with an account of their own. What the other person still has opens nothing.
+  await setMade(claimsOf(claimed).sub);
+  expect(await call(api, await googleToken("ben@example.com"), "GET", "/me")).toMatchObject({ status: 401, body: { error: "sign-in" } });
   const ben = await joinAs(current, "ben@example.com", "Ben", olive);
   expect(ben.me.friends.map(({ name }) => name)).toEqual(["Olive"]);
-  for (const path of ["/me", "/marks", `/friends/${olive.id}`]) expect(await call(api, claimed, "GET", path)).toMatchObject(refused);
+  for (const path of ["/me", "/marks", `/friends/${olive.id}`]) expect(await call(api, claimed, "GET", path)).toMatchObject({ status: 401, body: { error: "sign-in" } });
 });
 
-it("E20, R3: drops the Google account and the name that someone else gave the account, before its owner joins", async () => {
+it("E20, R3: asks someone new to sign in again when their sign-in didn't make their account, and starts afresh with their invite", async () => {
   const olive = await joinOwner();
-  // What signing in with that Google account leads to.
-  const others = async () => JSON.parse(Buffer.from((await googleToken("mallory@example.com")).split(".")[1] ?? "", "base64url").toString()) as { email: string };
-  const idToken = await unverifiedToken("ben@example.com");
-  const google = JSON.stringify({ sub: "mallory@example.com", email: "mallory@example.com", email_verified: true });
-  const changes = {
-    signInWithIdp: { idToken, postBody: new URLSearchParams({ id_token: google, providerId: "google.com" }).toString(), requestUri: "http://localhost" },
-    update: { idToken, displayName: "Somebody's joke" },
-  };
-  for (const [method, body] of Object.entries(changes)) {
-    const answer = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:${method}?key=demo`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    expect(answer.status).toBe(200);
-  }
-  expect((await others()).email).toBe("ben@example.com");
-
+  await accountFromBefore("ben@example.com");
   const phone = await newBrowser();
   const page = await openIn(phone, await askFor(await openIn(phone, invited(olive)), "ben@example.com"));
-  await reads(page, "Olive invited you");
-  await expect.poll(async () => (await others()).email).toBe("mallory@example.com");
-  expect(await find(page, "textbox", "Your name").map((field) => (field as HTMLInputElement).value).wait()).toBe("");
-  await type(page, "Your name", "Ben");
-  await press(page, "Join CineVenn");
-  await reads(page, "Which genres do you like?");
-  expect(await call<Me>(api, await googleToken("mallory@example.com"), "GET", "/me")).toMatchObject({ status: 403, body: { error: "invite-needed" } });
+  await reads(page, "Sign in once more to go on.");
+  const again = await openIn(phone, await askFor(page, "ben@example.com"));
+  await reads(again, "Olive invited you");
+  expect(await find(again, "textbox", "Your name").map((field) => (field as HTMLInputElement).value).wait()).toBe("");
+  await type(again, "Your name", "Ben");
+  await press(again, "Join CineVenn");
+  await reads(again, "Which genres do you like?");
+  expect(claimsOf(await googleToken(MALLORY)).email).toBe(MALLORY);
+  expect(await call(api, await googleToken(MALLORY), "GET", "/me")).toMatchObject({ status: 403, body: { error: "invite-needed" } });
+});
+
+it.each([
+  ["GET", "/me"],
+  ["POST", "/me"],
+])("E20: removes an account from before at %s %s", async (method, path) => {
+  const olive = await joinOwner();
+  await accountFromBefore("ben@example.com");
+  const link = new URL(await askFor(await openIn(await newBrowser(), ""), "ben@example.com"));
+  const { idToken } = await firebase<{ idToken: string }>("signInWithEmailLink", { email: "ben@example.com", oobCode: link.searchParams.get("oobCode") });
+  const other = await googleToken(MALLORY);
+  expect(claimsOf(other).sub).toBe(claimsOf(idToken).sub);
+  const body = method === "POST" ? { name: "Ben", invite: olive.me.invite } : undefined;
+  // The second one still holds a token of an account that is gone.
+  for (const token of [other, idToken]) expect(await call(api, token, method, path, body)).toMatchObject({ status: 401, body: { error: "sign-in" } });
+  expect(claimsOf(await googleToken(MALLORY)).email).toBe(MALLORY);
+  const ben = await joinAs(current, "ben@example.com", "Ben", olive);
+  expect(ben.id).not.toBe(claimsOf(idToken).sub);
+  // Someone who has joined keeps their account, however old it is by then.
+  await setMade(ben.id);
+  expect(await call<Me>(api, await googleToken("ben@example.com"), "GET", "/me")).toMatchObject({ status: 200, body: { id: ben.id } });
+});
+
+it("E20: takes the page's word that an account isn't new, however new it seems, but only from someone new", async () => {
+  const token = await googleToken("ben@example.com");
+  expect(await call(api, token, "GET", "/me")).toMatchObject({ status: 403, body: { error: "invite-needed" } });
+  expect(await call(api, token, "GET", "/me?account=old")).toMatchObject({ status: 401, body: { error: "sign-in" } });
+  const ben = await joinAs(current, "ben@example.com", "Ben");
+  expect(ben.id).not.toBe(claimsOf(token).sub);
+  expect(await ben.request<Me>("GET", "/me?account=old")).toMatchObject({ status: 200, body: { id: ben.id } });
+  expect(await ben.request<Me>("GET", "/me")).toMatchObject({ status: 200, body: { id: ben.id } });
+
+  // The page says so when a link leads to an account that was there. By its times alone this one is new.
+  await googleToken("cleo@example.com");
+  const phone = await newBrowser();
+  const link = await askFor(await openIn(phone, ""), "cleo@example.com");
+  const { sub } = claimsOf(await googleToken("cleo@example.com"));
+  await firebase("update", { localId: sub, createdAt: String(Date.now() + 60_000) }, true);
+  await reads(await openIn(phone, link), "Sign in once more to go on.");
+  expect(claimsOf(await googleToken("cleo@example.com")).sub).not.toBe(sub);
+});
+
+it("E20: drops a Google account of another address when a link signs somebody in", async () => {
+  const ben = await joinAs(current, "ben@example.com", "Ben");
+  // Google's own provider holds one account at a time.
+  await firebase("update", { idToken: ben.token, deleteProvider: ["google.com"] });
+  await linkMallory(ben.token);
+  const phone = await newBrowser();
+  const page = await openIn(phone, await askFor(await openIn(phone, "#/friends"), "ben@example.com"));
+  await go(page, "Friends");
+  await reads(page, "Your friends see you as Ben.");
+  await expect.poll(async () => claimsOf(await googleToken(MALLORY)).email).toBe(MALLORY);
 });

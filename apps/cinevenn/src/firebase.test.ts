@@ -9,6 +9,9 @@ vi.mock("firebase/app", async (original) => ({ ...(await original<object>()), in
 vi.mock("firebase/auth", async (original) => ({
   ...(await original<object>()),
   initializeAuth: vi.fn(() => ({ authStateReady: async () => undefined, currentUser: null })),
+  deleteUser: vi.fn(async () => undefined),
+  getAdditionalUserInfo: vi.fn(),
+  onAuthStateChanged: vi.fn(),
   sendSignInLinkToEmail: vi.fn(),
   signInWithEmailLink: vi.fn(),
   signInWithPopup: vi.fn(),
@@ -74,6 +77,29 @@ it("R2: takes nobody whose address isn't verified, and asks for a link in place 
   expect(auth.signOut).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["has just made", true, 1],
+  ["knew already", false, 0],
+])("E20: leaves the link to make the account when Google doesn't verify an address, and removes only one that it %s", async (_, isNewUser, removed) => {
+  const user = { ...BEN, emailVerified: false };
+  vi.mocked(auth.signInWithPopup).mockImplementation(async () => {
+    firebase().currentUser = user;
+    return {} as auth.UserCredential;
+  });
+  vi.mocked(auth.getAdditionalUserInfo).mockReturnValue({ isNewUser, profile: null, providerId: "google.com" });
+  await expect(signIn.signIn()).rejects.toMatchObject({ problem: "use-link" });
+  expect(vi.mocked(auth.deleteUser).mock.calls).toEqual(Array(removed).fill([user]));
+  // They are signed out also when it can't be removed.
+  fails(auth.deleteUser, "auth/network-request-failed");
+  await expect(signIn.signIn()).rejects.toMatchObject({ problem: "use-link" });
+  expect(auth.signOut).toHaveBeenCalledTimes(2);
+  // One with an address that is verified stays.
+  vi.mocked(auth.deleteUser).mockClear();
+  user.emailVerified = true;
+  await signIn.signIn();
+  expect(auth.deleteUser).not.toHaveBeenCalled();
+});
+
 it("R3, E20: takes only the name on the person's own Google account", () => {
   firebase().currentUser = BEN;
   expect(signIn.person).toEqual({ uid: "ben", name: "Ben", email: "ben@example.com" });
@@ -101,4 +127,38 @@ it("E20: a link unlinks the accounts of other addresses, and signs nobody in whe
   fails(auth.unlink, "auth/network-request-failed");
   await expect(open()).rejects.toMatchObject({ problem: "offline" });
   expect(auth.signOut).toHaveBeenCalledOnce();
+});
+
+it("E20: says after a link whether Firebase knew the account, and tells of the sign-in only once all is done", async () => {
+  const heard: (object | null)[] = [];
+  let changed = (): void => undefined;
+  vi.mocked(auth.onAuthStateChanged).mockImplementation((_, listener) => {
+    changed = listener as () => void;
+    return () => undefined;
+  });
+  signIn.onChange(() => heard.push(signIn.person));
+  const claimed = { ...BEN, providerData: [way("password", "ben@example.com"), way("google.com", "someone@example.com")] };
+  const open = async (isNewUser: boolean) => {
+    vi.mocked(auth.signInWithEmailLink).mockImplementationOnce(async () => {
+      firebase().currentUser = claimed;
+      changed();
+      return { user: claimed } as unknown as auth.UserCredential;
+    });
+    vi.mocked(auth.getAdditionalUserInfo).mockReturnValueOnce({ isNewUser, profile: null, providerId: null });
+    vi.mocked(auth.unlink).mockImplementationOnce(async (user) => {
+      expect(heard).toEqual([]);
+      return user;
+    });
+    await signIn.openLink("ben@example.com", "https://site.test/");
+    return heard.splice(0);
+  };
+  const ben = { uid: "ben", name: "", email: "ben@example.com" };
+  expect(await open(false)).toEqual([{ ...ben, old: true }]);
+  expect(await open(true)).toEqual([ben]);
+  // It goes on listening, also after a link that failed.
+  fails(auth.signInWithEmailLink, "auth/invalid-action-code");
+  await expect(signIn.openLink("ben@example.com", "https://site.test/")).rejects.toMatchObject({ problem: "dead-link" });
+  expect(heard).toEqual([]);
+  changed();
+  expect(heard).toEqual([ben]);
 });

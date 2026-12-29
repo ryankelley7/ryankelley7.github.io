@@ -366,7 +366,7 @@ describe("the question after Seen", () => {
     await press(page, "Skip");
     await shows(page, "Movie 02");
     await isOver(page);
-    expect(app.api.marksOf(olive)).toEqual({ 1: "seen" });
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "seen" });
     // Undo still takes the mark back.
     await press(page, "Undo");
     await shows(page, "Movie 01");
@@ -520,7 +520,7 @@ describe("a mark that can't be saved", () => {
     app.api.mend();
     await press(page, "Try again");
     await page.waitForFunction(() => !document.querySelector('[role="alert"]'));
-    expect(app.api.marksOf(olive)).toEqual({ 1: "want" });
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "want" });
     await go(page, "Swipe");
     await shows(page, "Movie 02");
   });

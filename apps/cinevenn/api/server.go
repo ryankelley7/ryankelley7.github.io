@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"firebase.google.com/go/v4/auth"
 )
@@ -50,14 +53,19 @@ var (
 
 type server struct {
 	settings
-	auth    *auth.Client
-	store   *store
-	library *library
-	pace    *pace
+	auth     *auth.Client
+	accounts *accounts
+	store    *store
+	library  *library
+	pace     *pace
 }
 
 // account is who sent a request, as their verified ID token says. Their email address is verified too.
-type account struct{ uid string }
+type account struct {
+	uid   string
+	token string
+	since time.Time // when they signed in
+}
 
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
@@ -134,11 +142,31 @@ func (s *server) signedIn(next func(http.ResponseWriter, *http.Request, account)
 func (s *server) joined(next func(http.ResponseWriter, *http.Request, person) error) http.HandlerFunc {
 	return s.signedIn(func(w http.ResponseWriter, r *http.Request, who account) error {
 		me, err := s.store.person(r.Context(), who.uid)
+		if err == errInviteNeeded {
+			// The page asks for a name next, so this is the time to say that they have to sign in again.
+			err = cmp.Or(s.startsAfresh(r.Context(), who, r.URL.Query().Get("account") == "old"), err)
+		}
 		if err != nil {
 			return err
 		}
 		return next(w, r, me)
 	})
+}
+
+// startsAfresh lets someone new go on only with an account that this sign-in of theirs has made (E20 in
+// SPEC.md). It removes any other one, which holds nothing of CineVenn's yet, and returns errSignIn: signing
+// in again makes a new one. The page can say that the account is old, because Firebase told it so.
+func (s *server) startsAfresh(ctx context.Context, who account, old bool) error {
+	if !old {
+		if isNew, err := s.accounts.isNew(ctx, who); isNew || err != nil {
+			return err
+		}
+	}
+	// They may have joined meanwhile, in another browser.
+	if _, err := s.store.person(ctx, who.uid); err != errInviteNeeded {
+		return err
+	}
+	return cmp.Or(s.accounts.remove(ctx, who), error(errSignIn))
 }
 
 func (s *server) whoIs(r *http.Request) (account, error) {
@@ -159,7 +187,7 @@ func (s *server) whoIs(r *http.Request) (account, error) {
 	if checked, _ := verified.Claims["email_verified"].(bool); !checked {
 		return account{}, errInviteNeeded
 	}
-	return account{verified.UID}, nil
+	return account{verified.UID, token, time.Unix(verified.AuthTime, 0)}, nil
 }
 
 // refuse sends the error's code. An error without one is this server's own, so only the log says what it is.

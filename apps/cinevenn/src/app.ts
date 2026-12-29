@@ -239,7 +239,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     for (const dialog of app.querySelectorAll("dialog")) dialog.close();
     focused = document.activeElement;
     const title = el("h1", { tabindex: -1 }, "Sign in again");
-    put(gate, plain(title, el("p", {}, "Your sign-in has expired. Sign in again to go on where you were."), control(who?.email)));
+    put(gate, plain(title, el("p", {}, session ? "Your sign-in has expired. Sign in again to go on where you were." : "Sign in once more to go on."), control(who?.email)));
     gate.hidden = false;
     app.hidden = true;
     bar.hidden = true;
@@ -305,7 +305,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     api = connect();
     show("plain", "", plain(loading()));
     try {
-      const me = await api<Me>("GET", "/me");
+      const me = await api<Me>("GET", who?.old ? "/me?account=old" : "/me");
       if (!over()) begin(me);
     } catch (error) {
       if (over()) return;
