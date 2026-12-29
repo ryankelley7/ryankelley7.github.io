@@ -99,8 +99,8 @@ export function startApp(main: HTMLElement, env: Env): void {
   let link: string | null = null;
   /** Whether the page is signing in with it, or asks for the address it was sent to. */
   let finishing = false;
-  /** Whether somebody has signed in on this page. Otherwise the browser remembers them from before. */
-  let hasSignedIn = false;
+  /** The id of whoever signed in on this page last. Anyone else is here from before, or from another tab. */
+  let mine: string | undefined;
   /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
   let turn = 0;
   /** Goes up whenever a try to let the person in begins or is over, so that its late answers can be told apart. */
@@ -161,8 +161,8 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   /** Goes on after a sign-in on this page. */
   function signedIn(): void {
-    hasSignedIn = true;
     follow();
+    mine = who?.uid;
   }
 
   /** Forgets everything about whoever was signed in before. */
@@ -186,7 +186,6 @@ export function startApp(main: HTMLElement, env: Env): void {
     // It stays when it is showing already, with whatever was typed into it.
     if (!who && welcomed?.isConnected) return;
     who = null;
-    hasSignedIn = false;
     startOver();
     welcomed = welcomePage({ invited: readRoute(location.hash).page === "invite", control: control(email, trouble) });
     show("welcome", "", welcomed);
@@ -224,6 +223,8 @@ export function startApp(main: HTMLElement, env: Env): void {
   /** Goes on without the link. */
   function giveUp(trouble = "", email = ""): void {
     dropLink();
+    // Nobody is signed in, so no sign-in can be said to have expired.
+    remember(false);
     welcome(trouble, email);
   }
 
@@ -278,14 +279,15 @@ export function startApp(main: HTMLElement, env: Env): void {
   async function expired(refused: boolean): Promise<void> {
     // Someone new needs an account that this sign-in makes (E20 in SPEC.md). Right after Google's window it can
     // be made without asking them for anything. Whoever isn't signed in any more has to do that themselves.
-    const cleared = refused && hasSignedIn && !session;
+    const isMine = mine === who?.uid;
+    const cleared = refused && isMine && !session;
     if (!session && signIn?.person && (await signIn.again())) return follow(cleared);
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
       askAgain(cleared);
       // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab. A tab that only
       // follows another one leaves that to it, because the other one may be signing in once more.
-      if (signIn?.person && (session || hasSignedIn)) signIn.signOut().catch(() => undefined);
+      if (session || isMine) signIn?.signOut().catch(() => undefined);
     });
   }
 

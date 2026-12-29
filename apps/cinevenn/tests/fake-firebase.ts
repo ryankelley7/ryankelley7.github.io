@@ -62,7 +62,11 @@ export async function createSignIn(): Promise<SignIn> {
       const email = read();
       return email === null ? null : { uid: email, email, name: localStorage.getItem(KEY)?.startsWith(NAMELESS) ? "" : (email.split("@")[0] ?? "") };
     },
-    onChange: (listener) => void listeners.push(listener),
+    onChange(listener) {
+      listeners.push(listener);
+      // Firebase tells everyone once who is there.
+      void Promise.resolve().then(listener);
+    },
     async signIn(email = "") {
       // Chrome counts a tap for seconds, and a phone doesn't. `window.event` is there only while the page
       // is still handling the tap itself, so it can't have waited for anything.

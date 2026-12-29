@@ -324,6 +324,37 @@ it("E9: says that a sign-in has expired when it ended before this visit, and not
   expect(await textOf(page, "body")).not.toContain("expired");
 });
 
+it("E9, E13: says that a link doesn't work, also when a sign-in from before has expired", async () => {
+  const page = await app.open({ as: app.api.join("Olive") });
+  await shows(page, "Movie 01");
+  await page.evaluate(() => window.signInTest.expire(false));
+  const other = await app.openTab(page, "?apiKey=key&oobCode=code");
+  await reads(other, "This sign-in link no longer works");
+  await find(other, "button", "Email me a link").wait();
+  expect(await textOf(other, "body")).not.toContain("Your sign-in has expired");
+});
+
+it("E20: leaves the sign-in to the tab where somebody new has signed in, also when somebody else did here before", async () => {
+  const olive = app.api.join("Olive");
+  const page = await app.open({});
+  await type(page, "Test account email", olive.email);
+  await press(page, "Sign in");
+  await shows(page, "Movie 01");
+  const other = await app.openTab(page);
+  await shows(other, "Movie 01");
+  await page.evaluate(() => window.signInTest.expire());
+  await reads(other, "Your sign-in has expired.");
+  // The second sign-in of the tab with Google's window is still running when this one is refused.
+  await other.evaluate(() => void window.signInTest.hold());
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
+  await type(other, "Test account email", NEW);
+  await press(other, "Sign in");
+  await page.bringToFront();
+  await expect.poll(() => app.api.requests.filter((request) => request.startsWith("GET /me")).length).toBeGreaterThanOrEqual(4);
+  await reads(page, "Your sign-in has expired. Sign in again to go on.");
+  expect(await page.evaluate(() => localStorage.getItem("cinevenn-test-person"))).toBe(NEW);
+});
+
 it("E20: stays signed out when somebody signs out during the second sign-in", async () => {
   const page = await app.open({});
   await type(page, "Test account email", NEW);
