@@ -57,6 +57,18 @@ describe("the built page", () => {
     expect(text(only(".css"))).not.toContain("@import");
   });
 
+  it("keeps the regional outline and Leaflet together in a small, lazy map chunk", () => {
+    const name = [...files.keys()].find((key) => /^assets\/regional-map-.*\.js$/.test(key));
+    expect(name).toBeDefined();
+    const map = text(name!);
+    expect(map).toContain("FeatureCollection");
+    expect(map).toContain("leaflet-container");
+    expect(gzipSync(map).byteLength).toBeLessThanOrEqual(150_000);
+    expect(text("index.html")).not.toContain(name!);
+    expect(script()).not.toContain("FeatureCollection");
+    expect(script()).not.toContain("leaflet-container");
+  });
+
   it("has the app's own title font and no other, with its licence beside it", () => {
     expect(only(".woff2")).toMatch(/^assets\/barlow-condensed-/);
     expect(text("assets/barlow-condensed-OFL.txt")).toBe(readFileSync(`${root}src/fonts/barlow-condensed-OFL.txt`, "utf8"));

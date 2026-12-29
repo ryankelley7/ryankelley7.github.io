@@ -38,6 +38,13 @@
   --region-nyc: light-dark(#a03b26, #b9503a);
   --region-hudson-valley: light-dark(#8a5a12, #99681a);
 
+  /* The regional map: a quiet coastline, an ocean label and a ring for the chosen course. */
+  --map-land: light-dark(#e7efda, #243e31);
+  --map-water: light-dark(#c9e3e8, #0d2b36);
+  --map-line: light-dark(#8eb2ac, #426956);
+  --map-ocean: light-dark(#30637a, #b5dae7);
+  --map-selection: light-dark(#0c648c, #80d1f3);
+
   /* The landscape: a day scene and a night scene. Stars and lit windows show only at night. */
   --sky-top: light-dark(#bfe0ea, #0b1a24);
   --sky-bottom: light-dark(#eef6e4, #1d3a40);
