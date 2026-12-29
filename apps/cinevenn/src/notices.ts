@@ -1,7 +1,7 @@
 // What the page says while it waits and when something goes wrong.
 
 import { codeOf, type Mark, type Movie, opinionOf } from "./api";
-import { el, put } from "./dom";
+import { el, plainButton, put } from "./dom";
 
 /** What each mark is called, on its button and in a sentence. */
 export const MARK_NAMES: Record<Mark, string> = { want: "Want to watch", seen: "Seen", no: "Not interested", liked: "Liked it", neutral: "Neutral", disliked: "Disliked it" };
@@ -45,7 +45,7 @@ export function problem(words: string, retry?: () => void, action = "Try again")
     "div",
     { class: "notice notice-error problem", role: "alert" },
     el("p", {}, words),
-    retry && el("button", { type: "button", class: "button", onclick: retry }, action),
+    retry && plainButton(action, retry),
   );
 }
 

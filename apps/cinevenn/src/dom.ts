@@ -17,6 +17,9 @@ export function el<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, props: Pro
   return element;
 }
 
+/** The usual button, for what isn't the main thing to do. */
+export const plainButton = (words: string, onclick: () => void): HTMLButtonElement => el("button", { type: "button", class: "button", onclick }, words);
+
 /** Replaces everything in an element. */
 export function put(element: Element, ...children: Child[]): void {
   element.replaceChildren(...children.filter((child) => typeof child === "string" || child instanceof Node));

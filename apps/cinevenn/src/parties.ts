@@ -3,7 +3,7 @@
 import type { Known, Party } from "./api";
 import type { Company } from "./deck";
 import { busy, el, put } from "./dom";
-import { problem, wordsFor } from "./notices";
+import { problem, SEEN_IN_PARTY, wordsFor } from "./notices";
 import { partyAddress } from "./route";
 import type { Session } from "./session";
 
@@ -27,7 +27,7 @@ export function endOf({ ends }: Pick<Party, "ends">, now = new Date()): string {
   return `${end.toDateString() === now.toDateString() ? "today" : "tomorrow"} at ${end.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
 
-/** Starts a party and opens its page, which has the link to send. */
+/** Starts a party and opens its page, which has the link to send. Says first who will see what. */
 export function startBox(session: Session): HTMLElement {
   const errors = el("div");
   const button = el("button", { type: "button", class: "button button-main", id: "start", onclick: () => void busy(button, start) }, "Start a party");
@@ -40,7 +40,7 @@ export function startBox(session: Session): HTMLElement {
       put(errors, problem(wordsFor(error)));
     }
   }
-  return el("div", { class: "stack start" }, el("div", { class: "buttons" }, button), errors);
+  return el("div", { class: "stack start" }, el("div", { class: "buttons" }, button), el("p", { class: "small" }, SEEN_IN_PARTY), errors);
 }
 
 /** What a party is, for somebody who may start one. */

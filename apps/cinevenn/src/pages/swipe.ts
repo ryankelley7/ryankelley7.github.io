@@ -1,6 +1,6 @@
 import type { Card, Kind, Mark, Movie } from "../api";
 import { openDialog } from "../dialog";
-import { el, newId, put, redraw } from "../dom";
+import { el, newId, plainButton, put, redraw } from "../dom";
 import { draggable, type Drag } from "../drag";
 import { swipeGuide } from "../guide";
 import { ICONS } from "../icons";
@@ -74,7 +74,7 @@ export function swipePage(session: Session): View {
         el("a", { href: partyAddress(party.id), id: "party", class: "company-names" }, el("span", {}, who), matches !== null && party.names !== "" && el("span", { class: "count" }, matches === 1 ? "1 match" : `${matches} matches`)),
         el("button", { type: "button", class: "button", id: "alone", onclick: () => without(company, () => void deck.gather(null)) }, "Just me"),
       );
-    } else without(company, () => put(company, ended && el("p", { role: "status" }, "That party is over for you."), ended && el("button", { type: "button", class: "button", onclick: () => deck.settle() }, "OK")));
+    } else without(company, () => put(company, ended && el("p", { role: "status" }, "That party is over for you."), ended && plainButton("OK", () => deck.settle())));
   }
 
   const news = matchBox({
@@ -194,6 +194,8 @@ export function swipePage(session: Session): View {
     genre.value = String(deck.genre ?? "");
     showCompany();
     labelWays();
+    // Then no card gives a reason, also none that was dealt before the others came.
+    stage.classList.toggle("together", !!deck.company?.people);
     if (movie) {
       if (movie !== shown || !card?.isConnected) {
         stamp = el("p", { class: "stamp", "aria-hidden": "true" });

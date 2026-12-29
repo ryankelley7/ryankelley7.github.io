@@ -48,6 +48,8 @@ describe("starting one", () => {
   it("R27, E26: takes one tap on the Match page, and shows the link to send", async () => {
     const { olive, ben } = four();
     const page = await app.open({ as: olive, hash: "#/match", first: hurry });
+    // It says so before anyone starts one.
+    await reads(page, "Everyone in it can see which movies you want to watch, also people who aren't your friends.", ".start");
     await press(page, "Start a party");
     await reads(page, "Nobody else is here yet.");
     const [party] = app.api.parties;
@@ -88,6 +90,7 @@ describe("starting one", () => {
   it("R11, R27: works from a friend's page, and without any friend", async () => {
     const { olive, ben, dana } = four();
     const page = await app.open({ as: olive, hash: `#/friends/${ben.id}` });
+    await reads(page, "Everyone in it can see which movies you want to watch, also people who aren't your friends.", ".start");
     await press(page, "Start a party");
     await find(page, "textbox", "Link to this party").wait();
     const alone = await app.open({ as: dana, hash: "#/match" });
@@ -284,6 +287,45 @@ describe("its deck", () => {
     await reads(page, "Party with Ben and Cleo\n1 match", ".company");
     party.others.delete(ben);
     await reads(page, "Party with Cleo\n1 match", ".company");
+  });
+
+  it("R28: gives no reason any more once somebody else is in it, also on a card that shows already or comes back", async () => {
+    const { olive, ben } = four();
+    const party = app.api.start(olive);
+    app.api.because.set(13, { title: "Movie 05", mark: "want" });
+    for (const id of [1, 2, 3, 4]) app.api.because.set(id, { title: "Movie 05", mark: "want" });
+    const page = await open(olive, party);
+    await go(page, "Start swiping");
+    await reads(page, "Because you want to watch Movie 05", "article");
+    const first = await card(page);
+    await press(page, "Skip");
+    await reads(page, "Because you want to watch Movie 05", "article");
+    const second = await card(page);
+    expect(second).not.toBe(first);
+    party.others.add(ben);
+    await reads(page, "Party with Ben");
+    // The card stays, without its reason.
+    expect(await card(page)).toBe(second);
+    expect(await textOf(page, ".stage")).not.toContain("Because");
+    await press(page, "Undo");
+    await shows(page, first);
+    expect(await textOf(page, ".stage")).not.toContain("Because");
+  });
+
+  it("R28: gives no reason on the next card either, when somebody comes during the question after Seen", async () => {
+    const { olive, ben } = four();
+    const party = app.api.start(olive);
+    for (const id of [1, 2, 3, 4]) app.api.because.set(id, { title: "Movie 05", mark: "want" });
+    const page = await open(olive, party);
+    await go(page, "Start swiping");
+    await reads(page, "Because you want to watch Movie 05", "article");
+    await press(page, "Seen");
+    await reads(page, "How was it?", "article");
+    const next = () => page.$eval(".next-card .because", (line) => getComputedStyle(line).display);
+    expect(await next()).not.toBe("none");
+    party.others.add(ben);
+    await reads(page, "Party with Ben");
+    await expect.poll(next).toBe("none");
   });
 
   it("R28: brings what somebody wants meanwhile soon", async () => {

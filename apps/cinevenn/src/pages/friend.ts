@@ -1,6 +1,6 @@
 import { codeOf, type Friend, type Movie } from "../api";
 import { confirmed } from "../dialog";
-import { busy, el, put } from "../dom";
+import { busy, el, plainButton, put } from "../dom";
 import { longList, movieRow } from "../movie";
 import { fill } from "../notices";
 import { startBox } from "../parties";
@@ -39,7 +39,7 @@ export function friendPage(session: Session, id: string): View {
       put(listed, ...(movies.length ? longList(movies, (movie) => movieRow(movie), label) : [el("p", { class: "empty-list" }, empty)]));
     }
     choose(list);
-    const button = el("button", { type: "button", class: "button", onclick: () => void remove() }, `Remove ${name}`);
+    const button = plainButton(`Remove ${name}`, () => void remove());
     async function remove(): Promise<void> {
       const sure = await confirmed(page, { title: `Remove ${name}?`, words: "You two can no longer see each other's lists or find a match together, and are no longer in a party together. Whoever still has the other's invite link can connect you again. To prevent that, press Replace link on the Friends page.", action: `Remove ${name}` });
       if (!sure) return;

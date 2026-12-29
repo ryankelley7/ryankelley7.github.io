@@ -1,6 +1,6 @@
 // Shows someone new how to swipe, on top of the card's poster.
 
-import { el } from "./dom";
+import { el, plainButton } from "./dom";
 import { hand } from "./icons";
 import { MARK_NAMES } from "./notices";
 
@@ -20,7 +20,7 @@ export function swipeGuide(done: () => void): HTMLElement {
       { class: "guide-foot" },
       el("p", { class: "guide-touch" }, "Swipe the card, or use the buttons."),
       el("p", { class: "guide-mouse" }, "Drag the card, or use the arrow keys."),
-      el("button", { type: "button", class: "button", onclick: done }, "Got it"),
+      plainButton("Got it", done),
     ),
   );
 }
