@@ -249,6 +249,8 @@ export function startApp(main: HTMLElement, env: Env): void {
     // An open window keeps everything beside it from being used. Closing it gives the focus back.
     for (const dialog of app.querySelectorAll("dialog")) dialog.close();
     focused = document.activeElement;
+    // Another tab may have been refused first, and signed out before the API's first answer here.
+    cleared ||= hasSignedIn && !session && !joining;
     const title = el("h1", { tabindex: -1 }, cleared ? "Sign in once more" : "Sign in again");
     const why = cleared
       ? "Somebody signed in with this address before and didn't join. In case that wasn't you, CineVenn has cleared it, and your next sign-in starts fresh."
