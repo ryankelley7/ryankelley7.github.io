@@ -70,18 +70,38 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read # see which commit main is at
       pages: write # publish the Pages artifact
       id-token: write # prove to Pages that the artifact came from this workflow
+    outputs:
+      newest: ${{ steps.newest.outputs.newest }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # The same question once more, because "Re-run failed jobs" on an old run keeps what build answered then.
+      - name: Check that this is still the newest commit on main
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$tip" = "$SHA" ]; then
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "newest=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not published: main is at $tip now, and ci checked $SHA."
+          fi
       - id: deployment
+        if: steps.newest.outputs.newest == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   smoke:
     name: smoke
     needs: deploy
+    # Only what has just been published.
+    if: needs.deploy.outputs.newest == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
