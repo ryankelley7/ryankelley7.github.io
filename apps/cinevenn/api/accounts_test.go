@@ -28,9 +28,23 @@ func firebaseSays(t *testing.T, status int, body string) (*accounts, *string) {
 	return newAccounts(server.URL+"/v1", "a key"), asked
 }
 
+func TestFingerprintOfAnAddress(t *testing.T) {
+	kept := fingerprint("ben", "ben@example.com")
+	if fingerprint("ben", "Ben@Example.com") != kept {
+		t.Error("Capitals make a difference")
+	}
+	for _, other := range []string{fingerprint("ben", "ben@example.org"), fingerprint("cleo", "ben@example.com")} {
+		if other == kept {
+			t.Error("Another account or address has the same one")
+		}
+	}
+}
+
 func TestWhetherAnAccountIsNew(t *testing.T) {
 	const made = 1_798_459_200_900 // almost at the end of a second
-	who := func(later int64) account { return account{"ben", "a token", time.Unix(made/1000+later, 0)} }
+	who := func(later int64) account {
+		return account{uid: "ben", token: "a token", since: time.Unix(made/1000+later, 0)}
+	}
 	own := `{"providerId":"password","email":"ben@example.com"},{"providerId":"google.com","email":"Ben@example.com"}`
 	for name, test := range map[string]struct {
 		since     int64 // in seconds

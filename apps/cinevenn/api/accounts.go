@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,6 +63,13 @@ func (a *accounts) isNew(ctx context.Context, who account) (bool, error) {
 	// or on the way to the next.
 	made := it.Made / 1000
 	return who.since.Unix() <= made+1 && it.LastLogin/1000 <= made+1, nil
+}
+
+// fingerprint stands for the email address of the account with this uid. It is enough to tell whether that
+// account still has the same address, so the database holds no address. Capitals make no difference.
+func fingerprint(uid, email string) string {
+	sum := sha256.Sum256([]byte(uid + " " + strings.ToLower(email)))
+	return hex.EncodeToString(sum[:])
 }
 
 // remove deletes this person's account at Firebase, which ends every sign-in to it. It returns errSignIn

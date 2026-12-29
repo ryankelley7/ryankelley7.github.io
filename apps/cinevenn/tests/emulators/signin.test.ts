@@ -3,7 +3,7 @@
 import type { Server } from "node:http";
 import type { Browser, BrowserContext, Page } from "puppeteer-core";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
-import { type Api, AUTH, call, clearEmulators, freePort, googleToken, joinAs, type Me, OWNER, type Person, PROJECT, startApi, unverifiedToken } from "../acceptance/helpers";
+import { type Api, AUTH, call, clearEmulators, FIRESTORE, freePort, googleToken, joinAs, type Me, OWNER, type Person, PROJECT, startApi, unverifiedToken } from "../acceptance/helpers";
 import { type FakeTmdb, startTmdb } from "../acceptance/tmdb";
 import { buildPage, find, go, launchChrome, press, reads, serve, shows, textOf, type } from "../browser";
 
@@ -297,4 +297,48 @@ it("E20: drops a Google account of another address when a link signs somebody in
   await go(page, "Friends");
   await reads(page, "Your friends see you as Ben.");
   await expect.poll(async () => claimsOf(await googleToken(MALLORY)).email).toBe(MALLORY);
+});
+
+/** Gives this person's account another address. */
+const moveTo = (email: string, person: Person) => firebase("signUp", { idToken: person.token, email, password: "made-up-password" });
+
+it("E17, E20: keeps a person with the address they joined with, and starts afresh for another one", async () => {
+  const cleo = await joinAs(current, "cleo@example.com", "Cleo");
+  const mallory = await joinAs(current, MALLORY, "Mallory", cleo);
+  await moveTo("ben@example.com", mallory);
+  const phone = await newBrowser();
+  const page = await openIn(phone, await askFor(await openIn(phone, invited(cleo)), "ben@example.com"));
+  await reads(page, "Sign in once more to go on.");
+  const again = await openIn(phone, await askFor(page, "ben@example.com"));
+  await reads(again, "Cleo invited you");
+  await type(again, "Your name", "Ben");
+  await press(again, "Join CineVenn");
+  await reads(again, "Which genres do you like?");
+  const ben = await call<Me>(api, await googleToken("ben@example.com"), "GET", "/me");
+  expect(ben).toMatchObject({ status: 200, body: { name: "Ben", friends: [{ name: "Cleo" }] } });
+  expect(ben.body.id).not.toBe(mallory.id);
+  expect(await call(api, await googleToken(MALLORY), "GET", "/me")).toMatchObject({ status: 403, body: { error: "invite-needed" } });
+});
+
+it("E17: keeps an older account with its address too", async () => {
+  const mallory = await joinAs(current, MALLORY, "Mallory");
+  const url = `${FIRESTORE}/v1/projects/${PROJECT}/databases/(default)/documents/people/${mallory.id}`;
+  const headers = { authorization: "Bearer owner" };
+  const saved = async () => ((await (await fetch(url, { headers })).json()) as { fields: { address?: { stringValue: string } } }).fields.address?.stringValue;
+  const joinedWith = await saved();
+  // It isn't the address itself.
+  expect(joinedWith).toMatch(/^[0-9a-f]{64}$/);
+  expect((await fetch(`${url}?updateMask.fieldPaths=address`, { method: "PATCH", headers, body: "{}" })).ok).toBe(true);
+  expect(await saved()).toBeUndefined();
+  // The page asks for several things at once.
+  const answers = await Promise.all(["/me", "/marks", "/parties", "/genres"].map((path) => mallory.request("GET", path)));
+  expect(answers.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
+  expect(await saved()).toBe(joinedWith);
+
+  await moveTo("ben@example.com", mallory);
+  const token = await googleToken("ben@example.com");
+  expect(claimsOf(token).sub).toBe(mallory.id);
+  expect(await call(api, token, "GET", "/marks")).toMatchObject({ status: 401, body: { error: "sign-in" } });
+  expect((await joinAs(current, "ben@example.com", "Ben")).id).not.toBe(mallory.id);
+  expect(await saved()).toBe(joinedWith);
 });

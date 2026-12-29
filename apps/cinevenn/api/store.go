@@ -16,9 +16,9 @@ import (
 
 // store keeps the people, their marks, their parties and the saved movie details in Firestore:
 //
-//   - people/{uid}: a person's name, username, invite code, friends, requests to be friends, and favourite
-//     genres. Friends are on both people's lists. A request is on the lists of both too, until the one who
-//     was asked turns it down.
+//   - people/{uid}: a person's name, username, invite code, friends, requests to be friends, favourite
+//     genres, and a fingerprint of the address they joined with. Friends are on both people's lists. A
+//     request is on the lists of both too, until the one who was asked turns it down.
 //   - usernames/@{username}: whose username it is. usernames.go says what that is for.
 //   - marks/{uid}: all marks of one person, so that comparing people takes one read for each of them.
 //   - parties/{id}: who is in a party, and its invite code. Nobody's marks or friends are in it, so it can
@@ -60,8 +60,9 @@ type person struct {
 	Sent     []string  `firestore:"sent"`     // whom they have asked, also those who turned it down
 	Declined []string  `firestore:"declined"` // whose requests they have turned down, which don't show again
 	Joined   time.Time `firestore:"joined"`
-	Genres   []int     `firestore:"genres"` // the ones they like best
-	Asked    bool      `firestore:"asked"`  // they have answered or skipped the questions about their taste
+	Genres   []int     `firestore:"genres"`  // the ones they like best
+	Asked    bool      `firestore:"asked"`   // they have answered or skipped the questions about their taste
+	Address  string    `firestore:"address"` // see fingerprint. Older accounts get it at their next request
 }
 
 // has says whether the other is on this person's list. Two people are friends when each is on the
@@ -206,8 +207,9 @@ func (s *store) enter(tx *firestore.Transaction, uid string, into *party) error 
 }
 
 // join makes an account. An invite code connects it with whoever's code that is, or takes it into a party.
-func (s *store) join(ctx context.Context, uid, name, username, code string) (person, error) {
+func (s *store) join(ctx context.Context, who account, name, username, code string) (person, error) {
 	var me person
+	uid := who.uid
 	err := s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
 		snap, err := existing(tx.Get(s.people.Doc(uid)))
 		if err != nil {
@@ -216,7 +218,7 @@ func (s *store) join(ctx context.Context, uid, name, username, code string) (per
 		if snap != nil {
 			return errAlreadyJoined
 		}
-		me = person{ID: uid, Name: name, Username: username, Invite: rand.Text(), Friends: []string{}, Joined: time.Now()}
+		me = person{ID: uid, Name: name, Username: username, Invite: rand.Text(), Friends: []string{}, Joined: time.Now(), Address: who.address}
 		var from invitation
 		if code != "" {
 			if from, err = s.readInvitation(tx, code); err != nil {
@@ -243,6 +245,24 @@ func (s *store) join(ctx context.Context, uid, name, username, code string) (per
 		return tx.Create(s.people.Doc(uid), me)
 	}, attempts)
 	return me, err
+}
+
+// keepAddress saves this fingerprint as the one that this person joined with, unless there is one by now. It
+// returns the one that counts.
+func (s *store) keepAddress(ctx context.Context, uid, address string) (string, error) {
+	var kept string
+	err := s.db.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		me, err := s.readIn(tx, uid)
+		if err != nil {
+			return err
+		}
+		if kept = me.Address; kept != "" {
+			return nil
+		}
+		kept = address
+		return tx.Update(s.people.Doc(uid), []firestore.Update{{Path: "address", Value: address}})
+	}, attempts)
+	return kept, err
 }
 
 // befriend puts the friend on this person's list, and forgets any request between the two.

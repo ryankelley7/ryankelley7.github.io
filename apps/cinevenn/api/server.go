@@ -62,9 +62,10 @@ type server struct {
 
 // account is who sent a request, as their verified ID token says. Their email address is verified too.
 type account struct {
-	uid   string
-	token string
-	since time.Time // when they signed in
+	uid     string
+	address string // a fingerprint of their email address
+	token   string
+	since   time.Time // when they signed in
 }
 
 func (s *server) handler() http.Handler {
@@ -145,6 +146,8 @@ func (s *server) joined(next func(http.ResponseWriter, *http.Request, person) er
 		if err == errInviteNeeded {
 			// The page asks for a name next, so this is the time to say that they have to sign in again.
 			err = cmp.Or(s.startsAfresh(r.Context(), who, r.URL.Query().Get("account") == "old"), err)
+		} else if err == nil {
+			err = s.keepsAddress(r.Context(), who, me)
 		}
 		if err != nil {
 			return err
@@ -169,6 +172,29 @@ func (s *server) startsAfresh(ctx context.Context, who account, old bool) error 
 	return cmp.Or(s.accounts.remove(ctx, who), error(errSignIn))
 }
 
+// keepsAddress lets a person go on only while their account has the address they joined with, because that is
+// whose account it is (E17 in SPEC.md). One that has another address by now is removed as in startsAfresh, so
+// whoever signs in with that address starts with an account of their own. What the person saved isn't touched.
+func (s *server) keepsAddress(ctx context.Context, who account, me person) error {
+	joinedWith := me.Address
+	if joinedWith == "" {
+		// They joined before the API kept it.
+		var err error
+		if joinedWith, err = s.store.keepAddress(ctx, who.uid, who.address); err != nil {
+			return err
+		}
+	}
+	if joinedWith == who.address {
+		return nil
+	}
+	if err := s.accounts.remove(ctx, who); err != nil {
+		return err
+	}
+	// Firebase no longer lists the account, so this is how to find what the person saved.
+	log.Printf("Removed the Firebase account %s, which had another address than its person joined with", who.uid)
+	return errSignIn
+}
+
 func (s *server) whoIs(r *http.Request) (account, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
@@ -184,10 +210,11 @@ func (s *server) whoIs(r *http.Request) (account, error) {
 	}
 	// Anyone can make an account with a password for someone else's address, by asking Firebase itself. The
 	// address's owner later gets that same account, so until then nothing may be done with it.
-	if checked, _ := verified.Claims["email_verified"].(bool); !checked {
+	email, _ := verified.Claims["email"].(string)
+	if checked, _ := verified.Claims["email_verified"].(bool); !checked || email == "" {
 		return account{}, errInviteNeeded
 	}
-	return account{verified.UID, token, time.Unix(verified.AuthTime, 0)}, nil
+	return account{verified.UID, fingerprint(verified.UID, email), token, time.Unix(verified.AuthTime, 0)}, nil
 }
 
 // refuse sends the error's code. An error without one is this server's own, so only the log says what it is.
