@@ -54,6 +54,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   tmdb.down = false;
+  tmdb.catalog = undefined;
   await clearEmulators();
   api = await startApi(tmdb.url, origin, apiPort);
 });
@@ -336,4 +337,116 @@ it("leaves the test sign-in out of a production build", () => {
   const files = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((name) => /\.(js|html)$/.test(name));
   expect(files.length).toBeGreaterThan(1);
   for (const name of files) expect(readFileSync(join(folder, name), "utf8")).not.toContain("Test account email");
+});
+
+const synopsis = "A pilot follows a signal from the last colony. ".repeat(12) + "She finds the missing crew.";
+
+async function preview(width: number, height: number, party: boolean) {
+  tmdb.catalog = [{
+    id: 71, title: "Solstice", genre: 28, release_date: "1985-01-01", overview: synopsis, poster_path: "/solstice.jpg",
+    original_language: "en", vote_count: 30000, vote_average: 8.7, popularity: 100,
+  }];
+  const owner = await joinOwner();
+  await owner.ok("PUT", "/me/taste", { genres: [] });
+  let hash = "#/swipe";
+  if (party) {
+    const group = await owner.ok<{ id: string; invite: string }>("POST", "/parties");
+    const ben = await joinAs(current, "ben@example.com", "Ben");
+    await ben.ok("POST", `/invites/${group.invite}/accept`);
+    hash = "#/party/" + group.id;
+  }
+  const page = await open(hash, width);
+  await page.setViewport({ width, height });
+  await page.setRequestInterception(true);
+  page.on("request", (request) => {
+    if (new URL(request.url()).hostname !== "image.tmdb.org") return void request.continue();
+    // A solid 2:3 poster. The four corners and centre must remain visible.
+    void request.respond({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#17cb87"/></svg>' });
+  });
+  await signIn(page, OWNER);
+  if (party) await go(page, "Swipe together");
+  await shows(page, "Solstice");
+  await press(page, "Got it");
+  await page.waitForSelector("article img");
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await document.querySelector<HTMLImageElement>("article img")!.decode();
+  });
+  return { page, owner };
+}
+
+for (const [width, height, party] of [[375, 667, false], [390, 844, false], [375, 667, true]] as const) {
+  it(`R5, R18, R19: full poster above text with all actions on screen at ${width}×${height}, ${party ? "party" : "solo"}`, async () => {
+    const { page } = await preview(width, height, party);
+    // Check painted pixels, including overlays that don't take pointer events.
+    const shot = await page.screenshot({ encoding: "base64" });
+    const layout = await page.evaluate(async (data) => {
+      const screenshot = new Image();
+      screenshot.src = "data:image/png;base64," + data;
+      await screenshot.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = screenshot.width;
+      canvas.height = screenshot.height;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(screenshot, 0, 0);
+      const green = (x: number, y: number) => {
+        const pixel = ctx.getImageData(x, y, 1, 1).data;
+        return [23, 203, 135].every((channel, i) => Math.abs(pixel[i]! - channel) <= 5);
+      };
+      const card = document.querySelector("article")!;
+      const img = card.querySelector("img")!;
+      const box = img.getBoundingClientRect();
+      const css = getComputedStyle(img);
+      const ratio = img.naturalWidth / img.naturalHeight;
+      const w = Math.min(box.width, box.height * ratio);
+      const h = w / ratio;
+      const left = box.x + (box.width - w) / 2;
+      const top = box.y + (box.height - h) / 2;
+      const heading = card.querySelector("h1,h2,h3")!.getBoundingClientRect();
+      const nav = document.querySelector("nav")!.getBoundingClientRect();
+      return {
+        fits: css.objectFit === "contain" || Math.abs(box.width - box.height * ratio) < 1,
+        visible: [0.05, 0.5, 0.95].every((x) => [0.05, 0.5, 0.95].every((y) =>
+          green(left + w * x, top + h * y))),
+        above: top >= 0 && top + h <= heading.top + 1 && left >= 0 && left + w <= innerWidth + 1,
+        height: h, bottom: nav.bottom, bar: nav.top, scroll: window.scrollY, text: card.innerText, allText: card.textContent,
+      };
+    }, shot);
+    expect(layout).toMatchObject({ fits: true, visible: true, above: true, scroll: 0 });
+    expect(layout.height).toBeGreaterThanOrEqual(height * (party ? 0.30 : 0.40));
+    expect(layout.bottom).toBeLessThanOrEqual(height + 1);
+    expect(layout.text).toMatch(/1985.*Action/s);
+    expect(layout.text).toContain("A pilot follows");
+    expect(layout.allText).not.toMatch(/★|8\.7/);
+    const genre = await find(page, "combobox", "Genre").map((el) => el.closest("header") !== null).wait();
+    expect(genre).toBe(true);
+    let last = 0;
+    for (const name of ["Undo", "Not interested", "Seen", "Want to watch", "Skip"]) {
+      const box = await find(page, "button", name).map((el) => el.getBoundingClientRect().toJSON()).wait();
+      expect(box.left).toBeGreaterThanOrEqual(last - 0.5);
+      expect(box.top).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
+      expect(box.bottom).toBeLessThanOrEqual(layout.bar + 1);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      last = box.right;
+    }
+  });
+}
+
+it("R5, R18, R26: More and Seen keep the same unrated card, while My movies keeps its rating", async () => {
+  const { page, owner } = await preview(375, 667, false);
+  await press(page, "More");
+  await reads(page, "She finds the missing crew.", "dialog");
+  expect(await page.$eval("dialog", (el) => el.textContent)).not.toMatch(/★|8\.7/);
+  await press(page, "Close");
+  await shows(page, "Solstice");
+  expect(await marked(owner)).toEqual({ want: [], seen: [], no: [] });
+  await press(page, "Seen");
+  await reads(page, "How was it?", "article");
+  expect(await page.$eval("article", (el) => el.textContent)).not.toMatch(/★|8\.7/);
+  await press(page, "Neutral");
+  await expect.poll(() => marked(owner)).toEqual({ want: [], seen: [71], no: [] });
+  await go(page, "My movies");
+  await press(page, "Seen 1");
+  await reads(page, "8.7", "li");
 });

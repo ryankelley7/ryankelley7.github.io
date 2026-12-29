@@ -38,9 +38,9 @@ const movies = [
   ...popular,
   { id: OBSCURE, title: HTML_TITLE, release_date: "", genre: DRAMA, overview: "", vote_average: 0, popularity: 0, poster_path: null },
 ];
-type Known = (typeof movies)[number];
+type Known = (typeof movies)[number] & { vote_count?: number; original_language?: string };
 
-const base = ({ genre: _, ...movie }: Known) => ({ ...movie, original_title: movie.title, adult: false, video: false, vote_count: 100 });
+const base = ({ genre: _, ...movie }: Known) => ({ ...movie, original_title: movie.title, adult: false, video: false, vote_count: movie.vote_count ?? 100 });
 const inList = (movie: Known) => ({ ...base(movie), genre_ids: [movie.genre] });
 const inFull = (movie: Known) => ({ ...base(movie), genres: GENRES.filter(({ id }) => id === movie.genre), runtime: 100 });
 
@@ -63,6 +63,8 @@ const PLACES: Record<number, object> = {
 
 export interface FakeTmdb {
   url: string;
+  /** Override the whole catalog for one test. Each discovery row is out at home in the US. */
+  catalog?: Known[];
   /** While true, every request fails as if TMDB were broken. */
   down: boolean;
   close(): Promise<void>;
@@ -78,6 +80,7 @@ export async function startTmdb(): Promise<FakeTmdb> {
     if (request.headers.authorization !== `Bearer ${TMDB_TOKEN}`) return send(response, 401, { success: false, status_code: 7 });
     const { pathname, searchParams } = new URL(request.url ?? "/", "http://tmdb");
     const path = pathname.replace(/^\/3/, "");
+    const catalog = fake.catalog ?? movies;
     const list = (found: Known[]) => {
       const page = Number(searchParams.get("page") ?? 1);
       send(response, 200, {
@@ -88,18 +91,31 @@ export async function startTmdb(): Promise<FakeTmdb> {
       });
     };
     if (path === "/genre/movie/list") return send(response, 200, { genres: GENRES });
-    if (path === "/movie/popular") return list(popular);
+    if (path === "/movie/popular") return list(fake.catalog ?? popular);
     if (path === "/discover/movie") {
       const genres = (searchParams.get("with_genres") ?? "").split(/[,|]/).filter(Boolean).map(Number);
+      if (fake.catalog) {
+        const q = searchParams;
+        const order = q.get("sort_by");
+        const by = (m: Known) => order === "vote_count.desc" ? m.vote_count ?? 100 : order === "vote_average.desc" ? m.vote_average : m.popularity;
+        return list(fake.catalog.filter((m) =>
+          (!genres.length || genres.includes(m.genre)) &&
+          (!q.has("with_original_language") || m.original_language === q.get("with_original_language")) &&
+          (m.vote_count ?? 100) >= Number(q.get("vote_count.gte") ?? 0) &&
+          (m.vote_count ?? 100) <= Number(q.get("vote_count.lte") ?? Infinity) &&
+          m.vote_average >= Number(q.get("vote_average.gte") ?? 0) &&
+          m.vote_average <= Number(q.get("vote_average.lte") ?? 10)
+        ).sort((a, b) => by(b) - by(a)));
+      }
       return list(popular.filter((movie) => !genres.length || genres.includes(movie.genre)));
     }
     if (path === "/search/movie") {
       const words = (searchParams.get("query") ?? "").toLowerCase();
-      return list(movies.filter((movie) => movie.title.toLowerCase().includes(words)));
+      return list(catalog.filter((movie) => movie.title.toLowerCase().includes(words)));
     }
-    const watched = movies.find(({ id }) => path === `/movie/${id}/watch/providers`);
+    const watched = catalog.find(({ id }) => path === `/movie/${id}/watch/providers`);
     if (watched) return send(response, 200, { id: watched.id, results: PLACES[watched.id] ?? {} });
-    const movie = movies.find(({ id }) => path === `/movie/${id}`);
+    const movie = catalog.find(({ id }) => path === `/movie/${id}`);
     return movie ? send(response, 200, inFull(movie)) : send(response, 404, { success: false, status_code: 34 });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
