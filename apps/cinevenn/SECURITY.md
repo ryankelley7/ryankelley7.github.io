@@ -21,7 +21,7 @@ Read this before you change or review who can sign in, who sees whose lists, wha
 
 | Never | What prevents it |
 | --- | --- |
-| Someone acts as another person | `whoIs` in `api/server.go` checks the ID token on every route and refuses an address that isn't verified. An account made with a password for someone else's address opens nothing, and someone new joins only with an account that the same sign-in made (`startsAfresh`, E20). Whoever has joined goes on only while their account has the address they joined with (`keepsAddress`, E17) |
+| Someone acts as another person | `whoIs` in `api/server.go` checks the ID token on every route and refuses an address that isn't verified. An account made with a password for someone else's address opens nothing, and someone new joins only with an account that the same sign-in made (`startsAfresh`, E20). Whoever has joined goes on only while their account has the address they joined with (`keepsAddress`, E17). The second sign-in that the page does by itself after Google works only while the person that Google's window signed in is still signed in (`again` in `src/firebase.ts`) |
 | A stranger reads someone's lists | `friendsWith` in `api/store.go` needs each to be on the other's list. A party's routes need membership (`partyIn`). Both answer as if the other didn't exist |
 | A browser reads the database | `firestore.rules` refuses everything. The API is the only part of the app that reads or writes it |
 | An answer holds someone else's `no`, opinion or genres | `getFriend` sends only `want` and `seen`. Movies are left out without a reason, and that others can work something out from that is fine (R11). Opinions and genres shape only the order of a party's deck (R28) |

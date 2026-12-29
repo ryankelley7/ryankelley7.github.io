@@ -71,7 +71,10 @@ export async function createSignIn(): Promise<SignIn> {
       changed();
     },
     // tests/emulators/signin.test.ts covers the real one.
-    again: async () => false,
+    async again() {
+      await held;
+      return false;
+    },
     async sendLink(email, back) {
       await held;
       failing();

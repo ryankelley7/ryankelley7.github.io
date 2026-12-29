@@ -142,6 +142,51 @@ it("E20: signs in once more with what Google's window gave, but only once and on
   expect(auth.signOut).toHaveBeenCalledOnce();
 });
 
+it("E20: never signs in the person from Google's window once somebody else is there, or nobody", async () => {
+  vi.spyOn(auth.GoogleAuthProvider, "credentialFromResult").mockReturnValue(auth.GoogleAuthProvider.credential("a token"));
+  const signsIn = async () => {
+    firebase().currentUser = BEN;
+    return { user: BEN } as unknown as auth.UserCredential;
+  };
+  vi.mocked(auth.signInWithPopup).mockImplementation(signsIn);
+  const listener = vi.fn();
+  signIn.onChange(listener);
+  const changes = vi.mocked(auth.onAuthStateChanged).mock.calls[0]?.[1] as (user: object | null) => void;
+  const cleo = { ...BEN, uid: "cleo", email: "cleo@example.com" };
+
+  // They came or went before it began, in another tab.
+  for (const now of [cleo, null]) {
+    await signIn.signIn();
+    firebase().currentUser = now;
+    expect(await signIn.again()).toBe(false);
+  }
+  expect(auth.signInWithCredential).not.toHaveBeenCalled();
+
+  // Or while it ran, in another tab or in this one.
+  for (const meanwhile of [() => changes(cleo), () => changes(null), () => void signIn.signOut()]) {
+    await signIn.signIn();
+    let finish = () => undefined as void;
+    vi.mocked(auth.signInWithCredential).mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve({ user: BEN } as unknown as auth.UserCredential))));
+    const again = signIn.again();
+    meanwhile();
+    vi.mocked(auth.signOut).mockClear();
+    finish();
+    expect(await again).toBe(false);
+    expect(auth.signOut).toHaveBeenCalledOnce();
+  }
+  expect(listener).not.toHaveBeenCalled();
+
+  // Two requests that were refused at once share it, and the person's own new account is no reason to stop.
+  await signIn.signIn();
+  vi.mocked(auth.signInWithCredential).mockClear().mockImplementationOnce(signsIn);
+  const both = [signIn.again(), signIn.again()];
+  changes({ ...BEN, uid: "ben again" });
+  expect(await Promise.all(both)).toEqual([true, true]);
+  expect(auth.signInWithCredential).toHaveBeenCalledOnce();
+  changes(BEN);
+  expect(listener).toHaveBeenCalledOnce();
+});
+
 it("R3, E20: takes only the name on the person's own Google account", () => {
   firebase().currentUser = BEN;
   expect(signIn.person).toEqual({ uid: "ben", name: "Ben", email: "ben@example.com" });

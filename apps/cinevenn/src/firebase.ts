@@ -95,8 +95,10 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
 
   /** The account that a link on this page led to, if Firebase knew it already. */
   let old = "";
-  /** What Google's window gave last, until it is used for one more sign-in. */
-  let fromGoogle: AuthCredential | null = null;
+  /** What Google's window gave last and whose account it led to, until it is used for one more sign-in. */
+  let fromGoogle: { credential: AuthCredential; uid: string } | null = null;
+  /** The sign-in with that, while it runs, and whether somebody has signed out or another person in meanwhile, here or in another tab. */
+  let trying: { email: string | null; left: boolean; done: Promise<boolean> } | null = null;
   /** While a link signs somebody in, nobody hears of it, because that takes more than one step. */
   let opening = false;
   let missed = false;
@@ -117,42 +119,62 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
         missed = opening;
         if (!opening) listener();
       };
-      onAuthStateChanged(auth, tell);
+      onAuthStateChanged(auth, (user) => {
+        // Whoever called `again` looks for themselves once it is over.
+        if (!trying) tell();
+        else if (user?.email !== trying.email) trying.left = true;
+      });
     },
 
     async signIn(email) {
       fromGoogle = null;
       try {
         let result: UserCredential;
+        let credential: AuthCredential | null;
         if (__EMULATORS__ && email) {
           // The emulator takes these words in place of a token from Google.
           const account = { sub: email, email, email_verified: true, name: email.split("@")[0] };
-          fromGoogle = GoogleAuthProvider.credential(JSON.stringify(account));
-          result = await signInWithCredential(auth, fromGoogle);
+          credential = GoogleAuthProvider.credential(JSON.stringify(account));
+          result = await signInWithCredential(auth, credential);
         } else {
           const google = new GoogleAuthProvider();
           // Always ask which account, so that someone else can sign in on this phone.
           google.setCustomParameters({ prompt: "select_account" });
           result = await signInWithPopup(auth, google);
-          fromGoogle = GoogleAuthProvider.credentialFromResult(result);
+          credential = GoogleAuthProvider.credentialFromResult(result);
         }
-        if (await isVouchedFor(auth, result)) return;
-        fromGoogle = null;
+        if (await isVouchedFor(auth, result)) {
+          fromGoogle = credential && { credential, uid: result.user.uid };
+          return;
+        }
       } catch (error) {
         throw problem(error);
       }
       throw new SignInError("use-link");
     },
 
-    async again() {
-      const credential = fromGoogle;
+    again() {
+      if (trying) return trying.done;
+      const given = fromGoogle;
+      const user = auth.currentUser;
       fromGoogle = null;
-      if (!credential) return false;
-      try {
-        return await isVouchedFor(auth, await signInWithCredential(auth, credential));
-      } catch {
-        return false;
-      }
+      // Another person may have signed in since, in another tab.
+      if (!given || given.uid !== user?.uid) return Promise.resolve(false);
+      const mine = { email: user.email, left: false, done: Promise.resolve(false) };
+      trying = mine;
+      mine.done = (async () => {
+        try {
+          if (!(await isVouchedFor(auth, await signInWithCredential(auth, given.credential)))) return false;
+          if (!mine.left) return true;
+          await signOut(auth);
+          return false;
+        } catch {
+          return false;
+        } finally {
+          trying = null;
+        }
+      })();
+      return mine.done;
     },
 
     async sendLink(email, back) {
@@ -182,6 +204,7 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
 
     async signOut() {
       fromGoogle = null;
+      if (trying) trying.left = true;
       await signOut(auth);
     },
 

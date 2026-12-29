@@ -101,6 +101,8 @@ export function startApp(main: HTMLElement, env: Env): void {
   let finishing = false;
   /** Whether somebody has signed in on this page. Otherwise the browser remembers them from before. */
   let hasSignedIn = false;
+  /** Whether the API refused someone new right after they signed in, because their address had an account from before (E20 in SPEC.md). */
+  let cleared = false;
   /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
   let turn = 0;
   /** Goes up whenever a try to let the person in begins or is over, so that its late answers can be told apart. */
@@ -242,8 +244,7 @@ export function startApp(main: HTMLElement, env: Env): void {
   /** What had the focus before the page asked. */
   let focused: Element | null = null;
 
-  /** `cleared` says that the API refused someone new right after they signed in, because their address had an account from before (E20 in SPEC.md). */
-  function askAgain(cleared = false): void {
+  function askAgain(): void {
     if (!gate.hidden) return;
     // An open window keeps everything beside it from being used. Closing it gives the focus back.
     for (const dialog of app.querySelectorAll("dialog")) dialog.close();
@@ -261,6 +262,7 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   /** Goes on with the page, and with the requests that waited unless `refused` says why they can't. */
   function openGate(refused?: SignInError): void {
+    cleared = false;
     for (const { resolve, reject } of waiting.splice(0)) {
       if (refused) reject(refused);
       else resolve();
@@ -277,10 +279,16 @@ export function startApp(main: HTMLElement, env: Env): void {
     // Someone new needs an account that this sign-in makes (E20 in SPEC.md). Right after Google's window it can
     // be made without asking them for anything. Whoever isn't signed in any more has to do that themselves.
     const refused = !session && Boolean(signIn?.person);
-    if (refused && (await signIn?.again())) return follow();
+    cleared = refused && hasSignedIn;
+    if (refused) {
+      const done = await signIn?.again();
+      const now = signIn?.person;
+      // Somebody may have signed out meanwhile, or another person in, here or in another tab.
+      if (done || !isRemembered() || (now && now.uid !== who?.uid)) return follow();
+    }
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
-      askAgain(refused && hasSignedIn);
+      askAgain();
       // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab.
       if (signIn?.person) signIn.signOut().catch(() => undefined);
     });

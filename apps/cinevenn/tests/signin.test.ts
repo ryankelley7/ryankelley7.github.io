@@ -270,6 +270,24 @@ it("E9, E20: says why it asks for another sign-in, right after one and on a late
   await inView(page);
 });
 
+it("E20: stays signed out when somebody signs out during the second sign-in", async () => {
+  const page = await app.open({});
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await type(page, "Your name", "Ben");
+  app.api.break("POST /me", { status: 401, error: "sign-in" });
+  await page.evaluate(() => ((window as unknown as { release: () => void }).release = window.signInTest.hold()));
+  const refused = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/me"));
+  await press(page, "Join CineVenn");
+  await refused;
+  await press(page, "Sign out");
+  await find(page, "button", "Email me a link").wait();
+  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  expect(await textOf(page, "body")).not.toMatch(/sign in (again|once more)/i);
+  await find(page, "button", "Email me a link").wait();
+});
+
 it("E17: says which address is signed in where it asks for an invite or a name, and offers to sign out", async () => {
   const olive = app.api.join("Olive");
   for (const [hash, words] of [["", "Choose your name, and start swiping."], [`#/invite/${olive.invite}`, "Olive invited you"], ["#/invite/OLD", "This invite link no longer works"]] as const) {
