@@ -242,13 +242,12 @@ export function startApp(main: HTMLElement, env: Env): void {
   /** What had the focus before the page asked. */
   let focused: Element | null = null;
 
-  function askAgain(): void {
+  /** `cleared` says that the API refused someone new right after they signed in, because their address had an account from before (E20 in SPEC.md). */
+  function askAgain(cleared = false): void {
     if (!gate.hidden) return;
     // An open window keeps everything beside it from being used. Closing it gives the focus back.
     for (const dialog of app.querySelectorAll("dialog")) dialog.close();
     focused = document.activeElement;
-    // Someone new was refused right after signing in, because their address had an account from before (E20 in SPEC.md).
-    const cleared = !session && hasSignedIn;
     const title = el("h1", { tabindex: -1 }, cleared ? "Sign in once more" : "Sign in again");
     const why = cleared
       ? "Somebody signed in with this address before and didn't join. In case that wasn't you, CineVenn has cleared it, and your next sign-in starts fresh."
@@ -276,11 +275,12 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   async function expired(): Promise<void> {
     // Someone new needs an account that this sign-in makes (E20 in SPEC.md). Right after Google's window it can
-    // be made without asking them for anything.
-    if (!session && (await signIn?.again())) return follow();
+    // be made without asking them for anything. Whoever isn't signed in any more has to do that themselves.
+    const refused = !session && Boolean(signIn?.person);
+    if (refused && (await signIn?.again())) return follow();
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
-      askAgain();
+      askAgain(refused && hasSignedIn);
       // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab.
       if (signIn?.person) signIn.signOut().catch(() => undefined);
     });
