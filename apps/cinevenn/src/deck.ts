@@ -412,7 +412,7 @@ export class Deck {
           if (UNCLEAR.includes(codeOf(error))) unclear();
           throw error;
         }
-      })
+      }, true)
       .finally(() => this.changes.delete(change))
       .then(
         () => {

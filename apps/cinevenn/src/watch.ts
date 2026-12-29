@@ -105,7 +105,7 @@ export function watchParty(session: Session, id: string, { news, gone }: Hears):
     },
     soon() {
       lively = Date.now();
-      void saver.idle().then(ask);
+      void saver.idle(true).then(ask);
     },
     stop,
   };

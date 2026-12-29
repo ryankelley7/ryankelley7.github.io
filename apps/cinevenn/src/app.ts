@@ -132,7 +132,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     const { saver, troubles } = session;
     const before = saver.saved;
     troubles.retry();
-    await saver.idle();
+    await saver.idle(true);
     if (saver.saved > before) page?.update?.();
   }
 

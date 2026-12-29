@@ -150,6 +150,34 @@ describe("E1: on a slow connection", () => {
     expect(sent).toHaveLength(3);
   });
 
+  it("says so until the marks behind it are saved too", async () => {
+    const { saver, told } = slowSaver(1);
+    const first = saver.set(1, "want");
+    const second = saver.run(async () => {
+      expect(told).toEqual([true]);
+      return saver.send(2, "want");
+    }, true);
+    await vi.advanceTimersByTimeAsync(2 * PATIENCE);
+    await Promise.all([first, second]);
+    expect(told).toEqual([true, false]);
+  });
+
+  it("gives up after the first try when something else waits behind it", async () => {
+    const { saver, sent } = slowSaver(2);
+    const all = Promise.allSettled([saver.set(1, "want"), saver.run(async () => "a friend request")]);
+    await vi.advanceTimersByTimeAsync(PATIENCE);
+    for (const { status } of await all) expect(status).toBe("rejected");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("goes on when somebody only wants to know that it is over", async () => {
+    const { saver, sent } = slowSaver(2);
+    const all = Promise.all([saver.set(1, "want"), saver.idle(true)]);
+    await vi.advanceTimersByTimeAsync(3 * PATIENCE);
+    await expect(all).resolves.toEqual([null, undefined]);
+    expect(sent).toHaveLength(3);
+  });
+
   it("doesn't send a mark again when the connection failed at once", async () => {
     vi.useFakeTimers();
     const api = vi.fn(() => Promise.reject(new ApiError("unreachable")));
