@@ -140,12 +140,12 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   // --- Who is signed in ---
 
-  /** Follows who is signed in: after a sign-in on this page, and after a change in another tab. */
-  function follow(): void {
+  /** Follows who is signed in: after a sign-in on this page, and after a change in another tab. `cleared` is for `askAgain`. */
+  function follow(cleared = false): void {
     const now = signIn?.person ?? null;
     if (now === null) {
       // Signed out on purpose, in this tab or another one. Otherwise the sign-in has expired.
-      if (who && isRemembered()) askAgain();
+      if (who && isRemembered()) askAgain(cleared);
       else if (link) void finish(link);
       else welcome();
       return;
@@ -247,7 +247,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     // It stays when it is showing already, unless the API's answer has brought a better reason.
     if (!gate.hidden && !cleared) return;
     const why = cleared
-      ? "Somebody signed in with this address before and didn't join. CineVenn has cleared that, in case it wasn't you, so the next sign-in starts fresh."
+      ? "Somebody signed in with this address before and didn't join. In case that wasn't you, it was cleared. Sign in again to start fresh."
       : `Your sign-in has expired. Sign in again to go on${session ? " where you were" : ""}.`;
     // An open window keeps everything beside it from being used. Closing it gives the focus back.
     for (const dialog of app.querySelectorAll("dialog")) dialog.close();
@@ -278,10 +278,11 @@ export function startApp(main: HTMLElement, env: Env): void {
   async function expired(refused: boolean): Promise<void> {
     // Someone new needs an account that this sign-in makes (E20 in SPEC.md). Right after Google's window it can
     // be made without asking them for anything. Whoever isn't signed in any more has to do that themselves.
-    if (!session && signIn?.person && (await signIn.again())) return follow();
+    const cleared = refused && hasSignedIn && !session;
+    if (!session && signIn?.person && (await signIn.again())) return follow(cleared);
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
-      askAgain(refused && hasSignedIn && !session);
+      askAgain(cleared);
       // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab.
       if (signIn?.person) signIn.signOut().catch(() => undefined);
     });

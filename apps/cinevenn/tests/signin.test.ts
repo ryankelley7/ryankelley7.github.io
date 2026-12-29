@@ -287,6 +287,22 @@ it("E9, E20: gives the API's reason too when another tab was refused first and h
   await reads(page, "Choose your name, and start swiping.");
 });
 
+it("E20: gives the API's reason too when another tab signs out during the second sign-in", async () => {
+  const page = await app.open({});
+  await ready(page);
+  await page.evaluate(() => ((window as unknown as { release: () => void }).release = window.signInTest.hold()));
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
+  const refused = page.waitForResponse((response) => response.url().endsWith("/me"));
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await refused;
+  await page.evaluate(() => {
+    window.signInTest.expire(false);
+    (window as unknown as { release: () => void }).release();
+  });
+  await reads(page, "Somebody signed in with this address before and didn't join.");
+});
+
 it("E20: stays signed out when somebody signs out during the second sign-in", async () => {
   const page = await app.open({});
   await type(page, "Test account email", NEW);

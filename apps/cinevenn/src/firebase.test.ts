@@ -179,9 +179,13 @@ it("E20: never signs in the person from Google's window once somebody else is th
 
   // Two requests that were refused at once share it, and the person's own new account is no reason to stop.
   await signIn.signIn();
-  vi.mocked(auth.signInWithCredential).mockClear().mockImplementationOnce(signsIn);
+  const again = { ...BEN, uid: "ben again", email: "ben@other.example" };
+  vi.mocked(auth.signInWithCredential).mockClear().mockImplementationOnce(async () => {
+    firebase().currentUser = again;
+    return { user: again } as unknown as auth.UserCredential;
+  });
   const both = [signIn.again(), signIn.again()];
-  changes({ ...BEN, uid: "ben again" });
+  changes(again);
   expect(await Promise.all(both)).toEqual([true, true]);
   expect(auth.signInWithCredential).toHaveBeenCalledOnce();
   changes(BEN);

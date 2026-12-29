@@ -12,7 +12,8 @@ declare global {
     /** What the tests can do to the sign-in. */
     signInTest: {
       /** The sign-in stops being valid, as when the account was signed out everywhere. */
-      expire: () => void;
+      /** `told` is whether the page hears of it at once. It doesn't during `again`. */
+      expire: (told?: boolean) => void;
       /** The next attempt to sign in or to send a link fails this way. */
       fail: (problem: SignInProblem) => void;
       /** For every attempt to sign in: whether it came straight from a tap, as phones ask for. */
@@ -41,9 +42,9 @@ export async function createSignIn(): Promise<SignIn> {
   };
 
   window.signInTest = {
-    expire: () => {
+    expire: (told = true) => {
       localStorage.removeItem(KEY);
-      changed();
+      if (told) changed();
     },
     fail: (problem) => (failure = problem),
     fromTap,

@@ -97,8 +97,8 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
   let old = "";
   /** What Google's window gave last and whose account it led to, until it is used for one more sign-in. */
   let fromGoogle: { credential: AuthCredential; uid: string } | null = null;
-  /** The sign-in with that, while it runs, and whether somebody has signed out or another person in meanwhile, here or in another tab. */
-  let trying: { email: string | null; left: boolean; done: Promise<boolean> } | null = null;
+  /** The sign-in with that, while it runs, and everyone who was signed in meanwhile, here or in another tab. Null stands for nobody. */
+  let trying: { seen: (string | null)[]; done: Promise<boolean> } | null = null;
   /** While a link signs somebody in, nobody hears of it, because that takes more than one step. */
   let opening = false;
   let missed = false;
@@ -122,7 +122,7 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
       onAuthStateChanged(auth, (user) => {
         // Whoever called `again` looks for themselves once it is over.
         if (!trying) tell();
-        else if (user?.email !== trying.email) trying.left = true;
+        else trying.seen.push(user?.uid ?? null);
       });
     },
 
@@ -160,15 +160,18 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
       fromGoogle = null;
       // Another person may have signed in since, in another tab.
       if (!given || given.uid !== user?.uid) return Promise.resolve(false);
-      const mine = { email: user.email, left: false, done: Promise.resolve(false) };
+      const mine = { seen: [] as (string | null)[], done: Promise.resolve(false) };
+      /** Whether somebody has signed out or another person in. The person's new account can have another address than the old one. */
+      const left = (uid = given.uid) => mine.seen.some((seen) => seen !== given.uid && seen !== uid);
       trying = mine;
       mine.done = (async () => {
         try {
-          if (!(await isVouchedFor(auth, await signInWithCredential(auth, given.credential)))) return false;
-          if (mine.left) await signOut(auth);
+          const result = await signInWithCredential(auth, given.credential);
+          if (!(await isVouchedFor(auth, result))) return false;
+          if (left(result.user.uid)) await signOut(auth);
           return true;
         } catch {
-          return mine.left;
+          return left();
         } finally {
           trying = null;
         }
@@ -203,7 +206,7 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
 
     async signOut() {
       fromGoogle = null;
-      if (trying) trying.left = true;
+      trying?.seen.push(null);
       await signOut(auth);
     },
 
