@@ -804,6 +804,33 @@ describe("its link", () => {
     expect(party.others.has(cleo)).toBe(true);
   });
 
+  it("R27: asks again once they have left it, and waits for the answer whatever news comes", async () => {
+    const { olive, ben, cleo, dana } = four();
+    const party = app.api.start(olive, ben);
+    const page = await app.open({ as: dana, hash: `#/invite/${party.invite}` });
+    /** Opens the link again, and lets the page hear of a request to be friends. */
+    async function asksAgain(from: Person, requests: string): Promise<void> {
+      await page.evaluate((code) => (location.hash = `#/invite/${code}`), party.invite);
+      await reads(page, "Join Olive's party?");
+      app.api.ask(from, dana);
+      await hide(page, false);
+      await find(page, "link", requests).wait();
+      expect(await address(page)).toBe(`#/invite/${party.invite}`);
+      expect(await heading(page)).toBe("Join Olive's party?");
+    }
+    await press(page, "Join the party");
+    await press(page, "Leave party");
+    await confirm(page, "Leave party");
+    await expect.poll(() => address(page)).toBe("#/match");
+    await asksAgain(ben, "Friends 1 request");
+    await press(page, "Join the party");
+    await calls(page, "Party with Ben and Olive");
+    // This time in another tab, where they also became a friend of Olive. The page hears of that only now.
+    party.others.delete(dana);
+    app.api.connect(olive, dana);
+    await asksAgain(cleo, "Friends 2 requests");
+  });
+
   it("R2, R24, R27: lets somebody new join CineVenn, asks about their taste, and leads on to the party", async () => {
     const { olive } = four();
     const party = app.api.start(olive);

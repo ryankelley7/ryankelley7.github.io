@@ -392,6 +392,26 @@ func TestASlowTMDBHoldsNobodyUp(t *testing.T) {
 		}
 		soon(t, begin)
 	})
+	t.Run("slow about the details of what friends want", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, 100)
+		w.tmdb.places = `{"rent": [{"provider_name": "Shop", "display_priority": 1}]}`
+		// The details of movie 3 don't come at all, so they take all the time that there is for details.
+		server := httptest.NewServer(http.HandlerFunc(func(answer http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/movie/3" {
+				<-r.Context().Done()
+				return
+			}
+			w.tmdb.ServeHTTP(answer, r)
+		}))
+		defer server.Close()
+		w.url = server.URL
+		w.restart()
+		w.tmdb.released = map[int]string{1: "2026-12-18", 2: "2026-12-18"}
+		begin := time.Now()
+		same(t, "shown", w.wants(1, 2, 3, 4), []int{1, 2, 4})
+		soon(t, begin)
+	})
 	t.Run("silent after the first page of a search", func(t *testing.T) {
 		t.Parallel()
 		w := newWorld(t, 100)

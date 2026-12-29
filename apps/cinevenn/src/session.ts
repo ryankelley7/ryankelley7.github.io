@@ -37,8 +37,10 @@ export interface Session {
   drop(other: Named): Promise<void>;
   /** Connects the person with whoever's link this is. The link of a party takes them into that instead, and then `party` is its id. */
   connect(code: string, from: Named, party?: string): Promise<void>;
-  /** Whether the person has joined this party with such a link. */
+  /** Whether the person has joined this party with such a link, and hasn't been found outside it since. */
   hasEntered(party: string): boolean;
+  /** Notes that the person isn't in this party now. They may have left it since they joined it, also in another tab. */
+  isOutside(party: string): void;
   /** Ends a party that the person started, or leaves somebody else's. Resolves with whether that is done. */
   quit(party: Party): Promise<boolean>;
   /** Saves the genres that the person likes best. When they are changed several times in a row, only the last ones have to arrive. */
@@ -179,10 +181,8 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
         },
         () => !isOpen(id),
       ),
-    connect: (code, { id, name }, party) => {
-      // They may have left it since they joined it the last time.
-      if (party) entered.delete(party);
-      return change(
+    connect: (code, { id, name }, party) =>
+      change(
         party ?? id,
         party ? `You could not join the party of ${name}.` : `You and ${name} could not be connected.`,
         async () => {
@@ -191,9 +191,9 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
           else session.befriend(from);
         },
         () => (party ? entered.has(party) : isFriend(id)),
-      );
-    },
+      ),
     hasEntered: (party) => entered.has(party),
+    isOutside: (party) => void entered.delete(party),
     async quit({ id, host }) {
       // The other way round.
       quitted.delete(id);

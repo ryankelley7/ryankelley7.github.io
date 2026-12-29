@@ -43,6 +43,7 @@ export function invitePage(session: Session, code: string): View {
   async function show(invite: Invite): Promise<void> {
     const { id, name, relation } = invite;
     from = invite;
+    if (invite.party && !invite.party.joined) session.isOutside(invite.party.id);
     // They can have been connected in another tab, or by the other person, who can also have ended that. But this
     // answer can be out of date too, when it comes late.
     if ((relation === "friend") !== session.isFriend(id)) await session.refresh();
