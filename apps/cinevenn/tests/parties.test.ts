@@ -321,11 +321,11 @@ describe("its deck", () => {
     await reads(page, "Because you want to watch Movie 05", "article");
     await press(page, "Seen");
     await reads(page, "How was it?", "article");
-    const next = () => page.$eval(".next-card", (card) => card.textContent);
-    expect(await next()).toContain("Because");
+    const next = () => page.$eval(".next-card .because", (line) => getComputedStyle(line).display);
+    expect(await next()).not.toBe("none");
     party.others.add(ben);
     await reads(page, "Party with Ben");
-    await expect.poll(next).not.toContain("Because");
+    await expect.poll(next).toBe("none");
   });
 
   it("R28: brings what somebody wants meanwhile soon", async () => {

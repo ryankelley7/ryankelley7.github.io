@@ -1,6 +1,6 @@
 import { codeOf, type Known } from "../api";
 import { confirmed } from "../dialog";
-import { busy, type Child, el, land, put, redraw } from "../dom";
+import { busy, el, land, plainButton, put, redraw, type Child } from "../dom";
 import { inviteBox } from "../invite-link";
 import { outOfDate, problem, wordsFor } from "../notices";
 import { friendAddress } from "../route";
@@ -155,7 +155,7 @@ export function friendsPage(session: Session): View {
           },
         },
         el("label", { for: field.id }, "Your username"),
-        el("div", { class: "field-row" }, field, save, now !== "" && el("button", { type: "button", class: "button", onclick: done }, "Cancel")),
+        el("div", { class: "field-row" }, field, save, now !== "" && plainButton("Cancel", done)),
         wrong,
         el("p", { class: "small" }, now ? "Friends can no longer add you with the old one. You keep the friends you have." : "Choose one, so that friends can add you with it."),
       ),
@@ -169,7 +169,7 @@ export function friendsPage(session: Session): View {
   // --- The invite link ---
 
   const box = inviteBox(session);
-  const replace = el("button", { type: "button", class: "button", onclick: () => void newLink() }, "Replace link");
+  const replace = plainButton("Replace link", () => void newLink());
   box.buttons.append(replace);
 
   async function newLink(): Promise<void> {
@@ -185,7 +185,7 @@ export function friendsPage(session: Session): View {
 
   // --- The account ---
 
-  const signOut = el("button", { type: "button", class: "button", onclick: () => void busy(signOut, leave) }, "Sign out");
+  const signOut = plainButton("Sign out", () => void busy(signOut, leave));
   const stays = el("div");
   async function leave(): Promise<void> {
     put(stays);

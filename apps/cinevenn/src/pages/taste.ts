@@ -1,7 +1,7 @@
 // The questions about someone's taste: the genres they like, then some well-known movies one at a time.
 
 import type { Genre, Movie, Opinion } from "../api";
-import { busy, el, land, put } from "../dom";
+import { busy, el, land, plainButton, put } from "../dom";
 import { ICONS } from "../icons";
 import { facts, poster } from "../movie";
 import { loading, MARK_NAMES, notSaved, problem, titleOf, wordsFor } from "../notices";
@@ -119,8 +119,8 @@ export function tastePage(session: Session, party: string): View {
     const card = el("div", { class: "asked" });
     const left = el("p", { class: "small asked-left" });
     const buttons = ANSWERS.map(([answer, name, look]) => el("button", { type: "button", class: `action action-${look}`, onclick: () => give(answer) }, ICONS[look](), el("span", {}, name)));
-    const back = el("button", { type: "button", class: "button", onclick: () => at > 0 && show(at - 1) }, "Back");
-    const enough = el("button", { type: "button", class: "button", onclick: () => finish(given()) }, "That's enough");
+    const back = plainButton("Back", () => at > 0 && show(at - 1));
+    const enough = plainButton("That's enough", () => finish(given()));
     const title = el("h2", { tabindex: -1 }, "Did you like these?");
     /** How many movies they liked or disliked. */
     const given = () => [...answers.values()].filter((answer) => answer && answer !== "neutral").length;
@@ -174,7 +174,7 @@ export function tastePage(session: Session, party: string): View {
   // --- The end ---
 
   function finish(rated: number): void {
-    const more = el("button", { type: "button", class: "button", onclick: () => void busy(more, askMovies) }, "Rate more movies");
+    const more = plainButton("Rate more movies", () => void busy(more, askMovies));
     const title = el("h2", { tabindex: -1 }, rated || picked.size ? "Your movies are picked for you" : "All set");
     put(
       part,
