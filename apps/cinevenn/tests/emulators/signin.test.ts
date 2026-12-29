@@ -274,6 +274,18 @@ it("E20, R3: goes on by itself after Google when the sign-in didn't make the acc
   expect(ben.body.id).not.toBe(sub);
 });
 
+it("E20: gives the reason too when the account that the second sign-in made is refused later", async () => {
+  await setMade(claimsOf(await unverifiedToken("ben@example.com")).sub);
+  const page = await openIn(await newBrowser(), "");
+  await type(page, "Test account email", "ben@example.com");
+  await press(page, "Sign in");
+  await type(page, "Your name", "Ben");
+  // As when they have signed in on another phone since.
+  await setMade(claimsOf(await googleToken("ben@example.com")).sub);
+  await press(page, "Join CineVenn");
+  await reads(page, CLEARED);
+});
+
 it("E20: goes on by itself after Google too when another tab was refused first", async () => {
   const { sub } = claimsOf(await unverifiedToken("ben@example.com"));
   await setMade(sub);

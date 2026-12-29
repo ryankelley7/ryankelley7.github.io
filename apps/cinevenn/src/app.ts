@@ -159,9 +159,9 @@ export function startApp(main: HTMLElement, env: Env): void {
     void enter();
   }
 
-  /** Goes on after a sign-in on this page. */
-  function signedIn(): void {
-    follow();
+  /** Goes on after a sign-in on this page. `cleared` is for `askAgain`. */
+  function signedIn(cleared = false): void {
+    follow(cleared);
     mine = who?.uid;
   }
 
@@ -281,7 +281,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     // be made without asking them for anything. Whoever isn't signed in any more has to do that themselves.
     const isMine = mine === who?.uid;
     const cleared = refused && isMine && !session;
-    if (!session && signIn?.person && (await signIn.again())) return follow(cleared);
+    if (!session && (await signIn?.again())) return signedIn(cleared);
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
       askAgain(cleared);
