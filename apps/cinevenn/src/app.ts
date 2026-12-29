@@ -125,7 +125,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     const words = all.length > 1 ? `${all.length} changes could not be saved. The last one: ${all.at(-1)?.words}` : all[0]?.words;
     const shown = words && problem(words, () => void saveAgain());
     if (shown) shown.append(el("button", { type: "button", class: "button", onclick: () => session?.troubles.clear() }, "Dismiss"));
-    put(troubles, shown);
+    put(troubles, session?.saver.slow && el("p", { class: "notice notice-warning", role: "status" }, "Your connection is slow. Keep this page open until your marks are saved."), shown);
   }
 
   /** Tries again to save what could not be saved, and lets the page show what has come of that. */
@@ -134,7 +134,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     const { saver, troubles } = session;
     const before = saver.saved;
     troubles.retry();
-    await saver.idle();
+    await saver.idle(true);
     if (saver.saved > before) page?.update?.();
   }
 
@@ -390,7 +390,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     session = createSession({ api: api as Api, me, email: who?.email ?? "", signOut });
     // Whoever comes to the app itself is asked once. Every other address opens what it names.
     if (!me.taste && isPlain(location.hash)) history.replaceState(null, "", "#/taste");
-    session.troubles.onChange = showTroubles;
+    session.troubles.onChange = session.saver.onSlow = showTroubles;
     const mine = turn;
     session.onNews = () => {
       if (mine !== turn) return;

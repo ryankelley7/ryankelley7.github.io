@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type Api, ApiError, type Mark, type Movie } from "./api";
 import { Deck } from "./deck";
 import { Saver } from "./saver";
@@ -784,6 +784,29 @@ describe("a lost answer", () => {
 });
 
 describe("a mark that can't be saved", () => {
+  it("E1, R6: is taken back for good when it was sent again, although the API had it from the first time", async () => {
+    vi.useFakeTimers();
+    try {
+      const { deck, marks, troubles, changes, loseAnswers, breakApi, pause } = await deckOf(9);
+      const release = pause();
+      loseAnswers();
+      deck.mark("want");
+      await vi.advanceTimersByTimeAsync(10_000);
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(marks.get(1)).toBe("want");
+      breakApi(null);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(troubles.all).toEqual([]);
+      deck.undo();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(changes()).toEqual(["PUT /marks/1 want", "PUT /marks/1 want", "DELETE /marks/1"]);
+      expect(marks.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("E1: puts the movies back in their order, says which, and saves them all on request", async () => {
     const { deck, marks, troubles, breakApi, ids } = await deckOf(9);
     const before = ids();
