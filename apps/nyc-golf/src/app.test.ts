@@ -914,6 +914,21 @@ describe("a tap on a control drawn before the record changed", () => {
 });
 
 describe("keyboard focus when the focused control goes away", () => {
+  // An iPhone opens a menu that gets focus while someone taps.
+  it("moves focus to the course count, never to a menu, when filters are cleared in the list", () => {
+    const { count, one } = setup();
+    const budget = one<HTMLSelectElement>("#max-cost");
+    const cheapest = budget.options[1]!.value;
+    for (const clear of ['[data-action="clear-budget"]', '[data-action="show-all"]']) {
+      budget.value = cheapest;
+      budget.dispatchEvent(new Event("change"));
+      one(clear).focus();
+      one(clear).click();
+      expect(count()).toBe("50 of 50 courses");
+      expect(document.activeElement).toBe(one('[data-part="count"]'));
+    }
+  });
+
   const focusKey = () => (document.activeElement as HTMLElement).dataset.focus;
   const press = (el: HTMLElement) => {
     el.focus();
