@@ -142,10 +142,10 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   /** Follows who is signed in: after a sign-in on this page, and after a change in another tab. `cleared` is for `askAgain`. */
   function follow(cleared = false): void {
-    const now = signIn?.person ?? null;
-    if (now === null) {
-      // Signed out on purpose, in this tab or another one. Otherwise the sign-in has expired.
-      if (who && isRemembered()) askAgain(cleared);
+    const now = signIn?.person;
+    if (!now) {
+      // Without a sign-in to remember it was ended on purpose, in this tab or another one. Otherwise it has expired, maybe before this visit.
+      if (isRemembered() && (who || !link)) askAgain(cleared);
       else if (link) void finish(link);
       else welcome();
       return;
@@ -283,8 +283,9 @@ export function startApp(main: HTMLElement, env: Env): void {
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
       askAgain(cleared);
-      // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab.
-      if (signIn?.person) signIn.signOut().catch(() => undefined);
+      // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab. A tab that only
+      // follows another one leaves that to it, because the other one may be signing in once more.
+      if (signIn?.person && (session || hasSignedIn)) signIn.signOut().catch(() => undefined);
     });
   }
 

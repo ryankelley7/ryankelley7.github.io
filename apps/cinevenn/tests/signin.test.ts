@@ -303,6 +303,27 @@ it("E20: gives the API's reason too when another tab signs out during the second
   await reads(page, "Somebody signed in with this address before and didn't join.");
 });
 
+it("E9: says that a sign-in has expired when it ended before this visit, and not after signing out", async () => {
+  const olive = app.api.join("Olive");
+  const page = await app.open({ as: olive });
+  await shows(page, "Movie 01");
+  await page.evaluate(() => window.signInTest.expire(false));
+  await page.reload();
+  await reads(page, "Your sign-in has expired. Sign in again to go on.");
+  // A link still signs in.
+  const other = await app.openTab(page, linkFor(olive.email).replace(/^[^?]*/, ""));
+  await finishAs(other, olive.email);
+  await shows(other, "Movie 01");
+  await page.bringToFront();
+  await shows(page, "Movie 01");
+  await go(page, "Friends");
+  await press(page, "Sign out");
+  await find(page, "button", "Email me a link").wait();
+  await page.reload();
+  await find(page, "button", "Email me a link").wait();
+  expect(await textOf(page, "body")).not.toContain("expired");
+});
+
 it("E20: stays signed out when somebody signs out during the second sign-in", async () => {
   const page = await app.open({});
   await type(page, "Test account email", NEW);

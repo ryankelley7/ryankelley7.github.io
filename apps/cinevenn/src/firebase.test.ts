@@ -142,6 +142,17 @@ it("E20: signs in once more with what Google's window gave, but only once and on
   expect(auth.signOut).toHaveBeenCalledOnce();
 });
 
+it("E15, E20: ends a sign-in that the API may have refused before it sends a link, so that the link is taken", async () => {
+  await signIn.sendLink("ben@example.com", "https://site.test/");
+  expect(auth.signOut).not.toHaveBeenCalled();
+  firebase().currentUser = BEN;
+  vi.mocked(auth.sendSignInLinkToEmail).mockClear();
+  await signIn.sendLink("ben@example.com", "https://site.test/");
+  expect(auth.signOut).toHaveBeenCalledOnce();
+  // Whoever signs in while it is being sent stays.
+  expect(auth.signOut).toHaveBeenCalledBefore(vi.mocked(auth.sendSignInLinkToEmail));
+});
+
 it("E20: never signs in the person from Google's window once somebody else is there, or nobody", async () => {
   vi.spyOn(auth.GoogleAuthProvider, "credentialFromResult").mockReturnValue(auth.GoogleAuthProvider.credential("a token"));
   const signsIn = async () => {
@@ -184,9 +195,11 @@ it("E20: never signs in the person from Google's window once somebody else is th
     firebase().currentUser = again;
     return { user: again } as unknown as auth.UserCredential;
   });
+  vi.mocked(auth.signOut).mockClear();
   const both = [signIn.again(), signIn.again()];
   changes(again);
   expect(await Promise.all(both)).toEqual([true, true]);
+  expect(auth.signOut).not.toHaveBeenCalled();
   expect(auth.signInWithCredential).toHaveBeenCalledOnce();
   changes(BEN);
   expect(listener).toHaveBeenCalledOnce();

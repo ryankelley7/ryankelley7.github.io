@@ -181,6 +181,10 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
 
     async sendLink(email, back) {
       try {
+        // The page leaves a link alone while somebody is signed in, even if the API has refused them. Whoever signs in
+        // while the link is being sent stays.
+        fromGoogle = null;
+        if (auth.currentUser) await signOut(auth);
         await sendSignInLinkToEmail(auth, email, { url: back, handleCodeInApp: true });
       } catch (error) {
         throw problem(error);

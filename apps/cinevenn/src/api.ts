@@ -143,7 +143,7 @@ export function createApi({ base, token, expired, fetch }: ApiOptions): Api {
       // The person may have signed in again since this was sent. Then only the old sign-in was refused.
       // Without a token by now it is this one that was refused, maybe in another tab first.
       if ((await token().catch(() => used)) !== used) return send(method, path, body, signal);
-      throw new SignInError("expired", { cause: "refused" });
+      throw new SignInError("expired", { cause: true });
     }
     const text = await answer.text();
     const read = (text ? JSON.parse(text) : undefined) as { error?: unknown } | undefined;
@@ -179,7 +179,8 @@ export function createApi({ base, token, expired, fetch }: ApiOptions): Api {
         return (await sendInTime(method, path, body)) as T;
       } catch (error) {
         if (!isExpired(error)) throw error;
-        await expired(Boolean(error.cause));
+        // Any other cause is Firebase's own error, and then nothing was sent.
+        await expired(error.cause === true);
       }
     }
   };

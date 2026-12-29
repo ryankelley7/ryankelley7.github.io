@@ -78,6 +78,10 @@ export async function createSignIn(): Promise<SignIn> {
       return read() !== before;
     },
     async sendLink(email, back) {
+      if (read() !== null) {
+        localStorage.removeItem(KEY);
+        changed();
+      }
       await held;
       failing();
       sent.push({ email, back });

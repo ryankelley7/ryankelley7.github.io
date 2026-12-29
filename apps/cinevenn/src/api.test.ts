@@ -110,6 +110,14 @@ it("E9: does the same when Firebase has no token to give", async () => {
   expect(expired.mock.calls).toEqual([[false]]);
 });
 
+it("E9: doesn't take Firebase's own error for a refusal by the API", async () => {
+  const token = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new SignInError("expired", { cause: new Error("auth/user-token-expired") })).mockResolvedValue("new");
+  const expired = vi.fn<(refused: boolean) => Promise<void>>(async () => undefined);
+  const api = createApi({ base: "", token, expired, fetch: async () => json(200, { genres: [] }) });
+  await expect(api("GET", "/genres")).resolves.toEqual({ genres: [] });
+  expect(expired.mock.calls).toEqual([[false]]);
+});
+
 it("sends nothing more once somebody else has signed in", async () => {
   const fetch = vi.fn(async () => json(401, { error: "sign-in" }));
   const api = createApi({ base: "", token: async () => "old", expired: () => Promise.reject(new SignInError("failed")), fetch });

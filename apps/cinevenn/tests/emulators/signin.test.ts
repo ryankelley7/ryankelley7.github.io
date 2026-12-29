@@ -1,7 +1,7 @@
 // Signing in with a link by email, as Firebase really does it. The emulator sends nothing, and lists its
 // links instead. tests/signin.test.ts covers what the page says around that.
 import type { Server } from "node:http";
-import type { Browser, BrowserContext, Page } from "puppeteer-core";
+import type { Browser, BrowserContext, HTTPRequest, Page } from "puppeteer-core";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { type Api, AUTH, call, clearEmulators, FIRESTORE, freePort, googleToken, joinAs, type Me, OWNER, type Person, PROJECT, startApi, unverifiedToken } from "../acceptance/helpers";
 import { type FakeTmdb, startTmdb } from "../acceptance/tmdb";
@@ -272,6 +272,33 @@ it("E20, R3: goes on by itself after Google when the sign-in didn't make the acc
   const ben = await call<Me>(api, await googleToken("ben@example.com"), "GET", "/me");
   expect(ben).toMatchObject({ status: 200, body: { name: "Ben", friends: [{ name: "Olive" }] } });
   expect(ben.body.id).not.toBe(sub);
+});
+
+it("E20: goes on by itself after Google too when another tab was refused first", async () => {
+  const { sub } = claimsOf(await unverifiedToken("ben@example.com"));
+  await setMade(sub);
+  const phone = await newBrowser();
+  const other = await openIn(phone, "");
+  await find(other, "button", "Email me a link").wait();
+  const page = await openIn(phone, "");
+  // Keeps back the first request of the tab that signs in, until the other one has been refused.
+  let first: HTTPRequest | undefined;
+  await page.setRequestInterception(true);
+  page.on("request", (request) => {
+    if (!first && request.method() === "GET" && new URL(request.url()).pathname === "/api/me") first = request;
+    else void request.continue();
+  });
+  await type(page, "Test account email", "ben@example.com");
+  await press(page, "Sign in");
+  await expect.poll(() => textOf(other, "body"), { timeout: 10_000 }).toMatch(/sign in again/i);
+  expect(first).toBeDefined();
+  await first?.continue();
+  for (const tab of [page, other]) {
+    await tab.bringToFront();
+    await reads(tab, "Choose your name, and start swiping.");
+    await signedInAs(tab, "ben@example.com");
+  }
+  expect(claimsOf(await googleToken("ben@example.com")).sub).not.toBe(sub);
 });
 
 it.each([
