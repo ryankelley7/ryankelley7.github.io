@@ -240,7 +240,7 @@ The page has these addresses under `/cinevenn/`: `#/swipe`, `#/movies`, `#/frien
 
 ## Edge cases
 
-- **E1**: A mark that can't be saved: the page says so, puts the movie back as it was and offers to try again. It never shows a mark that was not saved.
+- **E1**: A mark that can't be saved: the page says so, puts the movie back as it was and offers to try again. It never shows a mark that was not saved. On a slow connection a mark that gets no answer within 10 seconds is sent again for up to a minute before that, while the page says that the connection is slow and asks to keep it open. The marks made meanwhile wait behind it. As soon as something else that the person does waits for the marks, such as a list, a friend request or signing out, the page gives up after the try that is under way. A connection whose first try fails at once is reported at once.
 - **E2**: TMDB is down or refuses: Swipe and search say movie data is unavailable right now. Lists and matches still work from saved details, and a movie without saved details shows as "Title unavailable" and can still be cleared.
 - **E3**: The API is starting or unreachable: the page shows that it is loading, and after 10 seconds an error with a retry button.
 - **E4**: An invite link that was replaced or never existed says it no longer works. One's own link says so. A link from someone already connected opens that friend's page.

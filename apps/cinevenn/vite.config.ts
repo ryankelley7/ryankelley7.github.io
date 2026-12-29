@@ -13,6 +13,9 @@ export default defineConfig(({ command, mode }) => ({
   // False only in a production build, the one copy of the page that may use the live addresses. The
   // build drops everything behind it, such as the form that stands in for Google's window.
   define: { __EMULATORS__: JSON.stringify(command !== "build" || mode !== "production") },
+  // Vite's stand-in for browsers without modulepreload only fetches files a little sooner, and it would take 700
+  // bytes of the first script. They work without it.
+  build: { modulePreload: { polyfill: false } },
   optimizeDeps: { entries: ["index.html"] },
   server: { watch: { ignored: (path: string) => path.startsWith(agentWorktrees) } },
   test: {
