@@ -312,6 +312,22 @@ describe("its deck", () => {
     expect(await textOf(page, ".stage")).not.toContain("Because");
   });
 
+  it("R28: gives no reason on the next card either, when somebody comes during the question after Seen", async () => {
+    const { olive, ben } = four();
+    const party = app.api.start(olive);
+    for (const id of [1, 2, 3, 4]) app.api.because.set(id, { title: "Movie 05", mark: "want" });
+    const page = await open(olive, party);
+    await go(page, "Start swiping");
+    await reads(page, "Because you want to watch Movie 05", "article");
+    await press(page, "Seen");
+    await reads(page, "How was it?", "article");
+    const next = () => page.$eval(".next-card", (card) => card.textContent);
+    expect(await next()).toContain("Because");
+    party.others.add(ben);
+    await reads(page, "Party with Ben");
+    await expect.poll(next).not.toContain("Because");
+  });
+
   it("R28: brings what somebody wants meanwhile soon", async () => {
     const { olive, ben } = four();
     const page = await open(olive, app.api.start(olive, ben));

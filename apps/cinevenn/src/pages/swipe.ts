@@ -208,7 +208,8 @@ export function swipePage(session: Session): View {
         sizes.disconnect();
         for (const words of card.querySelectorAll(".overview")) sizes.observe(words);
       }
-      if (together()) card.querySelector(".because")?.remove();
+      // The next card can be one of those too.
+      if (together()) for (const line of stage.querySelectorAll(".because")) line.remove();
       const asks = card.classList.toggle("asks", deck.asking !== null);
       cutShort();
       const news = asks ? `How was ${titleOf(movie)}?` : `Now showing ${titleOf(movie)}.`;
