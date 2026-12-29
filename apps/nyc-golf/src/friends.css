@@ -22,9 +22,10 @@
   white-space: normal;
 }
 
-/* Focus moves to a heading only to show and read out what a tap brought up. Nothing in it can be pressed. */
+/* Focus moves to these only to show and read out what a tap brought up. Nothing in them can be pressed. */
 .friends h2:focus-visible,
-#courses-heading:focus-visible {
+#courses-heading:focus-visible,
+[data-part='count']:focus-visible {
   outline: none;
 }
 

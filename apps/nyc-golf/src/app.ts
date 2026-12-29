@@ -827,7 +827,9 @@ export function mountApp(root: HTMLElement, env: AppEnv, canSignIn = false): App
         }
         if (action === "show-all" || action === "clear-region") state.region = "all";
         filtersChanged();
-        (mapOpen ? part("map-filters") : costSelect).focus();
+        // Never to a menu: an iPhone opens one that gets focus during a tap.
+        if (mapOpen) part("map-filters").focus();
+        else jumpTo(countEl, "nearest");
         break;
       case "toggle":
         // A mark that has already changed is now what this tap asked for, so it only has to be shown.
@@ -1055,7 +1057,7 @@ function shellHtml(): string {
           </div>
         </div>
         <div class="course-count">
-          <p class="small" data-part="count" aria-live="polite"></p>
+          <p class="small" data-part="count" aria-live="polite" tabindex="-1"></p>
           <span class="serif" data-part="map-sort" hidden></span>
         </div>
         <div class="no-results" data-part="empty" hidden>
