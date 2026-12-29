@@ -149,8 +149,10 @@ export function swipePage(session: Session): View {
 
   // --- The card ---
 
+  /** The person swipes for others too. Then a card gives no reason, also one that was dealt before they came. */
+  const together = () => !!deck.company?.people;
   /** Says which of the person's own movies this one comes from. */
-  const reason = ({ because }: Card) => because && el("p", { class: "because" }, `Because you ${because.mark === "liked" ? "liked" : "want to watch"} ${because.title}`);
+  const reason = ({ because }: Card) => because && !together() && el("p", { class: "because" }, `Because you ${because.mark === "liked" ? "liked" : "want to watch"} ${because.title}`);
 
   function cardFor(movie: Card): HTMLElement[] {
     const words = el("p", { class: "overview" }, movie.overview);
@@ -206,6 +208,7 @@ export function swipePage(session: Session): View {
         sizes.disconnect();
         for (const words of card.querySelectorAll(".overview")) sizes.observe(words);
       }
+      if (together()) card.querySelector(".because")?.remove();
       const asks = card.classList.toggle("asks", deck.asking !== null);
       cutShort();
       const news = asks ? `How was ${titleOf(movie)}?` : `Now showing ${titleOf(movie)}.`;
