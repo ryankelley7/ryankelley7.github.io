@@ -70,6 +70,8 @@ export async function createSignIn(): Promise<SignIn> {
       localStorage.setItem(KEY, email);
       changed();
     },
+    // tests/emulators/signin.test.ts covers the real one.
+    again: async () => false,
     async sendLink(email, back) {
       await held;
       failing();

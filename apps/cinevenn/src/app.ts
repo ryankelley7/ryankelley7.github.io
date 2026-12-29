@@ -99,6 +99,8 @@ export function startApp(main: HTMLElement, env: Env): void {
   let link: string | null = null;
   /** Whether the page is signing in with it, or asks for the address it was sent to. */
   let finishing = false;
+  /** Whether somebody has signed in on this page. Otherwise the browser remembers them from before. */
+  let hasSignedIn = false;
   /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
   let turn = 0;
   /** Goes up whenever a try to let the person in begins or is over, so that its late answers can be told apart. */
@@ -157,6 +159,12 @@ export function startApp(main: HTMLElement, env: Env): void {
     void enter();
   }
 
+  /** Goes on after a sign-in on this page. */
+  function signedIn(): void {
+    hasSignedIn = true;
+    follow();
+  }
+
   /** Forgets everything about whoever was signed in before. */
   function startOver(): void {
     turn += 1;
@@ -170,7 +178,7 @@ export function startApp(main: HTMLElement, env: Env): void {
   }
 
   /** The ways to sign in. `email` is what the field for a link starts with, and `trouble` says why the last link didn't work. */
-  const control = (email = "", trouble = "") => (loaded ? signInControl({ loaded, email: email || sentTo(), trouble, signedIn: follow, reload: env.reload }) : el("p", { class: "notice notice-warning" }, "CineVenn isn't open yet."));
+  const control = (email = "", trouble = "") => (loaded ? signInControl({ loaded, email: email || sentTo(), trouble, signedIn, reload: env.reload }) : el("p", { class: "notice notice-warning" }, "CineVenn isn't open yet."));
 
   let welcomed: HTMLElement | null = null;
   /** `trouble` says why a sign-in link didn't work, and `email` is the address that was typed for it. */
@@ -178,6 +186,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     // It stays when it is showing already, with whatever was typed into it.
     if (!who && welcomed?.isConnected) return;
     who = null;
+    hasSignedIn = false;
     startOver();
     welcomed = welcomePage({ invited: readRoute(location.hash).page === "invite", control: control(email, trouble) });
     show("welcome", "", welcomed);
@@ -208,7 +217,7 @@ export function startApp(main: HTMLElement, env: Env): void {
       giveUp(DEAD_LINK, email);
       return "";
     }
-    follow();
+    signedIn();
     return "";
   }
 
@@ -238,8 +247,13 @@ export function startApp(main: HTMLElement, env: Env): void {
     // An open window keeps everything beside it from being used. Closing it gives the focus back.
     for (const dialog of app.querySelectorAll("dialog")) dialog.close();
     focused = document.activeElement;
-    const title = el("h1", { tabindex: -1 }, "Sign in again");
-    put(gate, plain(title, el("p", {}, session ? "Your sign-in has expired. Sign in again to go on where you were." : "Sign in once more to go on."), control(who?.email)));
+    // Someone new was refused right after signing in, because their address had an account from before (E20 in SPEC.md).
+    const cleared = !session && hasSignedIn;
+    const title = el("h1", { tabindex: -1 }, cleared ? "Sign in once more" : "Sign in again");
+    const why = cleared
+      ? "Somebody signed in with this address before and didn't join. In case that wasn't you, CineVenn has cleared it, and your next sign-in starts fresh."
+      : `Your sign-in has expired. Sign in again to go on${session ? " where you were" : ""}.`;
+    put(gate, plain(title, el("p", {}, why), control(who?.email)));
     gate.hidden = false;
     app.hidden = true;
     bar.hidden = true;
@@ -260,7 +274,10 @@ export function startApp(main: HTMLElement, env: Env): void {
     if (!refused && focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
 
-  function expired(): Promise<void> {
+  async function expired(): Promise<void> {
+    // Someone new needs an account that this sign-in makes (E20 in SPEC.md). Right after Google's window it can
+    // be made without asking them for anything.
+    if (!session && (await signIn?.again())) return follow();
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
       askAgain();

@@ -247,6 +247,29 @@ it("E9: goes on where the person was, once the link is opened in the same browse
   await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "want" });
 });
 
+it("E9, E20: says why it asks for another sign-in, right after one and on a later visit", async () => {
+  const inView = async (page: Page) => {
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    for (const name of ["Sign in", "Email me a link"]) expect(await find(page, "button", name).map((button) => button.getBoundingClientRect().bottom).wait()).toBeLessThanOrEqual(667);
+    expect(await valueOf(page, FIELD)).toBe(NEW);
+  };
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
+  const page = await app.open({ width: 375, height: 667 });
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await reads(page, "Somebody signed in with this address before and didn't join.");
+  await inView(page);
+  app.api.mend();
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await reads(page, "Choose your name, and start swiping.");
+
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
+  await page.reload();
+  await reads(page, "Your sign-in has expired. Sign in again to go on.");
+  await inView(page);
+});
+
 it("E17: says which address is signed in where it asks for an invite or a name, and offers to sign out", async () => {
   const olive = app.api.join("Olive");
   for (const [hash, words] of [["", "Choose your name, and start swiping."], [`#/invite/${olive.invite}`, "Olive invited you"], ["#/invite/OLD", "This invite link no longer works"]] as const) {

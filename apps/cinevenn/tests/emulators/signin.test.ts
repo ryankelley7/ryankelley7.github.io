@@ -197,6 +197,8 @@ const claimsOf = (token: string) => JSON.parse(Buffer.from(token.split(".")[1] ?
 /** Makes this account an hour old. */
 const setMade = (localId: string) => firebase("update", { localId, createdAt: String(Date.now() - 3_600_000) }, true);
 const MALLORY = "mallory@example.com";
+/** What the page says when a link by email led to an account from before. */
+const CLEARED = "Somebody signed in with this address before and didn't join.";
 /** Links the Google account of MALLORY to this person's account. */
 async function linkMallory(idToken: string): Promise<void> {
   const google = JSON.stringify({ sub: MALLORY, email: MALLORY, email_verified: true });
@@ -236,7 +238,7 @@ it("E20, R3: asks someone new to sign in again when their sign-in didn't make th
   await accountFromBefore("ben@example.com");
   const phone = await newBrowser();
   const page = await openIn(phone, await askFor(await openIn(phone, invited(olive)), "ben@example.com"));
-  await reads(page, "Sign in once more to go on.");
+  await reads(page, CLEARED);
   const again = await openIn(phone, await askFor(page, "ben@example.com"));
   await reads(again, "Olive invited you");
   expect(await find(again, "textbox", "Your name").map((field) => (field as HTMLInputElement).value).wait()).toBe("");
@@ -245,6 +247,31 @@ it("E20, R3: asks someone new to sign in again when their sign-in didn't make th
   await reads(again, "Which genres do you like?");
   expect(claimsOf(await googleToken(MALLORY)).email).toBe(MALLORY);
   expect(await call(api, await googleToken(MALLORY), "GET", "/me")).toMatchObject({ status: 403, body: { error: "invite-needed" } });
+});
+
+it("E20, R3: goes on by itself after Google when the sign-in didn't make the account, with the invite", async () => {
+  const olive = await joinOwner();
+  const { sub } = claimsOf(await unverifiedToken("ben@example.com"));
+  await setMade(sub);
+  const page = await openIn(await newBrowser(), invited(olive));
+  // Everything that the page ever says.
+  await page.evaluate(() => {
+    const said = ((window as unknown as { said: string[] }).said = [] as string[]);
+    new MutationObserver(() => said.push(document.body.innerText)).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+  await type(page, "Test account email", "ben@example.com");
+  await press(page, "Sign in");
+  await reads(page, "Olive invited you");
+  await signedInAs(page, "ben@example.com");
+  await type(page, "Your name", "Ben");
+  await press(page, "Join CineVenn");
+  await reads(page, "Which genres do you like?");
+  const said = await page.evaluate(() => (window as unknown as { said: string[] }).said.join("\n").toLowerCase());
+  expect(said).toContain("olive invited you");
+  expect(said).not.toMatch(/sign in (again|once more)/);
+  const ben = await call<Me>(api, await googleToken("ben@example.com"), "GET", "/me");
+  expect(ben).toMatchObject({ status: 200, body: { name: "Ben", friends: [{ name: "Olive" }] } });
+  expect(ben.body.id).not.toBe(sub);
 });
 
 it.each([
@@ -283,7 +310,7 @@ it("E20: takes the page's word that an account isn't new, however new it seems, 
   const link = await askFor(await openIn(phone, ""), "cleo@example.com");
   const { sub } = claimsOf(await googleToken("cleo@example.com"));
   await firebase("update", { localId: sub, createdAt: String(Date.now() + 60_000) }, true);
-  await reads(await openIn(phone, link), "Sign in once more to go on.");
+  await reads(await openIn(phone, link), CLEARED);
   expect(claimsOf(await googleToken("cleo@example.com")).sub).not.toBe(sub);
 });
 
@@ -308,7 +335,7 @@ it("E17, E20: keeps a person with the address they joined with, and starts afres
   await moveTo("ben@example.com", mallory);
   const phone = await newBrowser();
   const page = await openIn(phone, await askFor(await openIn(phone, invited(cleo)), "ben@example.com"));
-  await reads(page, "Sign in once more to go on.");
+  await reads(page, CLEARED);
   const again = await openIn(phone, await askFor(page, "ben@example.com"));
   await reads(again, "Cleo invited you");
   await type(again, "Your name", "Ben");

@@ -16,6 +16,8 @@ export interface SignIn {
   onChange(listener: () => void): void;
   /** Opens Google's window. Call it straight from a tap, or a phone blocks the window. On the emulators there is no window, and `email` says who signs in. */
   signIn(email?: string): Promise<void>;
+  /** Signs in once more with what Google's window gave last, without opening it. That works once after each time. Says whether it did. */
+  again(): Promise<boolean>;
   /** Sends a sign-in link to this email address, which leads back to `back`. */
   sendLink(email: string, back: string): Promise<void>;
   /** Signs in with a link that the page was opened with. `email` has to be the address it was sent to. */

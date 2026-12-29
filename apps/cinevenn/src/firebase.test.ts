@@ -13,8 +13,9 @@ vi.mock("firebase/auth", async (original) => ({
   getAdditionalUserInfo: vi.fn(),
   onAuthStateChanged: vi.fn(),
   sendSignInLinkToEmail: vi.fn(),
+  signInWithCredential: vi.fn(),
   signInWithEmailLink: vi.fn(),
-  signInWithPopup: vi.fn(),
+  signInWithPopup: vi.fn(async () => ({})),
   signOut: vi.fn(),
   unlink: vi.fn(),
 }));
@@ -98,6 +99,47 @@ it.each([
   user.emailVerified = true;
   await signIn.signIn();
   expect(auth.deleteUser).not.toHaveBeenCalled();
+});
+
+it("E20: signs in once more with what Google's window gave, but only once and only with the last one", async () => {
+  const given = auth.GoogleAuthProvider.credential("a token");
+  vi.spyOn(auth.GoogleAuthProvider, "credentialFromResult").mockReturnValue(given);
+  const signsIn = async () => {
+    firebase().currentUser = BEN;
+    return { user: BEN } as unknown as auth.UserCredential;
+  };
+  vi.mocked(auth.signInWithPopup).mockImplementation(signsIn);
+  vi.mocked(auth.signInWithCredential).mockImplementation(signsIn);
+  expect(await signIn.again()).toBe(false);
+  await signIn.signIn();
+  expect(await signIn.again()).toBe(true);
+  expect(vi.mocked(auth.signInWithCredential).mock.calls).toEqual([[expect.anything(), given]]);
+  expect(await signIn.again()).toBe(false);
+
+  await signIn.signIn();
+  fails(auth.signInWithCredential, "auth/invalid-credential");
+  expect(await signIn.again()).toBe(false);
+
+  // Signing in or out since then leaves nothing to go on with.
+  vi.mocked(auth.signInWithEmailLink).mockImplementation(signsIn);
+  for (const since of [() => signIn.signOut(), () => signIn.openLink("ben@example.com", "https://site.test/")]) {
+    await signIn.signIn();
+    await since();
+    expect(await signIn.again()).toBe(false);
+  }
+  expect(auth.signInWithCredential).toHaveBeenCalledTimes(2);
+
+  // Google has to vouch for the address this time too.
+  await signIn.signIn();
+  vi.mocked(auth.signInWithCredential).mockImplementation(async () => {
+    firebase().currentUser = { ...BEN, emailVerified: false };
+    return {} as auth.UserCredential;
+  });
+  vi.mocked(auth.getAdditionalUserInfo).mockReturnValue({ isNewUser: true, profile: null, providerId: "google.com" });
+  vi.mocked(auth.signOut).mockClear();
+  expect(await signIn.again()).toBe(false);
+  expect(auth.deleteUser).toHaveBeenCalledOnce();
+  expect(auth.signOut).toHaveBeenCalledOnce();
 });
 
 it("R3, E20: takes only the name on the person's own Google account", () => {
