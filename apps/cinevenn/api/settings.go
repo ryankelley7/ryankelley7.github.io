@@ -13,10 +13,17 @@ type settings struct {
 	project   string
 	tmdbToken string
 	tmdbURL   string
+	authURL   string
+	authKey   string
 	origins   []string
 }
 
-const liveSite = "https://ryankelley7.github.io"
+const (
+	liveSite = "https://ryankelley7.github.io"
+	// The apiKey in src/live.ts, which is public by design. It only says which Firebase project is meant.
+	liveKey = "AIzaSyAeYimItITYOLWP80LOJ7nm480bU2TXcDw"
+	authAPI = "identitytoolkit.googleapis.com/v1"
+)
 
 // readSettings reads the variables through get, and refuses a set that would run an unsafe server.
 func readSettings(get func(string) string) (settings, error) {
@@ -25,6 +32,8 @@ func readSettings(get func(string) string) (settings, error) {
 		project:   get("FIREBASE_PROJECT_ID"),
 		tmdbToken: strings.TrimSpace(get("TMDB_TOKEN")),
 		tmdbURL:   strings.TrimSuffix(get("TMDB_BASE_URL"), "/"),
+		authURL:   "https://" + authAPI,
+		authKey:   liveKey,
 	}
 	for _, needed := range [][2]string{{"FIREBASE_PROJECT_ID", s.project}, {"TMDB_TOKEN", s.tmdbToken}} {
 		if needed[1] == "" {
@@ -32,9 +41,13 @@ func readSettings(get func(string) string) (settings, error) {
 		}
 	}
 	// With the Auth emulator, tokens are not signed, so anyone could write their own.
-	emulators := get("FIREBASE_AUTH_EMULATOR_HOST") != "" || get("FIRESTORE_EMULATOR_HOST") != ""
+	authEmulator := get("FIREBASE_AUTH_EMULATOR_HOST")
+	emulators := authEmulator != "" || get("FIRESTORE_EMULATOR_HOST") != ""
 	if emulators && !strings.HasPrefix(s.project, "demo-") {
 		return s, errors.New("the emulators work only with a project whose name starts with demo-")
+	}
+	if authEmulator != "" {
+		s.authURL, s.authKey = "http://"+authEmulator+"/"+authAPI, "demo"
 	}
 	if s.port == "" {
 		s.port = "8080"

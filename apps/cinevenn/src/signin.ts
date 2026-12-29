@@ -5,6 +5,8 @@ export interface Person {
   /** The name on the Google account, or an empty string for someone who has only used links by email. */
   name: string;
   email: string;
+  /** Firebase knew the account already when a link on this page signed them in. */
+  old?: boolean;
 }
 
 export interface SignIn {

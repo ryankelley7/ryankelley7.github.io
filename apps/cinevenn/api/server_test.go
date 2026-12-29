@@ -22,7 +22,7 @@ func TestSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (settings{"8080", "cinevenn", "token", "https://api.themoviedb.org/3", []string{liveSite}}); fmt.Sprint(got) != fmt.Sprint(want) {
+	if want := (settings{"8080", "cinevenn", "token", "https://api.themoviedb.org/3", "https://identitytoolkit.googleapis.com/v1", liveKey, []string{liveSite}}); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	got, err = with(map[string]string{"ALLOWED_ORIGINS": "https://one.example, https://two.example"})
@@ -30,8 +30,10 @@ func TestSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, "origins", got.origins, []string{"https://one.example", "https://two.example"})
-	if _, err := with(map[string]string{"FIREBASE_PROJECT_ID": "demo-cinevenn", "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099", "ALLOWED_ORIGINS": "http://localhost:5173"}); err != nil {
+	if got, err := with(map[string]string{"FIREBASE_PROJECT_ID": "demo-cinevenn", "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099", "ALLOWED_ORIGINS": "http://localhost:5173"}); err != nil {
 		t.Errorf("on the emulators: %v", err)
+	} else if got.authURL != "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1" || got.authKey == liveKey {
+		t.Errorf("on the emulators, accounts are at %s with the key %s", got.authURL, got.authKey)
 	}
 
 	for name, changes := range map[string]map[string]string{
