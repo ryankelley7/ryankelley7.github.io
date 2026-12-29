@@ -270,14 +270,21 @@ it("E9, E20: says why it asks for another sign-in, right after one and on a late
   await inView(page);
 });
 
-it("E20: gives the same reason when another tab was refused first and has signed out", async () => {
+it("E9, E20: gives the API's reason too when another tab was refused first and has signed out", async () => {
   const page = await app.open({});
   const answer = app.api.hold("GET /me");
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
   await type(page, "Test account email", NEW);
   await press(page, "Sign in");
+  await expect.poll(() => app.api.requests.at(-1)).toContain("GET /me");
   await page.evaluate(() => window.signInTest.expire());
-  await reads(page, "Somebody signed in with this address before and didn't join.");
+  await reads(page, "Your sign-in has expired. Sign in again to go on.");
   answer();
+  await reads(page, "Somebody signed in with this address before and didn't join.");
+  app.api.mend();
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await reads(page, "Choose your name, and start swiping.");
 });
 
 it("E20: stays signed out when somebody signs out during the second sign-in", async () => {

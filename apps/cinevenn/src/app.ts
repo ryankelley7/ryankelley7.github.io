@@ -101,8 +101,6 @@ export function startApp(main: HTMLElement, env: Env): void {
   let finishing = false;
   /** Whether somebody has signed in on this page. Otherwise the browser remembers them from before. */
   let hasSignedIn = false;
-  /** Whether the API refused someone new right after they signed in, because their address had an account from before (E20 in SPEC.md). */
-  let cleared = false;
   /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
   let turn = 0;
   /** Goes up whenever a try to let the person in begins or is over, so that its late answers can be told apart. */
@@ -244,17 +242,17 @@ export function startApp(main: HTMLElement, env: Env): void {
   /** What had the focus before the page asked. */
   let focused: Element | null = null;
 
-  function askAgain(): void {
-    if (!gate.hidden) return;
+  /** `cleared` says that the API refused someone new right after they signed in, because their address had an account from before (E20 in SPEC.md). */
+  function askAgain(cleared = false): void {
+    // It stays when it is showing already, unless the API's answer has brought a better reason.
+    if (!gate.hidden && !cleared) return;
+    const why = cleared
+      ? "Somebody signed in with this address before and didn't join. CineVenn has cleared that, in case it wasn't you, so the next sign-in starts fresh."
+      : `Your sign-in has expired. Sign in again to go on${session ? " where you were" : ""}.`;
     // An open window keeps everything beside it from being used. Closing it gives the focus back.
     for (const dialog of app.querySelectorAll("dialog")) dialog.close();
-    focused = document.activeElement;
-    // Another tab may have been refused first, and signed out before the API's first answer here.
-    cleared ||= hasSignedIn && !session && !joining;
-    const title = el("h1", { tabindex: -1 }, cleared ? "Sign in once more" : "Sign in again");
-    const why = cleared
-      ? "Somebody signed in with this address before and didn't join. In case that wasn't you, CineVenn has cleared it, and your next sign-in starts fresh."
-      : `Your sign-in has expired. Sign in again to go on${session ? " where you were" : ""}.`;
+    if (gate.hidden) focused = document.activeElement;
+    const title = el("h1", { tabindex: -1 }, "Sign in again");
     put(gate, plain(title, el("p", {}, why), control(who?.email)));
     gate.hidden = false;
     app.hidden = true;
@@ -264,7 +262,6 @@ export function startApp(main: HTMLElement, env: Env): void {
 
   /** Goes on with the page, and with the requests that waited unless `refused` says why they can't. */
   function openGate(refused?: SignInError): void {
-    cleared = false;
     for (const { resolve, reject } of waiting.splice(0)) {
       if (refused) reject(refused);
       else resolve();
@@ -277,15 +274,14 @@ export function startApp(main: HTMLElement, env: Env): void {
     if (!refused && focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
 
-  async function expired(): Promise<void> {
+  /** `refused` says that the API didn't take the sign-in. */
+  async function expired(refused: boolean): Promise<void> {
     // Someone new needs an account that this sign-in makes (E20 in SPEC.md). Right after Google's window it can
     // be made without asking them for anything. Whoever isn't signed in any more has to do that themselves.
-    const refused = !session && Boolean(signIn?.person);
-    cleared = refused && hasSignedIn;
-    if (refused && (await signIn?.again())) return follow();
+    if (!session && signIn?.person && (await signIn.again())) return follow();
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
-      askAgain();
+      askAgain(refused && hasSignedIn && !session);
       // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab.
       if (signIn?.person) signIn.signOut().catch(() => undefined);
     });
@@ -307,9 +303,9 @@ export function startApp(main: HTMLElement, env: Env): void {
         still();
         return token;
       },
-      expired: async () => {
+      expired: async (refused) => {
         still();
-        await expired();
+        await expired(refused);
       },
       fetch: env.fetch,
     });
