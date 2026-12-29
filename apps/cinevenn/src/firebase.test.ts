@@ -171,7 +171,8 @@ it("E20: never signs in the person from Google's window once somebody else is th
     meanwhile();
     vi.mocked(auth.signOut).mockClear();
     finish();
-    expect(await again).toBe(false);
+    // Nobody stays signed in, and the page looks who is.
+    expect(await again).toBe(true);
     expect(auth.signOut).toHaveBeenCalledOnce();
   }
   expect(listener).not.toHaveBeenCalled();

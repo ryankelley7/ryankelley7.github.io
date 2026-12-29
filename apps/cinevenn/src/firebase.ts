@@ -165,11 +165,10 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
       mine.done = (async () => {
         try {
           if (!(await isVouchedFor(auth, await signInWithCredential(auth, given.credential)))) return false;
-          if (!mine.left) return true;
-          await signOut(auth);
-          return false;
+          if (mine.left) await signOut(auth);
+          return true;
         } catch {
-          return false;
+          return mine.left;
         } finally {
           trying = null;
         }

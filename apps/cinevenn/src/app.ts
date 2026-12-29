@@ -280,12 +280,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     // be made without asking them for anything. Whoever isn't signed in any more has to do that themselves.
     const refused = !session && Boolean(signIn?.person);
     cleared = refused && hasSignedIn;
-    if (refused) {
-      const done = await signIn?.again();
-      const now = signIn?.person;
-      // Somebody may have signed out meanwhile, or another person in, here or in another tab.
-      if (done || !isRemembered() || (now && now.uid !== who?.uid)) return follow();
-    }
+    if (refused && (await signIn?.again())) return follow();
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
       askAgain();
