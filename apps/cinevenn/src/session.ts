@@ -271,7 +271,7 @@ export function createSession(options: { api: Api; me: Me; email: string; signOu
     picked: new Set(),
     async signOut() {
       const known = new Set(troubles.all);
-      await saver.idle();
+      await saver.read(async () => undefined);
       // What has just failed is added right after that.
       await new Promise((resolve) => setTimeout(resolve));
       if (troubles.all.some((trouble) => !known.has(trouble))) return false;

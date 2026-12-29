@@ -402,13 +402,14 @@ export class Deck {
         const next = mark ?? known.before;
         // There is nothing to take back.
         if (!mark && known.now.every((other) => other === next)) return;
+        const unclear = () => known.now.push(next);
         try {
-          const replaced = await this.saver.send(id, next);
+          const replaced = await this.saver.send(id, next, unclear);
           // A mark that nothing here explains comes from another device.
           if (mark && !known.now.includes(replaced)) known.before = replaced;
           known.now = [next];
         } catch (error) {
-          if (UNCLEAR.includes(codeOf(error))) known.now = [...known.now, next];
+          if (UNCLEAR.includes(codeOf(error))) unclear();
           throw error;
         }
       })
