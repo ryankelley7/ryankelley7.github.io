@@ -247,6 +247,132 @@ it("E9: goes on where the person was, once the link is opened in the same browse
   await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "want" });
 });
 
+it("E9, E20: says why it asks for another sign-in, right after one and on a later visit", async () => {
+  const inView = async (page: Page) => {
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    for (const name of ["Sign in", "Email me a link"]) expect(await find(page, "button", name).map((button) => button.getBoundingClientRect().bottom).wait()).toBeLessThanOrEqual(667);
+    expect(await valueOf(page, FIELD)).toBe(NEW);
+  };
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
+  const page = await app.open({ width: 375, height: 667 });
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await reads(page, "Somebody signed in with this address before and didn't join.");
+  await inView(page);
+  app.api.mend();
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await reads(page, "Choose your name, and start swiping.");
+
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
+  await page.reload();
+  await reads(page, "Your sign-in has expired. Sign in again to go on.");
+  await inView(page);
+});
+
+it("E9, E20: gives the API's reason too when another tab was refused first and has signed out", async () => {
+  const page = await app.open({});
+  const answer = app.api.hold("GET /me");
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await expect.poll(() => app.api.requests.at(-1)).toContain("GET /me");
+  await page.evaluate(() => window.signInTest.expire());
+  await reads(page, "Your sign-in has expired. Sign in again to go on.");
+  answer();
+  await reads(page, "Somebody signed in with this address before and didn't join.");
+  app.api.mend();
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await reads(page, "Choose your name, and start swiping.");
+});
+
+it("E20: gives the API's reason too when another tab signs out during the second sign-in", async () => {
+  const page = await app.open({});
+  await ready(page);
+  await page.evaluate(() => ((window as unknown as { release: () => void }).release = window.signInTest.hold()));
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
+  const refused = page.waitForResponse((response) => response.url().endsWith("/me"));
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await refused;
+  await page.evaluate(() => {
+    window.signInTest.expire(false);
+    (window as unknown as { release: () => void }).release();
+  });
+  await reads(page, "Somebody signed in with this address before and didn't join.");
+});
+
+it("E9: says that a sign-in has expired when it ended before this visit, and not after signing out", async () => {
+  const olive = app.api.join("Olive");
+  const page = await app.open({ as: olive });
+  await shows(page, "Movie 01");
+  await page.evaluate(() => window.signInTest.expire(false));
+  await page.reload();
+  await reads(page, "Your sign-in has expired. Sign in again to go on.");
+  // A link still signs in.
+  const other = await app.openTab(page, linkFor(olive.email).replace(/^[^?]*/, ""));
+  await finishAs(other, olive.email);
+  await shows(other, "Movie 01");
+  await page.bringToFront();
+  await shows(page, "Movie 01");
+  await go(page, "Friends");
+  await press(page, "Sign out");
+  await find(page, "button", "Email me a link").wait();
+  await page.reload();
+  await find(page, "button", "Email me a link").wait();
+  expect(await textOf(page, "body")).not.toContain("expired");
+});
+
+it("E9, E13: says that a link doesn't work, also when a sign-in from before has expired", async () => {
+  const page = await app.open({ as: app.api.join("Olive") });
+  await shows(page, "Movie 01");
+  await page.evaluate(() => window.signInTest.expire(false));
+  const other = await app.openTab(page, "?apiKey=key&oobCode=code");
+  await reads(other, "This sign-in link no longer works");
+  await find(other, "button", "Email me a link").wait();
+  expect(await textOf(other, "body")).not.toContain("Your sign-in has expired");
+});
+
+it("E20: leaves the sign-in to the tab where somebody new has signed in, also when somebody else did here before", async () => {
+  const olive = app.api.join("Olive");
+  const page = await app.open({});
+  await type(page, "Test account email", olive.email);
+  await press(page, "Sign in");
+  await shows(page, "Movie 01");
+  const other = await app.openTab(page);
+  await shows(other, "Movie 01");
+  await page.evaluate(() => window.signInTest.expire());
+  await reads(other, "Your sign-in has expired.");
+  // The second sign-in of the tab with Google's window is still running when this one is refused.
+  await other.evaluate(() => void window.signInTest.hold());
+  app.api.break("GET /me", { status: 401, error: "sign-in" });
+  await type(other, "Test account email", NEW);
+  await press(other, "Sign in");
+  await page.bringToFront();
+  await expect.poll(() => app.api.requests.filter((request) => request.startsWith("GET /me")).length).toBeGreaterThanOrEqual(4);
+  await reads(page, "Your sign-in has expired. Sign in again to go on.");
+  expect(await page.evaluate(() => localStorage.getItem("cinevenn-test-person"))).toBe(NEW);
+});
+
+it("E20: stays signed out when somebody signs out during the second sign-in", async () => {
+  const page = await app.open({});
+  await type(page, "Test account email", NEW);
+  await press(page, "Sign in");
+  await type(page, "Your name", "Ben");
+  app.api.break("POST /me", { status: 401, error: "sign-in" });
+  await page.evaluate(() => ((window as unknown as { release: () => void }).release = window.signInTest.hold()));
+  const refused = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/me"));
+  await press(page, "Join CineVenn");
+  await refused;
+  await press(page, "Sign out");
+  await find(page, "button", "Email me a link").wait();
+  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  expect(await textOf(page, "body")).not.toMatch(/sign in (again|once more)/i);
+  await find(page, "button", "Email me a link").wait();
+});
+
 it("E17: says which address is signed in where it asks for an invite or a name, and offers to sign out", async () => {
   const olive = app.api.join("Olive");
   for (const [hash, words] of [["", "Choose your name, and start swiping."], [`#/invite/${olive.invite}`, "Olive invited you"], ["#/invite/OLD", "This invite link no longer works"]] as const) {

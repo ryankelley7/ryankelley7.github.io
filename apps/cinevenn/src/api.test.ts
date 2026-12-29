@@ -9,7 +9,7 @@ const SILENCE = "silence";
 function apiThat(...answers: (Response | Error | typeof SILENCE)[]) {
   const sent: { url: string; init: RequestInit }[] = [];
   let signedIn = 1;
-  const expired = vi.fn(async () => void (signedIn += 1));
+  const expired = vi.fn<(refused: boolean) => Promise<void>>(async () => void (signedIn += 1));
   const api = createApi({
     base: "http://api.test",
     token: async () => `token-${signedIn}`,
@@ -80,13 +80,13 @@ it("E1: never sends a change twice by itself, because the first may have arrived
 it("E9: asks to sign in again when the API refuses the token, then sends the same request with the new one", async () => {
   const { api, sent, expired } = apiThat(json(401, { error: "sign-in" }), json(200, { before: "seen" }));
   await expect(api("PUT", "/marks/7", { mark: "want" })).resolves.toEqual({ before: "seen" });
-  expect(expired).toHaveBeenCalledOnce();
+  expect(expired.mock.calls).toEqual([[true]]);
   expect(sent.map(({ init }) => (init.headers as Record<string, string>).authorization)).toEqual(["Bearer token-1", "Bearer token-2"]);
   expect(sent[1]?.init.body).toBe(sent[0]?.init.body);
 });
 
 it("E9: asks nobody again when the refusal comes after they have signed in again", async () => {
-  const expired = vi.fn(async () => undefined);
+  const expired = vi.fn<(refused: boolean) => Promise<void>>(async () => undefined);
   let signedIn = 1;
   const used: string[] = [];
   const fetch = async (_: unknown, init: RequestInit = {}) => {
@@ -104,10 +104,18 @@ it("E9: asks nobody again when the refusal comes after they have signed in again
 
 it("E9: does the same when Firebase has no token to give", async () => {
   const token = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new SignInError("expired")).mockResolvedValue("new");
-  const expired = vi.fn(async () => undefined);
+  const expired = vi.fn<(refused: boolean) => Promise<void>>(async () => undefined);
   const api = createApi({ base: "", token, expired, fetch: async () => json(200, { genres: [] }) });
   await expect(api("GET", "/genres")).resolves.toEqual({ genres: [] });
-  expect(expired).toHaveBeenCalledOnce();
+  expect(expired.mock.calls).toEqual([[false]]);
+});
+
+it("E9: doesn't take Firebase's own error for a refusal by the API", async () => {
+  const token = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new SignInError("expired", { cause: new Error("auth/user-token-expired") })).mockResolvedValue("new");
+  const expired = vi.fn<(refused: boolean) => Promise<void>>(async () => undefined);
+  const api = createApi({ base: "", token, expired, fetch: async () => json(200, { genres: [] }) });
+  await expect(api("GET", "/genres")).resolves.toEqual({ genres: [] });
+  expect(expired.mock.calls).toEqual([[false]]);
 });
 
 it("sends nothing more once somebody else has signed in", async () => {

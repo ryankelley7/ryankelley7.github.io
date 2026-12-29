@@ -12,7 +12,8 @@ declare global {
     /** What the tests can do to the sign-in. */
     signInTest: {
       /** The sign-in stops being valid, as when the account was signed out everywhere. */
-      expire: () => void;
+      /** `told` is whether the page hears of it at once. It doesn't during `again`. */
+      expire: (told?: boolean) => void;
       /** The next attempt to sign in or to send a link fails this way. */
       fail: (problem: SignInProblem) => void;
       /** For every attempt to sign in: whether it came straight from a tap, as phones ask for. */
@@ -41,9 +42,9 @@ export async function createSignIn(): Promise<SignIn> {
   };
 
   window.signInTest = {
-    expire: () => {
+    expire: (told = true) => {
       localStorage.removeItem(KEY);
-      changed();
+      if (told) changed();
     },
     fail: (problem) => (failure = problem),
     fromTap,
@@ -61,7 +62,11 @@ export async function createSignIn(): Promise<SignIn> {
       const email = read();
       return email === null ? null : { uid: email, email, name: localStorage.getItem(KEY)?.startsWith(NAMELESS) ? "" : (email.split("@")[0] ?? "") };
     },
-    onChange: (listener) => void listeners.push(listener),
+    onChange(listener) {
+      listeners.push(listener);
+      // Firebase tells everyone once who is there.
+      void Promise.resolve().then(listener);
+    },
     async signIn(email = "") {
       // Chrome counts a tap for seconds, and a phone doesn't. `window.event` is there only while the page
       // is still handling the tap itself, so it can't have waited for anything.
@@ -70,7 +75,17 @@ export async function createSignIn(): Promise<SignIn> {
       localStorage.setItem(KEY, email);
       changed();
     },
+    // tests/emulators/signin.test.ts covers the real one.
+    async again() {
+      const before = read();
+      await held;
+      return read() !== before;
+    },
     async sendLink(email, back) {
+      if (read() !== null) {
+        localStorage.removeItem(KEY);
+        changed();
+      }
       await held;
       failing();
       sent.push({ email, back });

@@ -115,8 +115,8 @@ export interface ApiOptions {
   /** The API's address, without a slash at its end. */
   base: string;
   token: () => Promise<string>;
-  /** Asks the person to sign in again, and resolves once they have. */
-  expired: () => Promise<void>;
+  /** Asks the person to sign in again, and resolves once they have. `refused` says that the API didn't take their sign-in. Otherwise it ended before a request was sent. */
+  expired: (refused: boolean) => Promise<void>;
   fetch: typeof fetch;
 }
 
@@ -131,7 +131,7 @@ function before<T>(limit: AbortSignal, promise: Promise<T>): Promise<T> {
 }
 
 export function createApi({ base, token, expired, fetch }: ApiOptions): Api {
-  const isExpired = (error: unknown) => error instanceof SignInError && error.problem === "expired";
+  const isExpired = (error: unknown): error is SignInError => error instanceof SignInError && error.problem === "expired";
 
   /** Sends a request once. Rejects with an ApiError when the API says why, and with another error when it says nothing. */
   async function send(method: Method, path: string, body: unknown, signal: AbortSignal): Promise<unknown> {
@@ -141,8 +141,9 @@ export function createApi({ base, token, expired, fetch }: ApiOptions): Api {
     const answer = await fetch(`${base}/api${path}`, { method, headers, signal, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     if (answer.status === 401) {
       // The person may have signed in again since this was sent. Then only the old sign-in was refused.
-      if ((await token()) !== used) return send(method, path, body, signal);
-      throw new SignInError("expired");
+      // Without a token by now it is this one that was refused, maybe in another tab first.
+      if ((await token().catch(() => used)) !== used) return send(method, path, body, signal);
+      throw new SignInError("expired", { cause: true });
     }
     const text = await answer.text();
     const read = (text ? JSON.parse(text) : undefined) as { error?: unknown } | undefined;
@@ -178,8 +179,9 @@ export function createApi({ base, token, expired, fetch }: ApiOptions): Api {
         return (await sendInTime(method, path, body)) as T;
       } catch (error) {
         if (!isExpired(error)) throw error;
+        // Any other cause is Firebase's own error, and then nothing was sent.
+        await expired(error.cause === true);
       }
-      await expired();
     }
   };
 }
