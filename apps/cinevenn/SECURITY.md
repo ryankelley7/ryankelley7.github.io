@@ -6,7 +6,7 @@ Read this before you change or review who can sign in, who sees whose lists, wha
 
 - What people turned down (`no`) and what they thought of a movie. Only they may see those lists.
 - What people want to watch and have seen, their names, and who their friends are.
-- Their accounts. The API uses only the Firebase id. Firebase keeps the email address, and no answer of the API holds one.
+- Their accounts. The API knows people by their Firebase id. Firebase keeps the email address, the database has only a fingerprint of it, and no answer of the API holds either.
 - The bill, the TMDB token, and the app being up at all.
 
 ## Who could do harm
@@ -21,7 +21,7 @@ Read this before you change or review who can sign in, who sees whose lists, wha
 
 | Never | What prevents it |
 | --- | --- |
-| Someone acts as another person | `whoIs` in `api/server.go` checks the ID token on every route and refuses an address that isn't verified. An account made with a password for someone else's address opens nothing, and someone new joins only with an account that the same sign-in made (`startsAfresh`, E20) |
+| Someone acts as another person | `whoIs` in `api/server.go` checks the ID token on every route and refuses an address that isn't verified. An account made with a password for someone else's address opens nothing, and someone new joins only with an account that the same sign-in made (`startsAfresh`, E20). Whoever has joined goes on only while their account has the address they joined with (`keepsAddress`, E17) |
 | A stranger reads someone's lists | `friendsWith` in `api/store.go` needs each to be on the other's list. A party's routes need membership (`partyIn`). Both answer as if the other didn't exist |
 | A browser reads the database | `firestore.rules` refuses everything. The API is the only part of the app that reads or writes it |
 | An answer holds someone else's `no`, opinion or genres | `getFriend` sends only `want` and `seen`. Movies are left out without a reason, and that others can work something out from that is fine (R11). Opinions and genres shape only the order of a party's deck (R28) |

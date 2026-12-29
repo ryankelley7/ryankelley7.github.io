@@ -65,7 +65,7 @@ func (s *server) join(w http.ResponseWriter, r *http.Request, who account) error
 	if err := s.startsAfresh(r.Context(), who, false); err != nil {
 		return err
 	}
-	me, err := s.store.join(r.Context(), who.uid, strings.TrimSpace(sent.Name), username, sent.Invite)
+	me, err := s.store.join(r.Context(), who, strings.TrimSpace(sent.Name), username, sent.Invite)
 	if err != nil {
 		return err
 	}
