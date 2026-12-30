@@ -71,6 +71,16 @@ it("R25: keeps clearly disliked genres out of the top-rated places while there i
   expect(ids(await me.deck())).toEqual([1, 2, 4, 5, 3]);
 });
 
+it("R25, E32: fills the discovery place with something else when only a disliked genre is left for it", async () => {
+  tmdb.catalog = [
+    ...[1, 2, 3, 4, 5, 6].map((id) => film(id, 70000 - 10000 * id, 7.5, 100, COMEDY)),
+    film(7, 900, 8), film(8, 3000, 7), film(9, 3000, 7),
+  ];
+  await comedy();
+  for (const id of [8, 9]) await me.ok("PUT", `/marks/${id}`, { mark: "disliked" });
+  expect(ids(await me.deck())).toEqual([1, 2, 3, 4, 5, 6, 7]);
+});
+
 it("R25: finds a widely known classic even outside the first hundred popular films", async () => {
   tmdb.catalog = [
     ...Array.from({ length: 101 }, (_, i) => film(100 + i, 2000, 7, 500 - i)),
