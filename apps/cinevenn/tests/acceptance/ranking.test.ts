@@ -40,11 +40,35 @@ it("R25: interleaves four blockbusters, three personal picks, two acclaimed film
 });
 
 it("R25: weighs taste, lifetime votes, adjusted quality and current popularity before breaking ties by id", async () => {
-  // All qualify for the first place. With neutral taste the scores are about 69.82, 66.32 and 66.44.
+  // All qualify for the first place. With neutral taste the scores are about 67.05, 64.80 and 61.35, and 73.55
+  // for the second one once comedies count.
   tmdb.catalog = [film(31, 100000, 7.6, 50), film(32, 10000, 8, 100, COMEDY), film(33, 10000, 7, 300)];
   expect(ids(await me.deck())[0]).toBe(31);
   await comedy();
   expect(ids(await me.deck())[0]).toBe(32);
+});
+
+it("R25: puts a good rating before today's popularity", async () => {
+  // The scores are about 63.96 and 59.96.
+  tmdb.catalog = [film(2, 20000, 6.6, 200), film(1, 20000, 8.2, 10)];
+  expect(ids(await me.deck())).toEqual([1, 2]);
+});
+
+it("R25: gives a personal place to the movie that fits the person's taste, not to the next blockbuster", async () => {
+  // The second one has the higher score, about 71.0 against 55.3.
+  tmdb.catalog = [film(1, 40000, 8.5), film(2, 30000, 8.5), film(3, 1500, 6.6, 1, COMEDY)];
+  await comedy();
+  expect(ids(await me.deck())).toEqual([1, 3, 2]);
+});
+
+it("R25: keeps clearly disliked genres out of the top-rated places while there is anything else", async () => {
+  tmdb.catalog = [
+    film(1, 20000, 7.5, 100, COMEDY), film(2, 15000, 7.5, 100, COMEDY), film(4, 3000, 8, 100, COMEDY), film(5, 2000, 7, 100, COMEDY),
+    film(3, 5000, 9), film(8, 3000, 7), film(9, 3000, 7),
+  ];
+  await comedy();
+  for (const id of [8, 9]) await me.ok("PUT", `/marks/${id}`, { mark: "disliked" });
+  expect(ids(await me.deck())).toEqual([1, 2, 4, 5, 3]);
 });
 
 it("R25: finds a widely known classic even outside the first hundred popular films", async () => {
@@ -70,8 +94,8 @@ it("R25: allows only one lower-rated blockbuster and two exceptional internation
   const deck = ids(await me.deck());
   expect(deck).toHaveLength(20);
   expect(new Set(deck).size).toBe(20);
-  expect(deck.slice(0, 10).filter((id) => id < 10)).toEqual([3, 4, 1]);
-  expect(deck.slice(10).filter((id) => id < 10)).toEqual([5, 2]);
+  expect(deck.slice(0, 10).filter((id) => id < 10)).toEqual([3, 4, 2]);
+  expect(deck.slice(10).filter((id) => id < 10)).toEqual([5, 1]);
 });
 
 it("R7, R25, E32: a thin genre fills missing places without relaxing filters, skips or marks", async () => {
@@ -80,6 +104,11 @@ it("R7, R25, E32: a thin genre fills missing places without relaxing filters, sk
   const query = `?genre=${ACTION}&skip=2`;
   expect(ids(await me.deck(query))).toEqual([3, 5]);
   expect(await me.deck(query + ",3,5")).toEqual([]);
+});
+
+it("E32, E33: deals a movie without a rating after every rated one", async () => {
+  tmdb.catalog = [film(1, 20000, 0), film(2, 300, 5.1, 1), film(3, 2000, 7)];
+  expect(ids(await me.deck())).toEqual([3, 2, 1]);
 });
 
 it("R7, R28: requested movies precede the mix and a party excludes seen and rejected movies without reasons", async () => {

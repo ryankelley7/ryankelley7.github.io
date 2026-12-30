@@ -375,7 +375,10 @@ async function preview(width: number, height: number, party: boolean) {
   return { page, owner };
 }
 
-for (const [width, height, party] of [[375, 667, false], [390, 844, false], [375, 667, true]] as const) {
+// The last size is about what Safari leaves of a small iPhone's screen. `share` is the least of the height that the poster takes.
+for (const [width, height, party, share] of [
+  [375, 667, false, 0.4], [375, 667, true, 0.3], [390, 844, false, 0.4], [390, 844, true, 0.3], [375, 553, false, 0.3], [375, 553, true, 0.2],
+] as const) {
   it(`R5, R18, R19: full poster above text with all actions on screen at ${width}×${height}, ${party ? "party" : "solo"}`, async () => {
     const { page } = await preview(width, height, party);
     // Check painted pixels, including overlays that don't take pointer events.
@@ -413,13 +416,14 @@ for (const [width, height, party] of [[375, 667, false], [390, 844, false], [375
       };
     }, shot);
     expect(layout).toMatchObject({ fits: true, visible: true, above: true, scroll: 0 });
-    expect(layout.height).toBeGreaterThanOrEqual(height * (party ? 0.30 : 0.40));
+    expect(layout.height).toBeGreaterThanOrEqual(height * share);
     expect(layout.bottom).toBeLessThanOrEqual(height + 1);
     expect(layout.text).toMatch(/1985.*Action/s);
     expect(layout.text).toContain("A pilot follows");
     expect(layout.allText).not.toMatch(/★|8\.7/);
     const genre = await find(page, "combobox", "Genre").map((el) => el.closest("header") !== null).wait();
     expect(genre).toBe(true);
+    expect(await page.$eval("header", (el) => el.innerText)).toContain("Ryan Kelley");
     let last = 0;
     for (const name of ["Undo", "Not interested", "Seen", "Want to watch", "Skip"]) {
       const box = await find(page, "button", name).map((el) => el.getBoundingClientRect().toJSON()).wait();
