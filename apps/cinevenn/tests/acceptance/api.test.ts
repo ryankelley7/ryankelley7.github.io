@@ -136,7 +136,7 @@ describe("marking movies", () => {
     const { want } = await owner.marks();
     expect(want).toEqual([
       { id: OBSCURE, title: HTML_TITLE, year: null, poster: null, genres: ["Drama"], overview: "", rating: 0 },
-      { id: 1, title: "Movie 01", year: 1981, poster: expect.stringMatching(/^https:\/\/image\.tmdb\.org\/t\/p\/\w+\/poster-1\.jpg$/), genres: ["Comedy"], overview: "What happens in movie 1.", rating: 4.1 },
+      { id: 1, title: "Movie 01", year: 1981, poster: expect.stringMatching(/^https:\/\/image\.tmdb\.org\/t\/p\/\w+\/poster-1\.jpg$/), genres: ["Comedy"], overview: "What happens in movie 1.", rating: 6.51 },
     ]);
     expect((await owner.deck()).find(({ id }) => id === 3)).toMatchObject({ title: "Movie 03", year: 1983, genres: ["Comedy"] });
   });

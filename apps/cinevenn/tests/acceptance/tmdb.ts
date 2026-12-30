@@ -16,7 +16,8 @@ const PAGE_SIZE = 20;
 export const MOVIE_COUNT = 45;
 
 // Movie 1 is the most popular and movie 45 the least. Odd ones are comedies and even ones action.
-// Ratings rise with the number, so the order by rating is the reverse of the order by popularity.
+// Ratings rise with the number, so the order by rating is the reverse of the order by popularity. They rise
+// so little, and the votes fall so far, that a deck for somebody new still starts with movie 1 and goes on in order.
 const popular = Array.from({ length: MOVIE_COUNT }, (_, index) => {
   const id = index + 1;
   return {
@@ -25,8 +26,9 @@ const popular = Array.from({ length: MOVIE_COUNT }, (_, index) => {
     release_date: `${1980 + id}-06-01`,
     genre: id % 2 ? COMEDY : ACTION,
     overview: `What happens in movie ${id}.`,
-    vote_average: 4 + id / 10,
-    popularity: 1000 - id,
+    vote_average: (650 + id) / 100,
+    vote_count: 1000 - 10 * id,
+    popularity: 1000 / id,
     poster_path: `/poster-${id}.jpg` as string | null,
   };
 });
@@ -40,7 +42,7 @@ const movies = [
 ];
 type Known = (typeof movies)[number] & { vote_count?: number; original_language?: string };
 
-const base = ({ genre: _, ...movie }: Known) => ({ ...movie, original_title: movie.title, adult: false, video: false, vote_count: movie.vote_count ?? 100 });
+const base = ({ genre: _, ...movie }: Known) => ({ ...movie, original_title: movie.title, adult: false, video: false, vote_count: movie.vote_count ?? 100, original_language: movie.original_language ?? "en" });
 const inList = (movie: Known) => ({ ...base(movie), genre_ids: [movie.genre] });
 const inFull = (movie: Known) => ({ ...base(movie), genres: GENRES.filter(({ id }) => id === movie.genre), runtime: 100 });
 
