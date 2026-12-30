@@ -1,9 +1,9 @@
 // Plays a GitHub workflow of this repo on this computer: it reads the file, decides as GitHub does which jobs and
 // steps run, and runs their shell scripts in an empty folder with stand-ins for the commands that reach outside.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
@@ -34,7 +34,36 @@ export interface Workflow {
 }
 
 export const github = (file: string) => readFileSync(fileURLToPath(new URL(`../../../../.github/${file}`, import.meta.url)), 'utf8');
-export const workflow = (file: string) => parse(github(`workflows/${file}`)) as Workflow;
+
+// What this file knows how to play, or may leave out. Anything else, such as `continue-on-error`, could change what
+// passes without a test noticing. So it fails here, until this file plays it too.
+const KNOWN = {
+  workflow: ['name', 'on', 'permissions', 'concurrency', 'jobs'],
+  job: ['name', 'if', 'needs', 'concurrency', 'outputs', 'env', 'steps', 'runs-on', 'timeout-minutes', 'permissions', 'environment'],
+  step: ['id', 'name', 'if', 'uses', 'run', 'env', 'with'],
+};
+function check(kind: keyof typeof KNOWN, value: object): void {
+  const unknown = Object.keys(value).filter((key) => !KNOWN[kind].includes(key));
+  if (unknown.length) throw new Error(`tests/helpers/workflow.ts can't play this in a ${kind} yet: ${unknown.join(', ')}`);
+}
+
+export function workflow(file: string): Workflow {
+  const read = parse(github(`workflows/${file}`)) as Workflow;
+  check('workflow', read);
+  for (const job of Object.values(read.jobs)) {
+    check('job', job);
+    for (const step of job.steps) check('step', step);
+  }
+  return read;
+}
+
+// The real programs that the scripts may use. Any other one needs a stand-in, so nothing reaches outside by accident.
+const TOOLS = ['bash', 'cat', 'git', 'grep', 'jq', 'mkdir', 'od', 'tail', 'tr'];
+function find(tool: string): string {
+  const path = (process.env.PATH ?? '').split(delimiter).map((folder) => join(folder, tool)).find((file) => existsSync(file));
+  if (!path) throw new Error(`The tests of the workflows need ${tool}. Install it, then run this again.`);
+  return path;
+}
 
 // The functions that the workflows use. Any other one makes the test fail, and then belongs here.
 const functions = {
@@ -87,6 +116,8 @@ export function play(job: Job, { github, commands, actions: answers = {} }: Worl
   const played: Played = { result: 'skipped', outputs: {}, actions: {}, log: '' };
   const steps: Record<string, Values> = {};
   const contexts = { github, needs, steps, secrets: {} };
+  const before = Object.keys(needs).join();
+  if ((job.needs ?? '') !== before) throw new Error(`The job ${job.name} needs "${job.needs ?? ''}", but the test played "${before}" before it.`);
   const ready = Object.values(needs).every(({ result }) => result === 'success');
   if (!ready || !holds(job.if, contexts)) return played;
 
@@ -95,6 +126,7 @@ export function play(job: Job, { github, commands, actions: answers = {} }: Worl
   try {
     mkdirSync(at('bin'));
     mkdirSync(at('work'));
+    for (const tool of TOOLS) symlinkSync(find(tool), at(`bin/${tool}`));
     for (const [name, body] of Object.entries(commands)) {
       // One with a slash is a script of the repo, and any other one is found through PATH.
       const file = name.includes('/') ? at(`work/${name}`) : at(`bin/${name}`);
@@ -114,10 +146,12 @@ export function play(job: Job, { github, commands, actions: answers = {} }: Worl
         writeFileSync(at('output'), '');
         writeFileSync(at('script'), fill(step.run, contexts));
         // Nothing of this computer's own environment, which may hold a real token.
-        const { status } = spawnSync('bash', ['-e', at('script')], {
+        const { status, stderr } = spawnSync('bash', ['-e', at('script')], {
           cwd: at('work'),
+          encoding: 'utf8',
+          timeout: 20_000,
           env: {
-            PATH: `${at('bin')}:${process.env.PATH ?? ''}`,
+            PATH: at('bin'),
             GITHUB_REPOSITORY: String(github.repository),
             GITHUB_OUTPUT: at('output'),
             GITHUB_STEP_SUMMARY: at('summary'),
@@ -127,6 +161,7 @@ export function play(job: Job, { github, commands, actions: answers = {} }: Worl
             ...fillAll(step.env, contexts),
           },
         });
+        if (stderr) console.error(`${step.name ?? step.run}: ${stderr}`);
         const text = readFileSync(at('output'), 'utf8');
         outputs = Object.fromEntries([...text.matchAll(/^(\w+)(?:=(.*)|<<(.+)\n([^]*?)\n?^\3)$/gm)].map(([, key, line, , lines]) => [key, line ?? lines]));
         if (status !== 0) {

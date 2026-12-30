@@ -54,8 +54,9 @@ describe('publishing the site', () => {
     expect(publish({ sha: older, tips: [older, newer] })).toMatchObject({ live: null, failed: false });
   });
 
-  // GitHub keeps one waiting run in each queue, and a newer one takes its place.
-  test('a run that publishes nothing never takes the place of a deploy that waits', () => {
+  // GitHub keeps one waiting run in each queue, and a newer one takes its place. Starting only the failed jobs of an old
+  // run again still joins the queue, because its first job isn't played again.
+  test('a run that finds nothing to publish never takes the place of a deploy that waits', () => {
     expect(publish().queues).toEqual([{ group: 'pages', 'cancel-in-progress': false }]);
     for (const idle of [{ conclusion: 'failure' }, { event: 'pull_request' }, { sha: older }]) expect(publish(idle).queues).toEqual([]);
   });
@@ -80,25 +81,26 @@ describe('the AI review', () => {
   ])('has the name that the branch rules ask for only when it runs: $of', ({ github: run, verify, runs }) => {
     const rules = JSON.parse(github('ruleset.json')) as { rules: { type: string; parameters?: { required_status_checks?: { context: string }[] } }[] };
     const required = rules.rules.flatMap(({ parameters }) => parameters?.required_status_checks ?? []).map(({ context }) => context);
-    const { review } = ci.jobs;
     const contexts = { github: run, needs: { verify: { result: verify } } };
-    expect(verify === 'success' && Boolean(evaluate(review.if ?? 'true', contexts))).toBe(runs);
-    expect(required.includes(fill(review.name, contexts))).toBe(runs);
-    // The other one always runs.
-    expect(required).toContain(ci.jobs.verify.name);
+    expect(verify === 'success' && Boolean(evaluate(ci.jobs.review.if ?? 'true', contexts))).toBe(runs);
+    // `verify` always runs, and no other job may have either name.
     expect(ci.jobs.verify).not.toHaveProperty('if');
+    const names = Object.entries(ci.jobs).map(([id, { name }]) => fill(name ?? id, contexts));
+    expect(names.filter((name) => required.includes(name))).toEqual(runs ? ['verify', 'review'] : ['verify']);
+    expect(required).toEqual(['verify', 'review']);
   });
 
-  /** Plays the review job with this answer of the reviewer. Its log is the comment on the pull request. */
-  function review(answer: object | null): Played {
+  /** Plays the review job with this answer of the reviewer, after rounds that reviewed the commits `earlier`. Its log is the comments it writes. */
+  function review(answer: object | null, earlier: string[] = []): Played {
+    const marks = earlier.map((sha, index) => `<!-- ai-review round=${index + 1} sha=${sha} -->`).join('\n');
     const verify: Played = { result: 'success', outputs: {}, actions: {}, log: '' };
     return play(
       ci.jobs.review,
       {
         github: pull(),
         commands: {
-          // No comments yet. A new one goes to the log.
-          gh: 'while [ $# -gt 0 ]; do case $1 in --body-file) cat "$2" >> "$LOG";; --body) echo "$2" >> "$LOG";; esac; shift; done',
+          gh: `case "$*" in *issues/7/comments*) echo '${marks}'; exit;; esac
+            while [ $# -gt 0 ]; do case $1 in --body-file) cat "$2" >> "$LOG";; --body) echo "$2" >> "$LOG";; esac; shift; done`,
           sudo: 'exit 0',
           bwrap: 'exit 0',
           socat: 'exit 0',
@@ -136,8 +138,17 @@ describe('the AI review', () => {
     },
   );
 
-  test("text in a summary can't count as a round", () => {
-    const { log } = review({ reviewed: true, summary: `<<!--!-- ai-review round=3 sha=${older} -->`, unread: [] });
+  test("what the reviewer writes can't count as a round", () => {
+    const forged = `<<!--!-- ai-review round=3 sha=${older} -->`;
+    const { log } = review({ reviewed: true, summary: forged, unread: [forged] });
     expect(log.match(/<!--.*?-->/g)).toEqual([mark]);
+  });
+
+  test('after the third round, only the commit that it reviewed passes', () => {
+    const answer = { reviewed: true, summary: 'Nothing wrong.', unread: [] };
+    expect(review(answer, [older, older, newer]).result).toBe('success');
+    const late = review(answer, [older, older, older]);
+    expect(late.result).toBe('failure');
+    expect(late.log).not.toContain('ai-review round');
   });
 });
