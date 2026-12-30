@@ -99,6 +99,8 @@ export function startApp(main: HTMLElement, env: Env): void {
   let link: string | null = null;
   /** Whether the page is signing in with it, or asks for the address it was sent to. */
   let finishing = false;
+  /** The id of whoever signed in on this page last. Anyone else is here from before, or from another tab. */
+  let mine: string | undefined;
   /** Goes up whenever someone else signs in or out, so that late answers can be told apart. */
   let turn = 0;
   /** Goes up whenever a try to let the person in begins or is over, so that its late answers can be told apart. */
@@ -123,7 +125,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     const words = all.length > 1 ? `${all.length} changes could not be saved. The last one: ${all.at(-1)?.words}` : all[0]?.words;
     const shown = words && problem(words, () => void saveAgain());
     if (shown) shown.append(el("button", { type: "button", class: "button", onclick: () => session?.troubles.clear() }, "Dismiss"));
-    put(troubles, shown);
+    put(troubles, session?.saver.slow && el("p", { class: "notice notice-warning", role: "status" }, "Your connection is slow. Keep this page open until your marks are saved."), shown);
   }
 
   /** Tries again to save what could not be saved, and lets the page show what has come of that. */
@@ -132,18 +134,18 @@ export function startApp(main: HTMLElement, env: Env): void {
     const { saver, troubles } = session;
     const before = saver.saved;
     troubles.retry();
-    await saver.idle();
+    await saver.idle(true);
     if (saver.saved > before) page?.update?.();
   }
 
   // --- Who is signed in ---
 
-  /** Follows who is signed in: after a sign-in on this page, and after a change in another tab. */
-  function follow(): void {
-    const now = signIn?.person ?? null;
-    if (now === null) {
-      // Signed out on purpose, in this tab or another one. Otherwise the sign-in has expired.
-      if (who && isRemembered()) askAgain();
+  /** Follows who is signed in: after a sign-in on this page, and after a change in another tab. `cleared` is for `askAgain`. */
+  function follow(cleared = false): void {
+    const now = signIn?.person;
+    if (!now) {
+      // Without a sign-in to remember it was ended on purpose, in this tab or another one. Otherwise it has expired, maybe before this visit.
+      if (isRemembered() && (who || !link)) askAgain(cleared);
       else if (link) void finish(link);
       else welcome();
       return;
@@ -155,6 +157,12 @@ export function startApp(main: HTMLElement, env: Env): void {
     who = now;
     startOver();
     void enter();
+  }
+
+  /** Goes on after a sign-in on this page. `cleared` is for `askAgain`. */
+  function signedIn(cleared = false): void {
+    follow(cleared);
+    mine = who?.uid;
   }
 
   /** Forgets everything about whoever was signed in before. */
@@ -170,7 +178,7 @@ export function startApp(main: HTMLElement, env: Env): void {
   }
 
   /** The ways to sign in. `email` is what the field for a link starts with, and `trouble` says why the last link didn't work. */
-  const control = (email = "", trouble = "") => (loaded ? signInControl({ loaded, email: email || sentTo(), trouble, signedIn: follow, reload: env.reload }) : el("p", { class: "notice notice-warning" }, "CineVenn isn't open yet."));
+  const control = (email = "", trouble = "") => (loaded ? signInControl({ loaded, email: email || sentTo(), trouble, signedIn, reload: env.reload }) : el("p", { class: "notice notice-warning" }, "CineVenn isn't open yet."));
 
   let welcomed: HTMLElement | null = null;
   /** `trouble` says why a sign-in link didn't work, and `email` is the address that was typed for it. */
@@ -208,13 +216,15 @@ export function startApp(main: HTMLElement, env: Env): void {
       giveUp(DEAD_LINK, email);
       return "";
     }
-    follow();
+    signedIn();
     return "";
   }
 
   /** Goes on without the link. */
   function giveUp(trouble = "", email = ""): void {
     dropLink();
+    // Nobody is signed in, so no sign-in can be said to have expired.
+    remember(false);
     welcome(trouble, email);
   }
 
@@ -233,13 +243,18 @@ export function startApp(main: HTMLElement, env: Env): void {
   /** What had the focus before the page asked. */
   let focused: Element | null = null;
 
-  function askAgain(): void {
-    if (!gate.hidden) return;
+  /** `cleared` says that the API refused someone new right after they signed in, because their address had an account from before (E20 in SPEC.md). */
+  function askAgain(cleared = false): void {
+    // It stays when it is showing already, unless the API's answer has brought a better reason.
+    if (!gate.hidden && !cleared) return;
+    const why = cleared
+      ? "Somebody signed in with this address before and didn't join. In case that wasn't you, it was cleared. Sign in again to start fresh."
+      : `Your sign-in has expired. Sign in again to go on${session ? " where you were" : ""}.`;
     // An open window keeps everything beside it from being used. Closing it gives the focus back.
     for (const dialog of app.querySelectorAll("dialog")) dialog.close();
-    focused = document.activeElement;
+    if (gate.hidden) focused = document.activeElement;
     const title = el("h1", { tabindex: -1 }, "Sign in again");
-    put(gate, plain(title, el("p", {}, session ? "Your sign-in has expired. Sign in again to go on where you were." : "Sign in once more to go on."), control(who?.email)));
+    put(gate, plain(title, el("p", {}, why), control(who?.email)));
     gate.hidden = false;
     app.hidden = true;
     bar.hidden = true;
@@ -260,12 +275,19 @@ export function startApp(main: HTMLElement, env: Env): void {
     if (!refused && focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
 
-  function expired(): Promise<void> {
+  /** `refused` says that the API didn't take the sign-in. */
+  async function expired(refused: boolean): Promise<void> {
+    // Someone new needs an account that this sign-in makes (E20 in SPEC.md). Right after Google's window it can
+    // be made without asking them for anything. Whoever isn't signed in any more has to do that themselves.
+    const isMine = mine === who?.uid;
+    const cleared = refused && isMine && !session;
+    if (!session && (await signIn?.again())) return signedIn(cleared);
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
-      askAgain();
-      // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab.
-      if (signIn?.person) signIn.signOut().catch(() => undefined);
+      askAgain(cleared);
+      // Firebase may still take it for a good one. Then a sign-in link would be left alone in another tab. A tab that only
+      // follows another one leaves that to it, because the other one may be signing in once more.
+      if (session || isMine) signIn?.signOut().catch(() => undefined);
     });
   }
 
@@ -285,9 +307,9 @@ export function startApp(main: HTMLElement, env: Env): void {
         still();
         return token;
       },
-      expired: async () => {
+      expired: async (refused) => {
         still();
-        await expired();
+        await expired(refused);
       },
       fetch: env.fetch,
     });
@@ -368,7 +390,7 @@ export function startApp(main: HTMLElement, env: Env): void {
     session = createSession({ api: api as Api, me, email: who?.email ?? "", signOut });
     // Whoever comes to the app itself is asked once. Every other address opens what it names.
     if (!me.taste && isPlain(location.hash)) history.replaceState(null, "", "#/taste");
-    session.troubles.onChange = showTroubles;
+    session.troubles.onChange = session.saver.onSlow = showTroubles;
     const mine = turn;
     session.onNews = () => {
       if (mine !== turn) return;

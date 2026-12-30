@@ -190,7 +190,7 @@ export function tastePage(session: Session, party: string): View {
   function renew(): void {
     if (!changed) return;
     changed = false;
-    void saver.idle().then(() => deck.renew());
+    void saver.idle(true).then(() => deck.renew());
   }
 
   function leave(): void {

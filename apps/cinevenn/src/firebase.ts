@@ -18,7 +18,9 @@ import {
   signOut,
   unlink,
   type Auth,
+  type AuthCredential,
   type User,
+  type UserCredential,
   type UserInfo,
 } from "firebase/auth";
 import type { Setup } from "./config";
@@ -67,6 +69,18 @@ async function unlinkOthers(auth: Auth, user: User): Promise<void> {
   }
 }
 
+/**
+ * Whether Google vouches for the address of whoever it has signed in. It may not when another company runs the address.
+ * A link by email does. It has to make the account itself (E20 in SPEC.md), so one that Google has only just made goes again.
+ */
+async function isVouchedFor(auth: Auth, result: UserCredential): Promise<boolean> {
+  const user = auth.currentUser;
+  if (user?.emailVerified) return true;
+  if (user && getAdditionalUserInfo(result)?.isNewUser) await deleteUser(user).catch(() => undefined);
+  await signOut(auth);
+  return false;
+}
+
 /** Resolves once Firebase knows who is signed in and Google's window can open straight from a tap. */
 export async function createSignIn({ firebase, authEmulator }: Setup): Promise<SignIn> {
   // The name keeps this app's sign-in apart from other apps' on the same address.
@@ -81,6 +95,10 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
 
   /** The account that a link on this page led to, if Firebase knew it already. */
   let old = "";
+  /** What Google's window gave last and whose account it led to, until it is used for one more sign-in. */
+  let fromGoogle: { credential: AuthCredential; uid: string } | null = null;
+  /** The sign-in with that, while it runs, and everyone who was signed in meanwhile, here or in another tab. Null stands for nobody. */
+  let trying: { seen: (string | null)[]; done: Promise<boolean> } | null = null;
   /** While a link signs somebody in, nobody hears of it, because that takes more than one step. */
   let opening = false;
   let missed = false;
@@ -101,36 +119,72 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
         missed = opening;
         if (!opening) listener();
       };
-      onAuthStateChanged(auth, tell);
+      onAuthStateChanged(auth, (user) => {
+        // Whoever called `again` looks for themselves once it is over.
+        if (!trying) tell();
+        else trying.seen.push(user?.uid ?? null);
+      });
     },
 
     async signIn(email) {
-      let isNew = false;
+      fromGoogle = null;
       try {
+        let result: UserCredential;
+        let credential: AuthCredential | null;
         if (__EMULATORS__ && email) {
           // The emulator takes these words in place of a token from Google.
           const account = { sub: email, email, email_verified: true, name: email.split("@")[0] };
-          await signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify(account)));
+          credential = GoogleAuthProvider.credential(JSON.stringify(account));
+          result = await signInWithCredential(auth, credential);
         } else {
           const google = new GoogleAuthProvider();
           // Always ask which account, so that someone else can sign in on this phone.
           google.setCustomParameters({ prompt: "select_account" });
-          isNew = getAdditionalUserInfo(await signInWithPopup(auth, google))?.isNewUser ?? false;
+          result = await signInWithPopup(auth, google);
+          credential = GoogleAuthProvider.credentialFromResult(result);
         }
-        // Google may not vouch for an address that another company runs. A link by email does. It has to make
-        // the account itself (E20 in SPEC.md), so one that Google has only just made goes again.
-        const user = auth.currentUser;
-        if (user?.emailVerified) return;
-        if (user && isNew) await deleteUser(user).catch(() => undefined);
-        await signOut(auth);
+        if (await isVouchedFor(auth, result)) {
+          fromGoogle = credential && { credential, uid: result.user.uid };
+          return;
+        }
       } catch (error) {
         throw problem(error);
       }
       throw new SignInError("use-link");
     },
 
+    again() {
+      if (trying) return trying.done;
+      const given = fromGoogle;
+      const user = auth.currentUser;
+      fromGoogle = null;
+      // Another person may have signed in since, in another tab.
+      if (!given || given.uid !== user?.uid) return Promise.resolve(false);
+      const mine = { seen: [] as (string | null)[], done: Promise.resolve(false) };
+      /** Whether somebody has signed out or another person in. The person's new account can have another address than the old one. */
+      const left = (uid = given.uid) => mine.seen.some((seen) => seen !== given.uid && seen !== uid);
+      trying = mine;
+      mine.done = (async () => {
+        try {
+          const result = await signInWithCredential(auth, given.credential);
+          if (!(await isVouchedFor(auth, result))) return left();
+          if (left(result.user.uid)) await signOut(auth);
+          return true;
+        } catch {
+          return left();
+        } finally {
+          trying = null;
+        }
+      })();
+      return mine.done;
+    },
+
     async sendLink(email, back) {
       try {
+        // The page leaves a link alone while somebody is signed in, even if the API has refused them. Whoever signs in
+        // while the link is being sent stays.
+        fromGoogle = null;
+        if (auth.currentUser) await signOut(auth);
         await sendSignInLinkToEmail(auth, email, { url: back, handleCodeInApp: true });
       } catch (error) {
         throw problem(error);
@@ -139,6 +193,7 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
 
     async openLink(email, link) {
       opening = true;
+      fromGoogle = null;
       try {
         const result = await signInWithEmailLink(auth, email, link);
         old = getAdditionalUserInfo(result)?.isNewUser === false ? result.user.uid : "";
@@ -154,6 +209,8 @@ export async function createSignIn({ firebase, authEmulator }: Setup): Promise<S
     },
 
     async signOut() {
+      fromGoogle = null;
+      trying?.seen.push(null);
       await signOut(auth);
     },
 

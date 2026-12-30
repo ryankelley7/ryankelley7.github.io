@@ -13,8 +13,9 @@ vi.mock("firebase/auth", async (original) => ({
   getAdditionalUserInfo: vi.fn(),
   onAuthStateChanged: vi.fn(),
   sendSignInLinkToEmail: vi.fn(),
+  signInWithCredential: vi.fn(),
   signInWithEmailLink: vi.fn(),
-  signInWithPopup: vi.fn(),
+  signInWithPopup: vi.fn(async () => ({})),
   signOut: vi.fn(),
   unlink: vi.fn(),
 }));
@@ -98,6 +99,110 @@ it.each([
   user.emailVerified = true;
   await signIn.signIn();
   expect(auth.deleteUser).not.toHaveBeenCalled();
+});
+
+it("E20: signs in once more with what Google's window gave, but only once and only with the last one", async () => {
+  const given = auth.GoogleAuthProvider.credential("a token");
+  vi.spyOn(auth.GoogleAuthProvider, "credentialFromResult").mockReturnValue(given);
+  const signsIn = async () => {
+    firebase().currentUser = BEN;
+    return { user: BEN } as unknown as auth.UserCredential;
+  };
+  vi.mocked(auth.signInWithPopup).mockImplementation(signsIn);
+  vi.mocked(auth.signInWithCredential).mockImplementation(signsIn);
+  expect(await signIn.again()).toBe(false);
+  await signIn.signIn();
+  expect(await signIn.again()).toBe(true);
+  expect(vi.mocked(auth.signInWithCredential).mock.calls).toEqual([[expect.anything(), given]]);
+  expect(await signIn.again()).toBe(false);
+
+  await signIn.signIn();
+  fails(auth.signInWithCredential, "auth/invalid-credential");
+  expect(await signIn.again()).toBe(false);
+
+  // Signing in or out since then leaves nothing to go on with.
+  vi.mocked(auth.signInWithEmailLink).mockImplementation(signsIn);
+  for (const since of [() => signIn.signOut(), () => signIn.openLink("ben@example.com", "https://site.test/")]) {
+    await signIn.signIn();
+    await since();
+    expect(await signIn.again()).toBe(false);
+  }
+  expect(auth.signInWithCredential).toHaveBeenCalledTimes(2);
+
+  // Google has to vouch for the address this time too.
+  await signIn.signIn();
+  vi.mocked(auth.signInWithCredential).mockImplementation(async () => {
+    firebase().currentUser = { ...BEN, emailVerified: false };
+    return {} as auth.UserCredential;
+  });
+  vi.mocked(auth.getAdditionalUserInfo).mockReturnValue({ isNewUser: true, profile: null, providerId: "google.com" });
+  vi.mocked(auth.signOut).mockClear();
+  expect(await signIn.again()).toBe(false);
+  expect(auth.deleteUser).toHaveBeenCalledOnce();
+  expect(auth.signOut).toHaveBeenCalledOnce();
+});
+
+it("E15, E20: ends a sign-in that the API may have refused before it sends a link, so that the link is taken", async () => {
+  await signIn.sendLink("ben@example.com", "https://site.test/");
+  expect(auth.signOut).not.toHaveBeenCalled();
+  firebase().currentUser = BEN;
+  vi.mocked(auth.sendSignInLinkToEmail).mockClear();
+  await signIn.sendLink("ben@example.com", "https://site.test/");
+  expect(auth.signOut).toHaveBeenCalledOnce();
+  // Whoever signs in while it is being sent stays.
+  expect(auth.signOut).toHaveBeenCalledBefore(vi.mocked(auth.sendSignInLinkToEmail));
+});
+
+it("E20: never signs in the person from Google's window once somebody else is there, or nobody", async () => {
+  vi.spyOn(auth.GoogleAuthProvider, "credentialFromResult").mockReturnValue(auth.GoogleAuthProvider.credential("a token"));
+  const signsIn = async () => {
+    firebase().currentUser = BEN;
+    return { user: BEN } as unknown as auth.UserCredential;
+  };
+  vi.mocked(auth.signInWithPopup).mockImplementation(signsIn);
+  const listener = vi.fn();
+  signIn.onChange(listener);
+  const changes = vi.mocked(auth.onAuthStateChanged).mock.calls[0]?.[1] as (user: object | null) => void;
+  const cleo = { ...BEN, uid: "cleo", email: "cleo@example.com" };
+
+  // They came or went before it began, in another tab.
+  for (const now of [cleo, null]) {
+    await signIn.signIn();
+    firebase().currentUser = now;
+    expect(await signIn.again()).toBe(false);
+  }
+  expect(auth.signInWithCredential).not.toHaveBeenCalled();
+
+  // Or while it ran, in another tab or in this one.
+  for (const meanwhile of [() => changes(cleo), () => changes(null), () => void signIn.signOut()]) {
+    await signIn.signIn();
+    let finish = () => undefined as void;
+    vi.mocked(auth.signInWithCredential).mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve({ user: BEN } as unknown as auth.UserCredential))));
+    const again = signIn.again();
+    meanwhile();
+    vi.mocked(auth.signOut).mockClear();
+    finish();
+    // Nobody stays signed in, and the page looks who is.
+    expect(await again).toBe(true);
+    expect(auth.signOut).toHaveBeenCalledOnce();
+  }
+  expect(listener).not.toHaveBeenCalled();
+
+  // Two requests that were refused at once share it, and the person's own new account is no reason to stop.
+  await signIn.signIn();
+  const again = { ...BEN, uid: "ben again", email: "ben@other.example" };
+  vi.mocked(auth.signInWithCredential).mockClear().mockImplementationOnce(async () => {
+    firebase().currentUser = again;
+    return { user: again } as unknown as auth.UserCredential;
+  });
+  vi.mocked(auth.signOut).mockClear();
+  const both = [signIn.again(), signIn.again()];
+  changes(again);
+  expect(await Promise.all(both)).toEqual([true, true]);
+  expect(auth.signOut).not.toHaveBeenCalled();
+  expect(auth.signInWithCredential).toHaveBeenCalledOnce();
+  changes(BEN);
+  expect(listener).toHaveBeenCalledOnce();
 });
 
 it("R3, E20: takes only the name on the person's own Google account", () => {

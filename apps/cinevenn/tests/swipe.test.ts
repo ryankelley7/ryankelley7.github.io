@@ -507,7 +507,41 @@ it("R25: a card says which of the person's own movies it comes from", async () =
   expect(await textOf(page, "article")).not.toContain("Because");
 });
 
+/** Makes time in the page go 20 times as fast. */
+const fast = () => {
+  const { setTimeout } = window;
+  const { now } = Date;
+  const start = now();
+  window.setTimeout = ((run: TimerHandler, time = 0) => setTimeout(run, time / 20)) as typeof window.setTimeout;
+  Date.now = () => start + (now() - start) * 20;
+};
+
 describe("a mark that can't be saved", () => {
+  it("E1: is sent again on a slow connection, with those behind it, while the page says so", async () => {
+    const { page, olive } = await swiping({ first: fast });
+    app.api.break("PUT /marks", "silence");
+    await press(page, "Want to watch");
+    await shows(page, "Movie 02");
+    await press(page, "Not interested");
+    await shows(page, "Movie 03");
+    await reads(page, "Your connection is slow.", '.troubles [role="status"]');
+    expect(await page.$('[role="alert"]')).toBeNull();
+    app.api.mend();
+    await expect.poll(() => app.api.marksOf(olive)).toEqual({ 1: "want", 2: "no" });
+    await page.waitForFunction(() => !document.querySelector(".troubles")?.childElementCount);
+    await shows(page, "Movie 03");
+  });
+
+  it("E1: is reported on a slow connection as soon as a list waits for it", async () => {
+    const { page } = await swiping({ first: fast });
+    app.api.break("PUT /marks", "silence");
+    await press(page, "Want to watch");
+    await reads(page, "Your connection is slow.", '.troubles [role="status"]');
+    await go(page, "My movies");
+    await reads(page, "“Movie 01” could not be marked as Want to watch.", '[role="alert"]');
+    expect(await page.$('.troubles [role="status"]')).toBeNull();
+  });
+
   it("E1: is reported on the next page too, and saved on request", async () => {
     const { page, olive } = await swiping();
     const release = app.api.hold("PUT /marks");
