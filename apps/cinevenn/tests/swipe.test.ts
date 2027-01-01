@@ -96,6 +96,29 @@ describe("the card", () => {
     expect(await count(page, "combobox", "Genre")).toBe(1);
   });
 
+  it("R16: keyboard focus fits inside the compact Swipe header", async () => {
+    const { page } = await swiping({ width: 320, height: 568 });
+    await page.keyboard.press("Tab");
+    for (const selector of ["header select", "header .theme-switch"]) {
+      await page.focus(selector);
+      const ring = await page.$eval(selector, (control) => {
+        const box = control.getBoundingClientRect();
+        const css = getComputedStyle(control);
+        const width = parseFloat(css.outlineWidth);
+        const outside = width + parseFloat(css.outlineOffset);
+        return {
+          width,
+          top: box.top - outside,
+          bottom: box.bottom + outside,
+          hem: control.closest("header")?.getBoundingClientRect().bottom ?? 0,
+        };
+      });
+      expect(ring.width).toBeGreaterThan(0);
+      expect(ring.top).toBeGreaterThanOrEqual(0);
+      expect(ring.bottom).toBeLessThanOrEqual(ring.hem);
+    }
+  });
+
   it("R6: can be brought back with Undo, which can't be used before there is something to take back", async () => {
     const { page, olive } = await swiping();
     const off = () => find(page, "button", "Undo").map((button) => button.getAttribute("aria-disabled")).wait();

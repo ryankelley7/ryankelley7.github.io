@@ -644,6 +644,11 @@ body:has(.app[hidden]) .genre {
   :root:has(.swipe) {
     --header-h: 3rem;
   }
+
+  /* A 44px control has only 2px above and below it in this header. */
+  .site-nav:has(.genre) :focus-visible {
+    outline-offset: -2px;
+  }
 }
 
 /* On the smallest screens and under a save error, leave room for the poster and the title. */
