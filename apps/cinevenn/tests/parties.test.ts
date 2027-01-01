@@ -319,10 +319,11 @@ describe("its deck", () => {
     const page = await open(olive, party);
     await go(page, "Start swiping");
     await press(page, "More");
-    await reads(page, "Because you want to watch Movie 05", "dialog");
+    await reads(page, "Because you want to watch Movie 05", "dialog:modal");
     party.others.add(ben);
     await reads(page, "Party with Ben", ".company");
-    expect(await textOf(page, "dialog")).not.toContain("Because");
+    // Ben also triggers a match ticket. Check the open details, not that ticket.
+    expect(await textOf(page, "dialog:modal")).not.toContain("Because");
     await press(page, "Close");
     expect(await textOf(page, "article")).not.toContain("Because");
   });
