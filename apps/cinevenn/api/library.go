@@ -43,7 +43,8 @@ const (
 	maxPlaces = 5_000
 	// A movie that this many people have rated at TMDB is well known. TMDB's popularity alone doesn't say that:
 	// it follows what is new and looked at this week.
-	knownVotes = 1_000
+	knownVotes       = 1_000
+	blockbusterVotes = 10_000
 	// One that is rated at least this well at TMDB is good.
 	goodRating = 6.5
 	// The most pages of the popular list fetched at the same time.
@@ -67,17 +68,9 @@ type movie struct {
 	Rating   float64   `firestore:"rating"`
 	Votes    int       `firestore:"votes"` // how many people have rated it
 	Fetched  time.Time `firestore:"fetched"`
-}
-
-func (m movie) tier() tier {
-	switch {
-	case m.Votes < knownVotes:
-		return otherTier
-	case m.Rating < goodRating:
-		return knownTier
-	default:
-		return bestTier
-	}
+	// These are needed only for ranking live discovery and recommendation results.
+	Popularity float64 `firestore:"-"`
+	Language   string  `firestore:"-"`
 }
 
 func (m movie) hasGenre(id int) bool {
@@ -117,19 +110,20 @@ type knownMovie struct {
 	saved bool
 }
 
-// pageKey names a page of the popular movies in one tier.
+// Sorting and vote filters are part of the key so distinct lists never share a page.
 type pageKey struct {
 	genre, number int
-	tier          tier
+	pool          pool
 }
 
-// tier says which movies come first in a deck, whoever it is for.
-type tier int
+type pool int
 
 const (
-	bestTier  tier = iota // well known, and good
-	knownTier             // well known
-	otherTier             // all others
+	byPopularity pool = iota
+	byVotes
+	byRating
+	lessKnown
+	byGenre
 )
 
 // listKey names a list that has only one page: the well-known movies of a genre, or those like a movie.
@@ -185,6 +179,7 @@ func makeRoom[K comparable, V any](kept map[K]V, most int) {
 // ids of its genres.
 func (l *library) fromTMDB(found tmdbMovie, names map[int]string) movie {
 	m := movie{
+		Popularity: found.Popularity, Language: found.Language,
 		ID: found.ID, Title: found.Title, Poster: found.PosterPath, Genres: found.Genres,
 		Overview: found.Overview, Rating: found.VoteAverage, Votes: found.VoteCount, Released: found.ReleaseDate, Fetched: l.now(),
 	}
@@ -416,41 +411,56 @@ func (l *library) fromList(ctx context.Context, list []tmdbMovie) ([]movie, erro
 	return movies, nil
 }
 
-// popular returns the next `count` popular movies that aren't in `used`, and adds them to it. Those of a tier
-// come only when none of the tier before are left. With a genre other than 0 they are all of that genre. It
-// returns fewer only when TMDB has no more, or with the error that kept it from the rest.
+// popular is the broad list. Keep looking past marked movies even for someone with thousands of marks.
 func (l *library) popular(ctx context.Context, genre, count int, used map[int]bool) ([]movie, error) {
-	var found []movie
-	for tier := bestTier; tier <= otherTier && len(found) < count; tier++ {
-		more, err := l.popularOf(ctx, pageKey{genre: genre, tier: tier}, count-len(found), used)
-		found = append(found, more...)
-		if err != nil {
-			return found, err
-		}
-	}
-	return found, nil
+	return l.discover(ctx, pageKey{genre: genre, pool: byPopularity}, count, used, nil)
 }
 
-// popularOf does that for one tier.
-func (l *library) popularOf(ctx context.Context, key pageKey, count int, used map[int]bool) ([]movie, error) {
+// Each list looks past cached pages and fetches at most one batch of new pages.
+// Only the broad list may go farther, to get past a long history of marks.
+func (l *library) discover(ctx context.Context, key pageKey, count int, used map[int]bool, tastes []taste) ([]movie, error) {
+	limit := tmdbLastPage
+	l.mu.Lock()
+	for number := 1; number <= tmdbLastPage; number++ {
+		p, ok := l.pages[pageKey{key.genre, number, key.pool}]
+		if !ok || !l.younger(p.fetched, keepPages) {
+			limit = min(limit, number+maxAtOnce-1)
+			break
+		}
+	}
+	l.mu.Unlock()
+
+	// Keep alternatives for international films, the lower-rated blockbuster and E32.
+	// They cannot fill every place, so look beyond them for good English originals.
+	// Similar-movie bonuses are still coming in. Use genres only to guide the search.
+	preferred := 0
 	var found []movie
-	// Someone new needs one page, and someone with a thousand marks fifty, so each step fetches twice
-	// as many pages as the one before.
 	last := 1
 	for first, width := 1, 1; first <= last; first, width = first+width, min(width*2, maxAtOnce) {
 		pages, err := atOnce(first, min(first+width-1, last), func(number int) (page, error) {
-			return l.popularPage(ctx, pageKey{key.genre, number, key.tier})
+			return l.popularPage(ctx, pageKey{key.genre, number, key.pool})
 		})
 		for _, page := range pages {
-			last = min(page.last, tmdbLastPage)
+			last = min(page.last, limit)
 			for _, m := range page.movies {
 				if used[m.ID] {
 					continue
 				}
 				used[m.ID] = true
-				if found = append(found, m); len(found) == count {
+				fits := m.Language == "en" && m.Rating >= goodRating
+				if fits && len(tastes) > 0 && (key.pool == byRating || key.pool == lessKnown) {
+					fits = collection{}.liking(tastes, m) >= clearDislike
+				}
+				if fits {
+					preferred++
+				}
+				found = append(found, m)
+				if preferred == count {
 					return found, nil
 				}
+			}
+			if key.pool == byPopularity && len(found) < count {
+				last = min(page.last, tmdbLastPage)
 			}
 		}
 		if err != nil {
@@ -602,7 +612,7 @@ func (l *library) isAway(m movie) bool {
 // asks TMDB only about the new ones, because a movie that has been out for longer has left the theaters,
 // and it takes the old ones as they are. One that TMDB can't tell about right now is missing, and
 // `failures` says how many of those there are.
-func (l *library) atHome(ctx context.Context, movies []movie, strict bool) (kept []movie, failures int) {
+func (l *library) atHome(ctx context.Context, movies []movie, strict bool) (kept []movie, failures int, problem error) {
 	var failed atomic.Int32
 	now := l.now().UTC()
 	today, old := now.Format(time.DateOnly), now.AddDate(-newYears, 0, 0).Format(time.DateOnly)
@@ -636,7 +646,7 @@ func (l *library) atHome(ctx context.Context, movies []movie, strict bool) (kept
 			kept = append(kept, m)
 		}
 	}
-	return kept, int(failed.Load())
+	return kept, int(failed.Load()), err
 }
 
 // services returns the names in these lists in TMDB's order, each one once.

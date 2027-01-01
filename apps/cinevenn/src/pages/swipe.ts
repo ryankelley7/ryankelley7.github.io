@@ -1,11 +1,11 @@
 import type { Card, Kind, Mark, Movie } from "../api";
 import { openDialog } from "../dialog";
-import { el, newId, plainButton, put, redraw } from "../dom";
+import { el, plainButton, put, redraw } from "../dom";
 import { draggable, type Drag } from "../drag";
 import { swipeGuide } from "../guide";
 import { ICONS } from "../icons";
 import { matchBox } from "../match-box";
-import { facts, poster } from "../movie";
+import { poster } from "../movie";
 import { loading, MARK_NAMES, problem, titleOf, wordsFor } from "../notices";
 import { companyOf } from "../parties";
 import { knowsSwiping, rememberSwiping } from "../remembered";
@@ -36,7 +36,9 @@ export function swipePage(session: Session): View {
 
   // --- The genres ---
 
-  const genre = el("select", { class: "field", id: newId("genre"), onchange: () => pick(Number(genre.value) || null) }, el("option", { value: "" }, "All genres"));
+  const genre = el("select", { class: "field", "aria-label": "Genre", onchange: () => pick(Number(genre.value) || null) }, el("option", { value: "" }, "All genres"));
+  const filter = el("div", { class: "genre" }, genre);
+  document.querySelector(".theme-switch")?.before(filter);
   function pick(id: number | null): void {
     watch?.awake();
     void deck.choose(id);
@@ -71,7 +73,7 @@ export function swipePage(session: Session): View {
       const who = party.names ? `Party with ${party.names}` : party.people === undefined ? "Your party" : "Waiting for others";
       redraw(
         company,
-        el("a", { href: partyAddress(party.id), id: "party", class: "company-names" }, el("span", {}, who), matches !== null && party.names !== "" && el("span", { class: "count" }, matches === 1 ? "1 match" : `${matches} matches`)),
+        el("a", { href: partyAddress(party.id), id: "party", class: "company-names" }, ICONS.friends(), el("span", {}, who), matches !== null && party.names !== "" && el("span", { class: "count" }, matches === 1 ? "1 match" : `${matches} matches`)),
         el("button", { type: "button", class: "button", id: "alone", onclick: () => without(company, () => void deck.gather(null)) }, "Just me"),
       );
     } else without(company, () => put(company, ended && el("p", { role: "status" }, "That party is over for you."), ended && plainButton("OK", () => deck.settle())));
@@ -150,12 +152,27 @@ export function swipePage(session: Session): View {
   // --- The card ---
 
   /** Says which of the person's own movies this one comes from. */
-  const reason = ({ because }: Card) => because && el("p", { class: "because" }, `Because you ${because.mark === "liked" ? "liked" : "want to watch"} ${because.title}`);
+  const reason = ({ because }: Card) => because && el("p", { class: "because" }, ICONS.match(), `Because you ${because.mark === "liked" ? "liked" : "want to watch"} `, el("strong", {}, because.title));
 
   function cardFor(movie: Card): HTMLElement[] {
-    const words = el("p", { class: "overview" }, movie.overview);
-    const more = el("button", { type: "button", class: "more", hidden: true, onclick: () => openDialog(page, titleOf(movie), facts(movie), el("p", {}, movie.overview), el("form", { method: "dialog", class: "buttons" }, el("button", { class: "button" }, "Close"))) }, "More");
-    return [poster(movie, "card"), el("div", { class: "card-text" }, el("h2", {}, titleOf(movie)), facts(movie), reason(movie), movie.overview !== "" && el("div", { class: "overview-box" }, words, more), el("p", { class: "question" }, "How was it?"))];
+    const details = () => el("p", { class: "facts" }, [movie.year, ...movie.genres].filter(Boolean).join(" · "));
+    const more = el("button", {
+      type: "button",
+      class: "more",
+      hidden: true,
+      onclick: () => openDialog(page, titleOf(movie), details(), reason(movie), movie.overview && el("p", {}, movie.overview), el("form", { method: "dialog", class: "buttons" }, el("button", { class: "button" }, "Close"))),
+    }, "More");
+    return [
+      poster(movie, "card"),
+      el(
+        "div",
+        { class: "card-text" },
+        el("h2", {}, titleOf(movie)),
+        details(),
+        reason(movie),
+        el("div", { class: "overview-box" }, movie.overview && el("p", { class: "overview" }, el("span", {}, movie.overview)), el("p", { class: "question" }, "How was it?"), more),
+      ),
+    ];
   }
 
   /** Shows how to swipe, on every card until the first mark or skip of this visit. */
@@ -178,13 +195,18 @@ export function swipePage(session: Session): View {
   const next = el("div", { class: "movie-card next-card", "aria-hidden": "true" });
   let coming: Movie | undefined;
 
-  /** Offers the rest of a description that is cut short. */
+  /** Measure the preview without More, so that the button doesn't keep itself there after a resize. */
   function cutShort(): void {
-    const words = card?.querySelector(".overview");
     const more = card?.querySelector<HTMLElement>(".more");
-    if (words && more) more.hidden = words.scrollHeight <= words.clientHeight + 1;
+    if (!card || !more) return;
+    more.className = "more aside";
+    // Font descenders can add a few pixels to scrollHeight even for one complete line.
+    // A clamped line adds at least 16px.
+    const cut = [...card.querySelectorAll("h2,.card-text p")].filter((part) => part.scrollHeight > part.clientHeight + 8);
+    more.hidden = !cut.length;
+    // The description is the last of them that can be too long.
+    more.className = cut.at(-1)?.matches(".overview") ? "more cut" : "more";
   }
-  /** How much of it shows depends on the screen, and on what else is there, such as the guide or the news of a match. */
   const sizes = new ResizeObserver(cutShort);
 
   function show(): void {
@@ -195,18 +217,19 @@ export function swipePage(session: Session): View {
     showCompany();
     labelWays();
     // Then no card gives a reason, also none that was dealt before the others came.
-    stage.classList.toggle("together", !!deck.company?.people);
+    page.classList.toggle("together", !!deck.company?.people);
     if (movie) {
       if (movie !== shown || !card?.isConnected) {
         stamp = el("p", { class: "stamp", "aria-hidden": "true" });
         card = el("article", { class: "movie-card" }, ...(movie === coming ? next.childNodes : cardFor(movie)), stamp);
         if (movie === coming) coming = undefined;
         // It names the marks, not the answers to the question.
-        if (guide && !deck.asking) card.querySelector(".card-text")?.before(guide);
+        if (guide && !deck.asking) card.prepend(guide);
         draggable(card, moved, released);
         put(stage, next, card);
         sizes.disconnect();
-        for (const words of card.querySelectorAll(".overview")) sizes.observe(words);
+        sizes.observe(card);
+        for (const part of card.querySelectorAll(".card-text, h2")) sizes.observe(part);
       }
       const asks = card.classList.toggle("asks", deck.asking !== null);
       cutShort();
@@ -259,7 +282,7 @@ export function swipePage(session: Session): View {
     const from = card;
     change();
     if (!from || from.isConnected || calm() || typeof from.animate !== "function") return;
-    const copy = el("div", { class: `${from.className} leaving`, "aria-hidden": "true" }, ...from.childNodes);
+    const copy = el("div", { class: `${from.className} leaving`, inert: true }, ...from.childNodes);
     copy.dataset.mark = mark ?? "";
     stage.append(copy);
     const at = from.style.transform || "none";
@@ -305,15 +328,7 @@ export function swipePage(session: Session): View {
     swipe(mark);
   }
 
-  page.append(
-    company,
-    el("div", { class: "genre" }, el("label", { for: genre.id, class: "visually-hidden" }, "Genre"), genre),
-    news.element,
-    stage,
-    actions,
-    hint,
-    says,
-  );
+  page.append(company, el("div", { class: "screen" }, news.element, stage), actions, hint, says);
   deck.onChange = show;
   document.addEventListener("keydown", onKey);
   loadGenres();
@@ -324,6 +339,7 @@ export function swipePage(session: Session): View {
     content: [page],
     ready,
     leave: () => {
+      filter.remove();
       deck.onChange = null;
       watch?.stop();
       document.removeEventListener("keydown", onKey);

@@ -33,7 +33,7 @@
   --board-text: #1d1210;
   --board-rail: #e4d6b8;
 
-  --clear: transparent; /* no colour, where a poster fades into its card */
+  --clear: transparent;
 
   /* What the posters on the welcome page are drawn in */
   --ink-teal: #0d5a63;
@@ -44,6 +44,6 @@
   --ink-pink: #fbe3dc;
 
   --glow: light-dark(#a3141f33, #f4c04f40); /* the light around a sign */
-  --veil: color-mix(in srgb, var(--card) 80%, transparent); /* over a poster, so that the guide can be read on it */
+  --poster-shadow: light-dark(#2b151227, #00000059);
   --shade: light-dark(#2b151280, #000000b3); /* what a window over the page darkens */
 }

@@ -123,14 +123,14 @@ it("R24: offers well-known movies of different genres, without those that are ma
   expect(await olive.request("GET", "/starters?genres=comedy")).toMatchObject({ status: 400 });
 });
 
-it("R25: deals more of a genre that someone likes, and still the popular ones in between", async () => {
+it("R25, E32: taste orders a pool with no well-known movies for each person", async () => {
   expect(ids(await olive.deck())).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));
   await olive.ok("PUT", "/me/taste", { genres: [COMEDY] });
   const deck = (await olive.ok<{ movies: Card[] }>("GET", "/deck")).movies;
   expect(deck).toHaveLength(20);
-  const comedies = deck.filter(({ genres }) => genres.includes("Comedy"));
-  expect(comedies.length).toBeGreaterThan(14);
-  expect(comedies.length).toBeLessThan(20);
+  // Every movie in this catalog has fewer than 1,000 votes. The fallback uses the
+  // same score as Discovery, so Olive's favorite outranks even the most popular action film.
+  expect(ids(deck)).toEqual(Array.from({ length: 20 }, (_, index) => 2 * index + 1));
   // The deck is Olive's own: Ben, who has said nothing, gets the popular ones.
   const ben = await joinAs(current, "ben@example.com", "Ben", olive);
   expect(ids(await ben.deck())).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));

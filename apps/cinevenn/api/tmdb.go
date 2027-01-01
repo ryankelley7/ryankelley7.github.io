@@ -60,6 +60,8 @@ type tmdbMovie struct {
 	Overview    string  `json:"overview"`
 	VoteAverage float64 `json:"vote_average"`
 	VoteCount   int     `json:"vote_count"`
+	Popularity  float64 `json:"popularity"`
+	Language    string  `json:"original_language"`
 	GenreIDs    []int   `json:"genre_ids"`
 	Genres      []genre `json:"genres"`
 }
@@ -75,8 +77,7 @@ func (t *tmdb) movie(ctx context.Context, id int) (tmdbMovie, error) {
 	return found, err
 }
 
-// popular returns one page of the most popular movies that are out by this day and can be watched at
-// home in the United States, or of those of one genre when it is not 0. All of them are of one tier.
+// All discovery lists have the same US availability, release and genre restrictions.
 func (t *tmdb) popular(ctx context.Context, key pageKey, day string) (tmdbList, error) {
 	query := url.Values{
 		"sort_by":                  {"popularity.desc"},
@@ -88,14 +89,17 @@ func (t *tmdb) popular(ctx context.Context, key pageKey, day string) (tmdbList, 
 		"with_watch_monetization_types": {"flatrate|free|ads|rent"},
 		"page":                          {strconv.Itoa(key.number)},
 	}
-	switch key.tier {
-	case bestTier:
+	switch key.pool {
+	case byGenre:
 		query.Set("vote_count.gte", strconv.Itoa(knownVotes))
 		query.Set("vote_average.gte", strconv.FormatFloat(goodRating, 'f', -1, 64))
-	case knownTier:
+	case byVotes:
+		query.Set("sort_by", "vote_count.desc")
+		query.Set("vote_count.gte", strconv.Itoa(blockbusterVotes))
+	case byRating:
+		query.Set("sort_by", "vote_average.desc")
 		query.Set("vote_count.gte", strconv.Itoa(knownVotes))
-		query.Set("vote_average.lte", strconv.FormatFloat(goodRating, 'f', -1, 64))
-	case otherTier:
+	case lessKnown:
 		query.Set("vote_count.lte", strconv.Itoa(knownVotes-1))
 	}
 	if key.genre != 0 {

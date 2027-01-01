@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import type { Browser, Page } from "puppeteer-core";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { type Api, AUTH, clearEmulators, FIRESTORE, freePort, ids, joinAs, type Movie, OWNER, PROJECT, startApi } from "../acceptance/helpers";
-import { type FakeTmdb, MOVIE_COUNT, startTmdb } from "../acceptance/tmdb";
+import { ACTION, COMEDY, type FakeTmdb, MOVIE_COUNT, startTmdb } from "../acceptance/tmdb";
 import { buildPage, find, launchChrome, press, reads, serve, shows, type } from "../browser";
 
 const LIMIT = 10_000;
@@ -101,6 +101,10 @@ it("R8: finds more movies than TMDB puts on one page", async () => {
 
 it("E2: deals what there is when TMDB fails to send a part of its list, and doesn't take that for the end", async () => {
   let broken = true;
+  // Movies whose ratings lie far apart, so that the order of the deck is plain.
+  tmdb.catalog = from(1, MOVIE_COUNT).map((id) => ({
+    id, title: `Movie ${id}`, release_date: "2010-01-01", genre: id % 2 ? COMEDY : ACTION, overview: "A story.", poster_path: null, vote_average: 4 + id / 10, popularity: 1000 - id,
+  }));
   const front = createServer(async ({ url = "", headers: { authorization = "" } }, response) => {
     if (broken && url.includes("page=2")) return void response.writeHead(500).end();
     const answer = await fetch(new URL(url, tmdb.url), { headers: { authorization } });
@@ -112,13 +116,14 @@ it("E2: deals what there is when TMDB fails to send a part of its list, and does
   try {
     const olive = await joinAs(() => fresh, OWNER, "Olive");
     await olive.mark("seen", ...from(1, 20));
-    // The made-up movies are rated better the higher their number is, and the best rated one comes first.
+    // These movies are rated better the higher their number is, and the best rated one comes first.
     expect(ids(await olive.deck())).toEqual(from(41, MOVIE_COUNT).reverse());
     const rest = `?skip=${from(41, MOVIE_COUNT).join(",")}`;
     expect(await olive.request("GET", `/deck${rest}`)).toMatchObject({ status: 503, body: { error: "movie-data" } });
     broken = false;
     expect(ids(await olive.deck(rest))).toEqual(from(21, 40).reverse());
   } finally {
+    tmdb.catalog = undefined;
     await fresh.stop();
     front.closeAllConnections();
     front.close();

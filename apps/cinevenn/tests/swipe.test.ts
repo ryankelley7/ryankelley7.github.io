@@ -35,8 +35,103 @@ describe("the card", () => {
     await press(page, "Skip");
     await shows(page, "Movie 02");
     const text = await textOf(page, "article");
-    for (const part of ["Movie 02", "1982", "Comedy", "★ 5.2", "What happens in movie 2."]) expect(text).toContain(part);
+    for (const part of ["Movie 02", "1982", "Comedy", "What happens in movie 2."]) expect(text).toContain(part);
+    expect(await page.$eval("article", (article) => article.textContent)).not.toMatch(/★|5\.2|Rated/);
     await page.waitForFunction(() => (document.querySelector("article img") as HTMLImageElement | null)?.naturalWidth === 500);
+  });
+
+  it("E31: missing and broken posters keep the placeholder, and absent metadata leaves no gaps", async () => {
+    for (const [index, poster] of [null, `${app.origin}/broken.svg`].entries()) {
+      Object.assign(app.api.movies[index] as object, { poster, year: null, genres: [], overview: "" });
+    }
+    const { page } = await swiping({ width: 320, height: 568 });
+    await press(page, "Got it");
+    for (const title of ["Movie 01", "Movie 02"]) {
+      await shows(page, title);
+      await page.waitForSelector("article img", { hidden: true });
+      await page.waitForSelector("article .no-poster", { visible: true });
+      expect(await page.$eval("article .facts", (facts) => facts.getBoundingClientRect().height)).toBe(0);
+      expect(await page.$("article .overview")).toBeNull();
+      expect(await count(page, "button", "More")).toBe(0);
+      await press(page, "Skip");
+    }
+  });
+
+  it("E31: a small poster covers the placeholder behind it", async () => {
+    const { page } = await swiping({ width: 667, height: 331 });
+    await press(page, "Got it");
+    await page.waitForFunction(() => (document.querySelector("article img") as HTMLImageElement | null)?.naturalWidth === 500);
+    const { poster, circles } = await page.$eval("article", (article) => {
+      const lies = (selector: string) => [...article.querySelectorAll(selector)].map((one) => one.getBoundingClientRect()).map(({ left, right }) => ({ left, right }));
+      return { poster: lies("img")[0], circles: lies(".no-poster circle") };
+    });
+    expect(circles).toHaveLength(2);
+    for (const circle of circles) {
+      expect(circle.left).toBeGreaterThanOrEqual(poster?.left ?? Infinity);
+      expect(circle.right).toBeLessThanOrEqual(poster?.right ?? 0);
+    }
+  });
+
+  it("R25, E31: More reveals a long source title even when the synopsis fits", async () => {
+    const title = "The Long Journey Home ".repeat(5) + "Part One";
+    app.api.because.set(2, { title, mark: "want" });
+    const { page } = await swiping({ width: 320, height: 568 });
+    await press(page, "Skip");
+    await shows(page, "Movie 02");
+    await press(page, "More");
+    expect(await textOf(page, "dialog strong")).toBe(title);
+    await press(page, "Close");
+    await shows(page, "Movie 02");
+  });
+
+  it("E31: an unusually long title is available in details even without a synopsis", async () => {
+    const title = "Beyond the Last Lighthouse ".repeat(6) + "Part Two";
+    Object.assign(app.api.movies[0] as object, { title, overview: "" });
+    const { page } = await swiping({ width: 320, height: 568 });
+    await press(page, "More");
+    expect(await textOf(page, "dialog h2")).toBe(title);
+    await press(page, "Close");
+    await shows(page, title);
+    await press(page, "Seen");
+    await reads(page, "How was it?", "article");
+    await press(page, "More");
+    expect(await textOf(page, "dialog h2")).toBe(title);
+    await press(page, "Close");
+    await reads(page, "How was it?", "article");
+  });
+
+  it("R19: Genre is between the name and the switch only while swiping", async () => {
+    const { page } = await swiping({ width: 320, height: 568 });
+    await page.waitForSelector("header .site-app + .genre + .theme-switch");
+    await go(page, "My movies");
+    await page.waitForSelector("header select", { hidden: true });
+    expect(await page.$("header select")).toBeNull();
+    await go(page, "Swipe");
+    await shows(page, "Movie 01");
+    expect(await count(page, "combobox", "Genre")).toBe(1);
+  });
+
+  it("R16: keyboard focus fits inside the compact Swipe header", async () => {
+    const { page } = await swiping({ width: 320, height: 568 });
+    await page.keyboard.press("Tab");
+    for (const selector of ["header select", "header .theme-switch"]) {
+      await page.focus(selector);
+      const ring = await page.$eval(selector, (control) => {
+        const box = control.getBoundingClientRect();
+        const css = getComputedStyle(control);
+        const width = parseFloat(css.outlineWidth);
+        const outside = width + parseFloat(css.outlineOffset);
+        return {
+          width,
+          top: box.top - outside,
+          bottom: box.bottom + outside,
+          hem: control.closest("header")?.getBoundingClientRect().bottom ?? 0,
+        };
+      });
+      expect(ring.width).toBeGreaterThan(0);
+      expect(ring.top).toBeGreaterThanOrEqual(0);
+      expect(ring.bottom).toBeLessThanOrEqual(ring.hem);
+    }
   });
 
   it("R6: can be brought back with Undo, which can't be used before there is something to take back", async () => {
@@ -241,15 +336,45 @@ describe("a swipe", () => {
 
 describe("a description", () => {
   it.each([
-    [390, 664, 5],
-    [320, 568, 4],
-    [667, 331, 3],
-    [1280, 800, 5],
-  ])("R18: has as many lines as the poster can spare, on a screen of %i by %i", async (width, height, lines) => {
+    [390, 844, 2],
+    [390, 664, 2],
+    [375, 553, 2],
+    [320, 568, 2],
+    [667, 331, 1],
+    [1280, 800, 2],
+  ])("R18: uses two lines in portrait and a shorter preview in landscape, on a screen of %i by %i", async (width, height, lines) => {
     const { page } = await swiping({ width, height });
-    // On a small screen the guide takes its place.
     await press(page, "Got it");
     expect(await page.$eval("article .overview", (words) => Math.round(words.clientHeight / parseFloat(getComputedStyle(words).lineHeight)))).toBe(lines);
+  });
+
+  it.each([
+    [320, 568, 16],
+    [375, 553, 16],
+    [390, 844, 16],
+    [1280, 800, 16],
+    [1280, 1400, 32],
+  ])("R18: has More at the end of its second line, on a screen of %i by %i with text of %i pixels", async (width, height, text) => {
+    const { page } = await swiping({ width, height });
+    await press(page, "Got it");
+    await page.evaluate((size) => (document.documentElement.style.fontSize = `${size}px`), text);
+    await find(page, "button", "More").wait();
+    const { lines, more, box } = await page.$eval("article .overview", (words) => {
+      const lie = (element: Element | null | undefined) => {
+        const range = document.createRange();
+        if (element) range.selectNodeContents(element);
+        return [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, middle: (top + bottom) / 2 }));
+      };
+      const { top, bottom } = words.getBoundingClientRect();
+      // The lines that are cut off have a place too, below the others.
+      return { lines: lie(words.querySelector("span")).filter(({ middle }) => middle < bottom), more: lie(document.querySelector("article .more"))[0], box: { top, bottom } };
+    });
+    if (!more) throw new Error("More should be there.");
+    expect(more.middle).toBeGreaterThan((box.top + box.bottom) / 2);
+    expect(more.middle).toBeLessThan(box.bottom);
+    const second = lines.filter(({ middle }) => Math.abs(middle - more.middle) < 4);
+    expect(second.length).toBeGreaterThan(0);
+    for (const line of second) expect(line.right).toBeLessThanOrEqual(more.left);
   });
 
   it("R18: is cut short when it is long, and opens with a tap", async () => {
@@ -584,8 +709,13 @@ it.each([
   ["a small laptop", 1280, 720],
 ])("R18: fits %s without scrolling", async (_, width, height) => {
   const { page } = await swiping({ width, height });
-  const places = await page.$$eval("select, article, .action", (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
-  expect(places).toHaveLength(7);
+  const places = await page.$$eval("article, .action", (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
+  expect(places).toHaveLength(6);
+  const filter = await page.$eval("header select", (el) => el.getBoundingClientRect().toJSON() as DOMRect);
+  expect(filter.left).toBeGreaterThanOrEqual(0);
+  expect(filter.right).toBeLessThanOrEqual(width);
+  expect(filter.top).toBeGreaterThanOrEqual(0);
+  expect(filter.bottom).toBeLessThanOrEqual(await page.$eval("header", (el) => el.getBoundingClientRect().bottom));
   const bar = await page.$eval(".bar", (bar) => bar.getBoundingClientRect().toJSON() as DOMRect);
   const [top, bottom] = bar.top > height / 2 ? [0, bar.top] : [bar.bottom, height];
   for (const place of places) {

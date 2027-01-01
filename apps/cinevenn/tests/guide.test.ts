@@ -142,6 +142,31 @@ describe("R22: the guide", () => {
     }
   });
 
+  it.each([[320, 568], [375, 553], [390, 844], [568, 320], [667, 331], [1280, 800]])("keeps its moving hand off the words, on a screen of %i by %i", async (width, height) => {
+    const { page } = await swiping({ width, height, phone: width < 1000, prepare: (page) => page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]) });
+    await guide(page);
+    // Where it is on its way right, left and up
+    const covered = await page.$eval(".guide", (guide) => {
+      const [move] = guide.querySelector(".hand")?.getAnimations() ?? [];
+      if (!move) throw new Error("The hand should move.");
+      move.pause();
+      return [0.19, 0.51, 0.83].flatMap((part) => {
+        move.currentTime = part * Number(move.effect?.getTiming().duration);
+        const hand = guide.querySelector(".hand path")?.getBoundingClientRect() ?? new DOMRect();
+        return [...guide.querySelectorAll(".guide-way")].flatMap((way) => {
+          // The words that are seen: "Right" and the like are only read out.
+          const text = [...way.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+          const range = document.createRange();
+          range.selectNode(text ?? way);
+          const words = range.getBoundingClientRect();
+          const apart = hand.left >= words.right || hand.right <= words.left || hand.top >= words.bottom || hand.bottom <= words.top;
+          return apart ? [] : [`${way.textContent} at ${part}`];
+        });
+      });
+    });
+    expect(covered).toEqual([]);
+  });
+
   it("goes on when this browser keeps nothing", async () => {
     const { page } = await swiping({
       first: () => {
@@ -185,6 +210,11 @@ describe("R22: the guide", () => {
     for (const font of ["own", "wider"]) {
       if (font === "wider") await wider(page);
       const { outside, overlaps, hand } = await layout(page);
+      expect(await page.$eval("article", (card) => {
+        const art = card.querySelector(".poster-card")!.getBoundingClientRect();
+        const guide = card.querySelector(".guide")!.getBoundingClientRect();
+        return art.top >= guide.bottom && art.height > 0;
+      }), font).toBe(true);
       expect({ outside, overlaps }, font).toEqual({ outside: [], overlaps: [] });
       expect(hand, font).toBeGreaterThanOrEqual(24);
     }
