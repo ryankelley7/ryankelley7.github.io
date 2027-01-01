@@ -312,6 +312,21 @@ describe("its deck", () => {
     expect(await textOf(page, ".stage")).not.toContain("Because");
   });
 
+  it("R28: hides the personal reason in open details as soon as another person joins", async () => {
+    const { olive, ben } = four();
+    const party = app.api.start(olive);
+    app.api.because.set(1, { title: "Movie 05", mark: "want" });
+    const page = await open(olive, party);
+    await go(page, "Start swiping");
+    await press(page, "More");
+    await reads(page, "Because you want to watch Movie 05", "dialog");
+    party.others.add(ben);
+    await reads(page, "Party with Ben", ".company");
+    expect(await textOf(page, "dialog")).not.toContain("Because");
+    await press(page, "Close");
+    expect(await textOf(page, "article")).not.toContain("Because");
+  });
+
   it("R28: gives no reason on the next card either, when somebody comes during the question after Seen", async () => {
     const { olive, ben } = four();
     const party = app.api.start(olive);
