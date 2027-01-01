@@ -277,7 +277,7 @@ func (l *library) collect(ctx, limited context.Context, tastes []taste, sources 
 	})
 	work.Go(func() {
 		more, problems[1] = atOnce(0, len(pools)-1, func(index int) ([]movie, error) {
-			return l.discover(limited, pools[index], deckSize, maps.Clone(used))
+			return l.discover(limited, pools[index], deckSize, maps.Clone(used), tastes)
 		})
 	})
 	work.Go(func() {

@@ -413,27 +413,28 @@ func (l *library) fromList(ctx context.Context, list []tmdbMovie) ([]movie, erro
 
 // popular is the broad list. Keep looking past marked movies even for someone with thousands of marks.
 func (l *library) popular(ctx context.Context, genre, count int, used map[int]bool) ([]movie, error) {
-	return l.discover(ctx, pageKey{genre: genre, pool: byPopularity}, count, used)
+	return l.discover(ctx, pageKey{genre: genre, pool: byPopularity}, count, used, nil)
 }
 
-// discover takes up to count unused movies and marks them used in this list only. Each supplementary
-// list can look through cached pages but asks for at most one batch of new pages per deck.
-func (l *library) discover(ctx context.Context, key pageKey, count int, used map[int]bool) ([]movie, error) {
+// Each list looks past cached pages and fetches at most one batch of new pages.
+// Only the broad list may go farther, to get past a long history of marks.
+func (l *library) discover(ctx context.Context, key pageKey, count int, used map[int]bool, tastes []taste) ([]movie, error) {
 	limit := tmdbLastPage
-	if key.pool != byPopularity {
-		l.mu.Lock()
-		for number := 1; number <= tmdbLastPage; number++ {
-			p, ok := l.pages[pageKey{key.genre, number, key.pool}]
-			if !ok || !l.younger(p.fetched, keepPages) {
-				limit = min(limit, number+maxAtOnce-1)
-				break
-			}
+	l.mu.Lock()
+	for number := 1; number <= tmdbLastPage; number++ {
+		p, ok := l.pages[pageKey{key.genre, number, key.pool}]
+		if !ok || !l.younger(p.fetched, keepPages) {
+			limit = min(limit, number+maxAtOnce-1)
+			break
 		}
-		l.mu.Unlock()
 	}
+	l.mu.Unlock()
+
+	// Keep alternatives for international films, the lower-rated blockbuster and E32.
+	// They cannot fill every place, so look beyond them for good English originals.
+	// Similar-movie bonuses are still coming in. Use genres only to guide the search.
+	preferred := 0
 	var found []movie
-	// Someone new needs one page, and someone with a thousand marks fifty, so each step fetches twice
-	// as many pages as the one before.
 	last := 1
 	for first, width := 1, 1; first <= last; first, width = first+width, min(width*2, maxAtOnce) {
 		pages, err := atOnce(first, min(first+width-1, last), func(number int) (page, error) {
@@ -446,9 +447,20 @@ func (l *library) discover(ctx context.Context, key pageKey, count int, used map
 					continue
 				}
 				used[m.ID] = true
-				if found = append(found, m); len(found) == count {
+				fits := m.Language == "en" && m.Rating >= goodRating
+				if fits && len(tastes) > 0 && (key.pool == byRating || key.pool == lessKnown) {
+					fits = collection{}.liking(tastes, m) >= clearDislike
+				}
+				if fits {
+					preferred++
+				}
+				found = append(found, m)
+				if preferred == count {
 					return found, nil
 				}
+			}
+			if key.pool == byPopularity && len(found) < count {
+				last = min(page.last, tmdbLastPage)
 			}
 		}
 		if err != nil {

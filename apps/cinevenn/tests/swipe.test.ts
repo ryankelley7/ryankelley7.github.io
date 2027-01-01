@@ -77,6 +77,12 @@ describe("the card", () => {
     expect(await textOf(page, "dialog h2")).toBe(title);
     await press(page, "Close");
     await shows(page, title);
+    await press(page, "Seen");
+    await reads(page, "How was it?", "article");
+    await press(page, "More");
+    expect(await textOf(page, "dialog h2")).toBe(title);
+    await press(page, "Close");
+    await reads(page, "How was it?", "article");
   });
 
   it("R19: Genre is between the name and the switch only while swiping", async () => {

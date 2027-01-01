@@ -170,8 +170,7 @@ export function swipePage(session: Session): View {
         el("h2", {}, titleOf(movie)),
         details(),
         reason(movie),
-        el("div", { class: "overview-box" }, movie.overview && el("p", { class: "overview" }, movie.overview), more),
-        el("p", { class: "question" }, "How was it?"),
+        el("div", { class: "overview-box" }, movie.overview && el("p", { class: "overview" }, movie.overview), el("p", { class: "question" }, "How was it?"), more),
       ),
     ];
   }

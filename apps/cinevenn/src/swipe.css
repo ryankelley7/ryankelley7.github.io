@@ -390,7 +390,7 @@ body:has(.app[hidden]) .genre {
    buttons that answer it. */
 .question {
   display: none;
-  margin-top: 0.375rem;
+  margin: 0.375rem;
   font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.4;
@@ -400,7 +400,7 @@ body:has(.app[hidden]) .genre {
   display: block;
 }
 
-.asks .overview-box {
+.asks .overview {
   display: none;
 }
 

@@ -148,6 +148,41 @@ func TestNeutralViewerInParty(t *testing.T) {
 	}
 }
 
+// Last request's unsuitable movies are still unused. They must not keep a
+// whole list from reaching the next page, including after a cache hit.
+func TestLookPastUnsuitablePages(t *testing.T) {
+	for _, source := range []pool{byPopularity, byVotes, byRating, lessKnown, byGenre} {
+		w := newWorld(t, 0)
+		votes := knownVotes
+		if source == byVotes {
+			votes = blockbusterVotes
+		} else if source == lessKnown {
+			votes = knownVotes - 1
+		}
+		first := page{last: 2, fetched: w.now}
+		for id := 1; id <= deckSize; id++ {
+			m := movie{ID: id, Rating: 7, Votes: votes, Language: "en"}
+			switch source {
+			case byPopularity, byVotes:
+				m.Rating = 5
+			case byRating:
+				m.Genres = []genre{{ID: horror}}
+				m.Rating = 8
+			default:
+				m.Language = "fr"
+			}
+			first.movies = append(first.movies, m)
+		}
+		next := movie{ID: 21, Rating: 7, Votes: votes, Language: "en"}
+		w.pages[pageKey{number: 1, pool: source}] = first
+		w.pages[pageKey{number: 2, pool: source}] = page{movies: []movie{next}, last: 2, fetched: w.now}
+		found, err := w.discover(t.Context(), pageKey{pool: source}, deckSize, map[int]bool{}, []taste{{horror: -1}})
+		if err != nil || !slices.Equal(ids(found), from(1, 21)) {
+			t.Errorf("pool %d: got %v and %v, want the next page and the fallback movies", source, ids(found), err)
+		}
+	}
+}
+
 func TestSupplementaryPagesAreBoundedAndResume(t *testing.T) {
 	w := newWorld(t, 400)
 	used := map[int]bool{}
@@ -156,7 +191,7 @@ func TestSupplementaryPagesAreBoundedAndResume(t *testing.T) {
 	}
 	next := func() []int {
 		t.Helper()
-		found, err := w.discover(t.Context(), pageKey{pool: byRating}, deckSize, used)
+		found, err := w.discover(t.Context(), pageKey{pool: byRating}, deckSize, used, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
