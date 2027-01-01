@@ -349,13 +349,15 @@ describe("a description", () => {
   });
 
   it.each([
-    [320, 568],
-    [375, 553],
-    [390, 844],
-    [1280, 800],
-  ])("R18: has More at the end of its second line, on a screen of %i by %i", async (width, height) => {
+    [320, 568, 16],
+    [375, 553, 16],
+    [390, 844, 16],
+    [1280, 800, 16],
+    [1280, 1400, 32],
+  ])("R18: has More at the end of its second line, on a screen of %i by %i with text of %i pixels", async (width, height, text) => {
     const { page } = await swiping({ width, height });
     await press(page, "Got it");
+    await page.evaluate((size) => (document.documentElement.style.fontSize = `${size}px`), text);
     await find(page, "button", "More").wait();
     const { lines, more, box } = await page.$eval("article .overview", (words) => {
       const lie = (element: Element | null | undefined) => {
