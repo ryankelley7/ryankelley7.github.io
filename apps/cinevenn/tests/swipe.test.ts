@@ -57,6 +57,18 @@ describe("the card", () => {
     }
   });
 
+  it("R25, E31: More reveals a long source title even when the synopsis fits", async () => {
+    const title = "The Long Journey Home ".repeat(5) + "Part One";
+    app.api.because.set(2, { title, mark: "want" });
+    const { page } = await swiping({ width: 320, height: 568 });
+    await press(page, "Skip");
+    await shows(page, "Movie 02");
+    await press(page, "More");
+    expect(await textOf(page, "dialog strong")).toBe(title);
+    await press(page, "Close");
+    await shows(page, "Movie 02");
+  });
+
   it("E31: an unusually long title is available in details even without a synopsis", async () => {
     const title = "Beyond the Last Lighthouse ".repeat(6) + "Part Two";
     Object.assign(app.api.movies[0] as object, { title, overview: "" });

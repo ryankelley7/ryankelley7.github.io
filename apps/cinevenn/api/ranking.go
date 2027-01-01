@@ -33,8 +33,11 @@ func rank(m movie, preference float64) candidate {
 	recognition := min(1, math.Log10(1+votes)/5)
 	quality := min(1, max(0, (adjusted-5)/4))
 	popularity := m.Popularity / (m.Popularity + 100)
+	// Scale preference before adding the midpoint so that, for example,
+	// -1.6 lands on step 1 instead of just below it. Keep the score unrounded.
+	step := min(10, max(0, int(5+float64(2.5*preference))))
 	return candidate{
-		movie: m, adjusted: adjusted, tasteStep: int(10 * taste), disliked: preference < clearDislike,
+		movie: m, adjusted: adjusted, tasteStep: step, disliked: preference < clearDislike,
 		score: 35*taste + 30*recognition + 25*quality + 10*popularity,
 	}
 }

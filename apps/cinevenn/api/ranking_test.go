@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"math"
 	"slices"
 	"testing"
+	"time"
 )
 
 // The same inputs give the same score regardless of query order or how old the movie is.
@@ -40,8 +42,24 @@ func TestMix(t *testing.T) {
 	}
 	same(t, "ten places, close tastes, adjusted rating and ties", mix(slices.Clone(all), 20), from(1, 10))
 	same(t, "part of a deck", mix(slices.Clone(all), 3), from(1, 3))
+	same(t, "personal taste at a tenth", mix([]candidate{
+		film(1, 10000, 7, 0), film(2, 1000, 7, -24.0/15), film(3, 1000, 9, -26.0/16),
+	}, 2), []int{1, 2})
 	same(t, "no movies", mix(nil, deckSize), nil)
 	same(t, "duplicate", mix([]candidate{all[0], all[0]}, deckSize), []int{10})
+}
+
+func TestProviderLimit(t *testing.T) {
+	w := newWorld(t, 1)
+	p := newPace(func() time.Time { return w.now })
+	ctx := p.paidBy(t.Context(), "ann")
+	if err := spend(ctx, paceBurst+1); err != nil {
+		t.Fatal(err)
+	}
+	home, failures, err := w.atHome(ctx, []movie{{ID: 1}}, true)
+	if len(home) != 0 || failures != 1 || !errors.Is(err, errSlowDown) {
+		t.Errorf("at limit got %v, %d failed, %v", home, failures, err)
+	}
 }
 
 func TestSuitabilityAndFallback(t *testing.T) {

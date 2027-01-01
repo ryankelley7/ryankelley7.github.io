@@ -315,14 +315,11 @@ func (l *library) collect(ctx, limited context.Context, tastes []taste, sources 
 	slices.SortFunc(unsure, func(a, b movie) int {
 		return byScore(rank(a, found.liking(tastes, a)), rank(b, found.liking(tastes, b)))
 	})
-	home, failures := l.atHome(limited, unsure[:min(len(unsure), mostUnsure)], true)
+	home, _, err := l.atHome(limited, unsure[:min(len(unsure), mostUnsure)], true)
 	for _, m := range home {
 		found.movies[m.ID] = m
 	}
-	if failures > 0 {
-		problems = append(problems, errTMDB)
-	}
-	found.problem = errors.Join(problems...)
+	found.problem = errors.Join(append(problems, err)...)
 	return found
 }
 

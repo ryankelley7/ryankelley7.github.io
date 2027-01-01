@@ -600,7 +600,7 @@ func (l *library) isAway(m movie) bool {
 // asks TMDB only about the new ones, because a movie that has been out for longer has left the theaters,
 // and it takes the old ones as they are. One that TMDB can't tell about right now is missing, and
 // `failures` says how many of those there are.
-func (l *library) atHome(ctx context.Context, movies []movie, strict bool) (kept []movie, failures int) {
+func (l *library) atHome(ctx context.Context, movies []movie, strict bool) (kept []movie, failures int, problem error) {
 	var failed atomic.Int32
 	now := l.now().UTC()
 	today, old := now.Format(time.DateOnly), now.AddDate(-newYears, 0, 0).Format(time.DateOnly)
@@ -634,7 +634,7 @@ func (l *library) atHome(ctx context.Context, movies []movie, strict bool) (kept
 			kept = append(kept, m)
 		}
 	}
-	return kept, int(failed.Load())
+	return kept, int(failed.Load()), err
 }
 
 // services returns the names in these lists in TMDB's order, each one once.

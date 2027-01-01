@@ -160,7 +160,7 @@ export function swipePage(session: Session): View {
       type: "button",
       class: "more",
       hidden: true,
-      onclick: () => openDialog(page, titleOf(movie), details(), movie.overview && el("p", {}, movie.overview), el("form", { method: "dialog", class: "buttons" }, el("button", { class: "button" }, "Close"))),
+      onclick: () => openDialog(page, titleOf(movie), details(), reason(movie), movie.overview && el("p", {}, movie.overview), el("form", { method: "dialog", class: "buttons" }, el("button", { class: "button" }, "Close"))),
     }, "More");
     return [
       poster(movie, "card"),
@@ -201,7 +201,9 @@ export function swipePage(session: Session): View {
     const more = card?.querySelector<HTMLElement>(".more");
     if (!card || !more) return;
     more.style.position = "absolute";
-    more.hidden = ![...card.querySelectorAll("h2, .overview, .facts")].some((part) => part.scrollHeight > part.clientHeight + 1);
+    // Font descenders can add a few pixels to scrollHeight even for one complete line.
+    // A clamped line adds at least 16px.
+    more.hidden = ![...card.querySelectorAll("h2,.overview,.facts,.because")].some((part) => part.scrollHeight > part.clientHeight + 8);
     more.style.position = "";
   }
   const sizes = new ResizeObserver(cutShort);
@@ -214,7 +216,7 @@ export function swipePage(session: Session): View {
     showCompany();
     labelWays();
     // Then no card gives a reason, also none that was dealt before the others came.
-    stage.classList.toggle("together", !!deck.company?.people);
+    page.classList.toggle("together", !!deck.company?.people);
     if (movie) {
       if (movie !== shown || !card?.isConnected) {
         stamp = el("p", { class: "stamp", "aria-hidden": "true" });

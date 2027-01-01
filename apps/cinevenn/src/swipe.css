@@ -314,6 +314,7 @@ body:has(.app[hidden]) .genre {
 }
 
 .card-text h2,
+.card-text .because,
 .card-text .facts,
 .overview {
   display: -webkit-box;
@@ -337,6 +338,10 @@ body:has(.app[hidden]) .genre {
 
 .card-text .facts {
   word-spacing: 0.125em;
+}
+
+.card-text .facts,
+.card-text .because {
   -webkit-line-clamp: 1;
 }
 
@@ -346,10 +351,7 @@ body:has(.app[hidden]) .genre {
 }
 
 .because {
-  overflow: hidden;
   color: var(--accent);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .because .icon {

@@ -293,7 +293,7 @@ func (s *server) wantedByFriends(ctx context.Context, theirs []marks, genre int,
 		for few := range slices.Chunk(fitting, deckSize) {
 			begin := time.Now()
 			limited, stop := context.WithTimeout(ctx, left)
-			home, failed := s.library.atHome(limited, few, false)
+			home, failed, _ := s.library.atHome(limited, few, false)
 			stop()
 			left = max(0, left-time.Since(begin))
 			if failures += failed; failures >= refreshFailures {
