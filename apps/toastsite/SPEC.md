@@ -72,7 +72,7 @@ Since milestone one, NYC Public Golf runs at its own path on this site, `https:/
 ### Resume
 
 - `public/resume.pdf` is a copy of the resume PDF Ryan provides from his own machine, downloaded as `Ryan_Kelley_Resume.pdf`. If the build session does not know where the file is, it asks him.
-- Before committing it, confirm it contains no phone number or street address. It was checked on 2026-12-12 and had neither.
+- Before committing it, confirm it contains no phone number or street address. It was last checked on 2027-01-01 and had neither.
 - The PR description names `public/resume.pdf` as a sensitive path.
 
 ### Budgets and checks
