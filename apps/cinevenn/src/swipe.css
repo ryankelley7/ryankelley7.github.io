@@ -96,6 +96,12 @@ body:has(.app[hidden]) .genre {
   margin-top: calc(-1 * var(--space));
 }
 
+/* Keep the focus outline above the header's scalloped edge. */
+.company:focus-within {
+  position: relative;
+  z-index: 5;
+}
+
 .company-names {
   min-width: 0;
   color: var(--text);
