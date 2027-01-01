@@ -55,6 +55,7 @@ afterAll(async () => {
 beforeEach(async () => {
   tmdb.down = false;
   tmdb.catalog = undefined;
+  tmdb.recommendations = undefined;
   await clearEmulators();
   api = await startApi(tmdb.url, origin, apiPort);
 });
@@ -341,17 +342,25 @@ it("leaves the test sign-in out of a production build", () => {
 
 const synopsis = "A pilot follows a signal from the last colony. ".repeat(12) + "She finds the missing crew.";
 
-async function preview(width: number, height: number, party: boolean) {
+async function preview(width: number, height: number, party: boolean, source?: "liked" | "want") {
   tmdb.catalog = [{
-    id: 71, title: "Solstice", genre: 28, release_date: "1985-01-01", overview: synopsis, poster_path: "/solstice.jpg",
+    id: source ? 1 : 71, title: "Solstice", genre: 28, release_date: "1985-01-01", overview: synopsis, poster_path: "/solstice.jpg",
     original_language: "en", vote_count: 30000, vote_average: 8.7, popularity: 100,
   }];
   const owner = await joinOwner();
-  await owner.ok("PUT", "/me/taste", { genres: [] });
+  await owner.ok("PUT", "/me/taste", { genres: source ? [28] : [] });
+  if (source) {
+    // Movie 1 also has US providers when TMDB is asked about it directly.
+    const movie = tmdb.catalog[0]!;
+    tmdb.catalog.push({ ...movie, id: 72, title: "Night Flight", poster_path: null });
+    tmdb.recommendations = { 72: [1] };
+    await owner.ok("PUT", "/marks/72", { mark: source });
+  }
+  let ben: Person | undefined;
   let hash = "#/swipe";
   if (party) {
     const group = await owner.ok<{ id: string; invite: string }>("POST", "/parties");
-    const ben = await joinAs(current, "ben@example.com", "Ben");
+    ben = await joinAs(current, "ben@example.com", "Ben");
     await ben.ok("POST", `/invites/${group.invite}/accept`);
     hash = "#/party/" + group.id;
   }
@@ -372,7 +381,7 @@ async function preview(width: number, height: number, party: boolean) {
     await document.fonts.ready;
     await document.querySelector<HTMLImageElement>("article img")!.decode();
   });
-  return { page, owner };
+  return { page, owner, ben };
 }
 
 // The last size is about what Safari leaves of a small iPhone's screen. `share` is the least of the height that the poster takes.
@@ -400,6 +409,16 @@ for (const [width, height, party, share] of [
       const img = card.querySelector("img")!;
       const box = img.getBoundingClientRect();
       const css = getComputedStyle(img);
+      // The old brass frame surrounded the article. Check the poster wrappers too.
+      const framed = (node: Element) => {
+        const style = getComputedStyle(node);
+        return [style.borderTopWidth, style.borderBottomWidth, style.borderLeftWidth, style.borderRightWidth]
+          .every((side) => parseFloat(side) > 0);
+      };
+      let frame = false;
+      for (let node: Element | null = img; node && card.contains(node); node = node.parentElement) {
+        if (framed(node)) frame = true;
+      }
       const ratio = img.naturalWidth / img.naturalHeight;
       const w = Math.min(box.width, box.height * ratio);
       const h = w / ratio;
@@ -412,10 +431,11 @@ for (const [width, height, party, share] of [
         visible: [0.05, 0.5, 0.95].every((x) => [0.05, 0.5, 0.95].every((y) =>
           green(left + w * x, top + h * y))),
         above: top >= 0 && top + h <= heading.top + 1 && left >= 0 && left + w <= innerWidth + 1,
-        height: h, bottom: nav.bottom, bar: nav.top, scroll: window.scrollY, text: card.innerText, allText: card.textContent,
+        frame, height: h, bottom: nav.bottom, bar: nav.top, scroll: window.scrollY, text: card.innerText, allText: card.textContent,
       };
     }, shot);
     expect(layout).toMatchObject({ fits: true, visible: true, above: true, scroll: 0 });
+    expect(layout.frame).toBe(false);
     expect(layout.height).toBeGreaterThanOrEqual(height * share);
     expect(layout.bottom).toBeLessThanOrEqual(height + 1);
     expect(layout.text).toMatch(/1985.*Action/s);
@@ -453,4 +473,78 @@ it("R5, R18, R26: More and Seen keep the same unrated card, while My movies keep
   await go(page, "My movies");
   await press(page, "Seen 1");
   await reads(page, "8.7", "li");
+});
+
+for (const [source, reason, height] of [
+  ["liked", "Because you liked Night Flight", 553],
+  ["want", "Because you want to watch Night Flight", 667],
+] as const) {
+  it(`R5, R25: shows the ${source} reason below the genres and above the synopsis`, async () => {
+    const { page } = await preview(375, height, false, source);
+    await reads(page, reason, "article");
+    const order = await page.$eval("article", (card) => {
+      // Measure the words themselves so a bold title can have its own element.
+      function rect(words: string) {
+        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const start = node.textContent?.indexOf(words) ?? -1;
+          if (start < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(node, start + words.length);
+          const box = range.getBoundingClientRect();
+          if (box.width && box.height) return box;
+        }
+        throw new Error("Missing card text: " + words);
+      }
+      const genre = rect("Action");
+      const reason = rect("Because");
+      const title = rect("Night Flight");
+      const overview = rect("A pilot follows");
+      return {
+        below: genre.bottom <= Math.min(reason.top, title.top) + 1,
+        above: Math.max(reason.bottom, title.bottom) <= overview.top + 1,
+        // The text sits just right of center because the circles lead the line.
+        centered: Math.abs((reason.left + title.right - innerWidth) / 2) <= 16,
+        onScreen: overview.bottom <= innerHeight && window.scrollY === 0,
+      };
+    });
+    expect(order).toEqual({ below: true, above: true, centered: true, onScreen: true });
+  });
+}
+
+it("R28, R30, E31: a party hides the reason and a match leaves the card in place on a short phone", async () => {
+  const { page, ben, owner } = await preview(375, 553, true, "want");
+  if (!ben) throw new Error("The second person did not join the party.");
+  await reads(page, "Party with Ben");
+  await reads(page, "0 matches");
+  expect(await page.$eval("article", (card) => card.innerText)).not.toMatch(/Because you|Night Flight/);
+  const poster = () => page.$eval("article img", (el) => el.getBoundingClientRect().toJSON());
+  const before = await poster();
+  await ben.mark("want", 72);
+  await find(page, "dialog", "It's a match!").setTimeout(20_000).wait();
+  await reads(page, "Night Flight", "dialog");
+  expect(await poster()).toEqual(before);
+  const ticket = await page.$eval("dialog[open]", (el) => el.getBoundingClientRect().toJSON());
+  const title = await page.$eval("article :is(h1,h2,h3)", (el) => el.getBoundingClientRect().top);
+  expect(ticket.bottom).toBeLessThanOrEqual(title + 1);
+  for (const name of ["Undo", "Not interested", "Seen", "Want to watch", "Skip"]) {
+    const action = await find(page, "button", name).map((el) => {
+      const box = el.getBoundingClientRect();
+      const center = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return {
+        top: box.top,
+        onScreen: box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth,
+        uncovered: el.contains(center),
+      };
+    }).wait();
+    expect(action.top, name).toBeGreaterThanOrEqual(ticket.bottom);
+    expect(action.onScreen, name).toBe(true);
+    expect(action.uncovered, name).toBe(true);
+  }
+  await press(page, "Keep swiping");
+  await page.waitForSelector("dialog[open]", { hidden: true });
+  await shows(page, "Solstice");
+  expect(await poster()).toEqual(before);
+  expect(await marked(owner)).toEqual({ want: [72], seen: [], no: [] });
 });

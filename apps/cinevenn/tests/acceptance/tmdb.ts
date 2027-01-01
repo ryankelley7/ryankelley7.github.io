@@ -67,6 +67,8 @@ export interface FakeTmdb {
   url: string;
   /** Override the whole catalog for one test. Each discovery row is out at home in the US. */
   catalog?: Known[];
+  /** Source movie id to the ids TMDB recommends for it. */
+  recommendations?: Record<number, number[]>;
   /** While true, every request fails as if TMDB were broken. */
   down: boolean;
   close(): Promise<void>;
@@ -110,6 +112,11 @@ export async function startTmdb(): Promise<FakeTmdb> {
         ).sort((a, b) => by(b) - by(a)));
       }
       return list(popular.filter((movie) => !genres.length || genres.includes(movie.genre)));
+    }
+    const similar = /^\/movie\/(\d+)\/recommendations$/.exec(path);
+    if (similar && fake.recommendations) {
+      const ids = fake.recommendations[Number(similar[1])] ?? [];
+      return list(catalog.filter((movie) => ids.includes(movie.id)));
     }
     if (path === "/search/movie") {
       const words = (searchParams.get("query") ?? "").toLowerCase();
