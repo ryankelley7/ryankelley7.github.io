@@ -43,7 +43,8 @@ const (
 	maxPlaces = 5_000
 	// A movie that this many people have rated at TMDB is well known. TMDB's popularity alone doesn't say that:
 	// it follows what is new and looked at this week.
-	knownVotes = 1_000
+	knownVotes       = 1_000
+	blockbusterVotes = 10_000
 	// One that is rated at least this well at TMDB is good.
 	goodRating = 6.5
 	// The most pages of the popular list fetched at the same time.
@@ -67,17 +68,9 @@ type movie struct {
 	Rating   float64   `firestore:"rating"`
 	Votes    int       `firestore:"votes"` // how many people have rated it
 	Fetched  time.Time `firestore:"fetched"`
-}
-
-func (m movie) tier() tier {
-	switch {
-	case m.Votes < knownVotes:
-		return otherTier
-	case m.Rating < goodRating:
-		return knownTier
-	default:
-		return bestTier
-	}
+	// These are needed only for ranking live discovery and recommendation results.
+	Popularity float64 `firestore:"-"`
+	Language   string  `firestore:"-"`
 }
 
 func (m movie) hasGenre(id int) bool {
@@ -117,19 +110,20 @@ type knownMovie struct {
 	saved bool
 }
 
-// pageKey names a page of the popular movies in one tier.
+// Sorting and vote filters are part of the key so distinct lists never share a page.
 type pageKey struct {
 	genre, number int
-	tier          tier
+	pool          pool
 }
 
-// tier says which movies come first in a deck, whoever it is for.
-type tier int
+type pool int
 
 const (
-	bestTier  tier = iota // well known, and good
-	knownTier             // well known
-	otherTier             // all others
+	byPopularity pool = iota
+	byVotes
+	byRating
+	lessKnown
+	byGenre
 )
 
 // listKey names a list that has only one page: the well-known movies of a genre, or those like a movie.
@@ -185,6 +179,7 @@ func makeRoom[K comparable, V any](kept map[K]V, most int) {
 // ids of its genres.
 func (l *library) fromTMDB(found tmdbMovie, names map[int]string) movie {
 	m := movie{
+		Popularity: found.Popularity, Language: found.Language,
 		ID: found.ID, Title: found.Title, Poster: found.PosterPath, Genres: found.Genres,
 		Overview: found.Overview, Rating: found.VoteAverage, Votes: found.VoteCount, Released: found.ReleaseDate, Fetched: l.now(),
 	}
@@ -416,33 +411,36 @@ func (l *library) fromList(ctx context.Context, list []tmdbMovie) ([]movie, erro
 	return movies, nil
 }
 
-// popular returns the next `count` popular movies that aren't in `used`, and adds them to it. Those of a tier
-// come only when none of the tier before are left. With a genre other than 0 they are all of that genre. It
-// returns fewer only when TMDB has no more, or with the error that kept it from the rest.
+// popular is the broad list. Keep looking past marked movies even for someone with thousands of marks.
 func (l *library) popular(ctx context.Context, genre, count int, used map[int]bool) ([]movie, error) {
-	var found []movie
-	for tier := bestTier; tier <= otherTier && len(found) < count; tier++ {
-		more, err := l.popularOf(ctx, pageKey{genre: genre, tier: tier}, count-len(found), used)
-		found = append(found, more...)
-		if err != nil {
-			return found, err
-		}
-	}
-	return found, nil
+	return l.discover(ctx, pageKey{genre: genre, pool: byPopularity}, count, used)
 }
 
-// popularOf does that for one tier.
-func (l *library) popularOf(ctx context.Context, key pageKey, count int, used map[int]bool) ([]movie, error) {
+// discover takes up to count unused movies and marks them used in this list only. Each supplementary
+// list can look through cached pages but asks for at most one batch of new pages per deck.
+func (l *library) discover(ctx context.Context, key pageKey, count int, used map[int]bool) ([]movie, error) {
+	limit := tmdbLastPage
+	if key.pool != byPopularity {
+		l.mu.Lock()
+		for number := 1; number <= tmdbLastPage; number++ {
+			p, ok := l.pages[pageKey{key.genre, number, key.pool}]
+			if !ok || !l.younger(p.fetched, keepPages) {
+				limit = min(limit, number+maxAtOnce-1)
+				break
+			}
+		}
+		l.mu.Unlock()
+	}
 	var found []movie
 	// Someone new needs one page, and someone with a thousand marks fifty, so each step fetches twice
 	// as many pages as the one before.
 	last := 1
 	for first, width := 1, 1; first <= last; first, width = first+width, min(width*2, maxAtOnce) {
 		pages, err := atOnce(first, min(first+width-1, last), func(number int) (page, error) {
-			return l.popularPage(ctx, pageKey{key.genre, number, key.tier})
+			return l.popularPage(ctx, pageKey{key.genre, number, key.pool})
 		})
 		for _, page := range pages {
-			last = min(page.last, tmdbLastPage)
+			last = min(page.last, limit)
 			for _, m := range page.movies {
 				if used[m.ID] {
 					continue

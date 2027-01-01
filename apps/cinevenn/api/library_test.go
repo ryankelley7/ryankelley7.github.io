@@ -58,6 +58,7 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			released = "1999-03-31"
 		}
 		movie := map[string]any{"id": id, "title": fmt.Sprintf("%s %d", f.title, id), "release_date": released, "vote_average": f.ratingOf(id), "vote_count": f.votesFor(id)}
+		movie["original_language"] = "en"
 		if len(path) != 2 {
 			movie["genre_ids"] = f.kind[id]
 			return movie
@@ -106,6 +107,12 @@ func (f *fakeTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if most, err := strconv.ParseFloat(r.URL.Query().Get(name+".lte"), 64); err == nil {
 				all = slices.DeleteFunc(all, func(id int) bool { return value(id) > most })
 			}
+		}
+		switch r.URL.Query().Get("sort_by") {
+		case "vote_count.desc":
+			slices.SortStableFunc(all, func(a, b int) int { return cmp.Compare(f.votesFor(b), f.votesFor(a)) })
+		case "vote_average.desc":
+			slices.SortStableFunc(all, func(a, b int) int { return cmp.Compare(f.ratingOf(b), f.ratingOf(a)) })
 		}
 		for _, id := range all[min((page-1)*listSize, len(all)):min(page*listSize, len(all))] {
 			results = append(results, full(id))
@@ -546,9 +553,8 @@ func TestPopularPassesOverMarkedMovies(t *testing.T) {
 	same(t, "the next ones", numbers(3), []int{991, 992, 993})
 	same(t, "the last ones", numbers(20), []int{994, 995, 996, 997, 998, 999, 1000})
 	same(t, "after the last one", numbers(20), []int{})
-	// All of them are well known and good. Whether there are others takes one page of each other tier.
-	if pages := len(w.tmdb.requests()) - 1; pages != 50+2 {
-		t.Errorf("asked for %d pages of the 50 there are, and 2 empty ones", pages)
+	if pages := len(w.tmdb.requests()) - 1; pages != 50 {
+		t.Errorf("asked for %d pages of the 50 there are", pages)
 	}
 }
 
@@ -595,12 +601,13 @@ func TestPopularGoesOnWithoutAPageThatFails(t *testing.T) {
 	same(t, "with the second page", ids(found), from(26, 40))
 }
 
-// Without these TMDB's list has movies that are still in theaters, or not even there yet, and starts with ones
-// that hardly anybody knows.
+// All pools, including lifetime votes and top ratings, have to filter out movies still in theaters.
 func TestPopularAsksOnlyForWhatIsOutAtHome(t *testing.T) {
 	w := newWorld(t, 100)
 	for _, key := range []pageKey{
-		{number: 1}, {number: 1, tier: knownTier}, {number: 1, tier: otherTier}, {genre: 35, number: 1},
+		{number: 1}, {number: 1, pool: byVotes}, {number: 1, pool: byRating}, {number: 1, pool: lessKnown},
+		{genre: 35, number: 1}, {genre: 35, number: 1, pool: byVotes}, {genre: 35, number: 1, pool: byRating},
+		{genre: 35, number: 1, pool: lessKnown}, {genre: 35, number: 1, pool: byGenre},
 	} {
 		if _, err := w.popularPage(t.Context(), key); err != nil {
 			t.Fatal(err)
@@ -613,11 +620,12 @@ func TestPopularAsksOnlyForWhatIsOutAtHome(t *testing.T) {
 			"include_adult":                 {"false"},
 			"page":                          {"1"},
 		}
-		maps.Copy(want, map[tier]url.Values{
-			bestTier:  {"vote_count.gte": {"1000"}, "vote_average.gte": {"6.5"}},
-			knownTier: {"vote_count.gte": {"1000"}, "vote_average.lte": {"6.5"}},
-			otherTier: {"vote_count.lte": {"999"}},
-		}[key.tier])
+		maps.Copy(want, map[pool]url.Values{
+			byVotes:   {"sort_by": {"vote_count.desc"}, "vote_count.gte": {"10000"}},
+			byRating:  {"sort_by": {"vote_average.desc"}, "vote_count.gte": {"1000"}},
+			lessKnown: {"vote_count.lte": {"999"}},
+			byGenre:   {"vote_count.gte": {"1000"}, "vote_average.gte": {"6.5"}},
+		}[key.pool])
 		if key.genre != 0 {
 			want.Set("with_genres", strconv.Itoa(key.genre))
 		}
@@ -665,8 +673,8 @@ func TestSearchReadsMoreThanOnePage(t *testing.T) {
 func TestPopularEndsAtTMDBsLastPage(t *testing.T) {
 	w := newWorld(t, 0)
 	for number := 1; number <= 500; number++ {
-		for _, tier := range []tier{bestTier, knownTier, otherTier} {
-			w.pages[pageKey{number: number, tier: tier}] = page{movies: []movie{{ID: 1}}, last: 900, fetched: w.now}
+		for _, pool := range []pool{byPopularity, byVotes, byRating, lessKnown, byGenre} {
+			w.pages[pageKey{number: number, pool: pool}] = page{movies: []movie{{ID: 1}}, last: 900, fetched: w.now}
 		}
 	}
 	found, err := w.popular(t.Context(), 0, 20, map[int]bool{1: true})

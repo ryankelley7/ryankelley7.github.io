@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"iter"
 	"maps"
 	"net/http"
 	"slices"
@@ -16,7 +15,7 @@ import (
 // that, such as training a model on its data.
 
 const (
-	// With fewer marks than this and no favourite genre, the deck has the popular movies.
+	// With fewer marks than this and no favourite genre, this viewer has neutral taste.
 	enoughMarks = 5
 	// How many of someone's newest marks count, and how many of the movies that they saw without saying more.
 	tasteMarks = 100
@@ -32,19 +31,13 @@ const (
 	// The most of such genres, and the most movies whose like are asked for.
 	moreGenres = 3
 	moreLike   = 6
-	// How many popular movies are put in order at a time, and how much the first one is ahead of the last.
-	poolSize       = 100
-	popularityLead = 0.1
-	// A movie with this rating is neither better nor worse than others. One that is rated this many points higher
-	// would gain as much as one of a favourite genre. No movie is, so that somebody's taste counts more.
+	// How many of the currently popular movies to consider for a deck.
+	poolSize = 100
+	// Adjust ratings towards this prior until there are enough votes.
 	middleRating = 6.5
-	ratingPoints = 4
-	// As if this many more people had given the middle rating, so that a few votes don't say much.
-	middleVotes = 500
+	middleVotes  = 500
 	// The most movies like another one that TMDB is asked about for one deck, to see if they are out at home.
 	mostUnsure = 15
-	// Each card at this place is simply the next of the popular movies, so that the deck stays varied.
-	popularEvery = 6
 	// How long one deck collects movies. It goes on with those that have come by then.
 	pickTime = 5 * time.Second
 	// The part of that in which it fetches old details of the marked movies again. The next one goes on with the rest.
@@ -120,18 +113,11 @@ func (t taste) of(m movie) float64 {
 	return (sum/float64(len(m.Genres)) + most + least) / 2
 }
 
-// quality says how good most people find a movie, from -1 to 1.
-func quality(m movie) float64 {
-	votes := float64(m.Votes)
-	over := (m.Rating - middleRating) * votes / (votes + middleVotes)
-	return min(max(over/ratingPoints, -1), 1)
-}
-
 // forAll joins what each person of a group makes of something: as much as it is worth to the one who likes
 // it least. The average counts a little as well, but never for something that somebody doesn't like.
 func forAll(worth []float64) float64 {
 	least, sum := slices.Min(worth), 0.0
-	if least < 0 {
+	if len(worth) == 1 || least < 0 {
 		return least
 	}
 	for _, one := range worth {
@@ -161,10 +147,9 @@ type card struct {
 
 // source is a movie that somebody liked or wants to watch, whose like are asked for.
 type source struct {
-	id    int
-	who   int // whose it is, by their place in the audience
-	word  string
-	found []movie
+	id   int
+	who  int // whose it is, by their place in the audience
+	word string
 }
 
 // sourcesOf returns the newest movies that these people liked or want to watch, the same number for each
@@ -194,16 +179,14 @@ func sourcesOf(audience []viewer) []source {
 }
 
 // pick returns up to `count` movies that these people are likely to enjoy and that aren't in `used`. With
-// a genre other than 0 they are all of that genre. Like `popular`, it returns fewer only when there are no
-// more, or with the error that kept it from the rest.
+// a genre other than 0 they are all of that genre.
 func (l *library) pick(ctx context.Context, audience []viewer, genre, count int, used map[int]bool) ([]card, error) {
-	if !slices.ContainsFunc(audience, func(one viewer) bool { return len(one.favourites) > 0 || len(one.marks) >= enoughMarks }) {
-		movies, err := l.popular(ctx, genre, count, used)
-		cards := make([]card, len(movies))
-		for index, m := range movies {
-			cards[index].movie = m
+	// Keep cold viewers in a party's average, with no genre or similar-movie preference.
+	audience = slices.Clone(audience)
+	for i, one := range audience {
+		if len(one.favourites) == 0 && len(one.marks) < enoughMarks {
+			audience[i].marks = nil
 		}
-		return cards, err
 	}
 
 	limited, stop := context.WithTimeout(ctx, pickTime)
@@ -230,9 +213,12 @@ func (l *library) pick(ctx context.Context, audience []viewer, genre, count int,
 	}
 
 	found := l.collect(ctx, limited, tastes, sources, genre, used)
-	order := found.order(maps.Keys(found.movies), func(m movie) float64 { return found.worth(tastes, m) })
+	candidates := make([]candidate, 0, len(found.movies))
+	for _, m := range found.movies {
+		candidates = append(candidates, rank(m, found.liking(tastes, m)))
+	}
 	cards := make([]card, 0, count)
-	for _, id := range mix(order, found.varied(tastes), count) {
+	for _, id := range mix(candidates, count) {
 		one := card{movie: found.movies[id]}
 		// In a group it would give away what somebody else marked.
 		if from := found.because[id]; from != nil && len(audience) == 1 && details[from.id].Title != "" {
@@ -256,70 +242,63 @@ func eachOnce(ids []int) []int {
 // collection holds the movies that a deck can be made of.
 type collection struct {
 	movies  map[int]movie
-	popular []int // the popular ones, in TMDB's order
-	place   map[int]int
 	alike   map[int][]float64 // how much more a movie is worth to each person, because it is like others
 	because map[int]*source   // the best reason to show a movie
 	problem error             // what kept it from having more
 }
 
-// collect gets the popular movies, more of the genres that these people like, and movies like their own.
-// `limited` is the part of `ctx` that this may take, unless nothing has come by then.
+// collect merges discovery lists and related movies by id. Only the broad list can use
+// more than the normal time, when a long history has left it with no candidates at all.
 func (l *library) collect(ctx, limited context.Context, tastes []taste, sources []source, genre int, used map[int]bool) collection {
+	pools := []pageKey{{genre: genre, pool: byVotes}, {genre: genre, pool: byRating}, {genre: genre, pool: lessKnown}}
+	if genre == 0 {
+		for _, id := range likedGenres(tastes) {
+			pools = append(pools, pageKey{genre: id, pool: byGenre})
+		}
+	}
+	var ids []int
+	for _, from := range sources {
+		ids = append(ids, from.id)
+	}
+	ids = eachOnce(ids)
 	var (
-		found    = collection{movies: map[int]movie{}, place: map[int]int{}, alike: map[int][]float64{}, because: map[int]*source{}}
+		found    = collection{movies: map[int]movie{}, alike: map[int][]float64{}, because: map[int]*source{}}
 		popular  []movie
 		problems = make([]error, 3)
 		more     [][]movie
+		like     [][]movie
 		work     sync.WaitGroup
 	)
 	work.Go(func() {
 		popular, problems[0] = l.popular(limited, genre, poolSize, maps.Clone(used))
-		// Someone with thousands of marks has to get past all of those first. The pages so far are kept, so
-		// this goes on from there.
 		if len(popular) == 0 && limited.Err() != nil {
 			popular, problems[0] = l.popular(ctx, genre, deckSize, maps.Clone(used))
 		}
 	})
-	if genre == 0 {
-		liked := likedGenres(tastes)
-		work.Go(func() {
-			more, problems[1] = atOnce(0, len(liked)-1, func(index int) ([]movie, error) {
-				return l.popular(limited, liked[index], deckSize, maps.Clone(used))
-			})
-		})
-	}
 	work.Go(func() {
-		var like [][]movie
-		like, problems[2] = atOnce(0, len(sources)-1, func(index int) ([]movie, error) { return l.similar(limited, sources[index].id) })
-		for index := range like {
-			sources[index].found = like[index]
-		}
+		more, problems[1] = atOnce(0, len(pools)-1, func(index int) ([]movie, error) {
+			return l.discover(limited, pools[index], deckSize, maps.Clone(used))
+		})
+	})
+	work.Go(func() {
+		like, problems[2] = atOnce(0, len(ids)-1, func(index int) ([]movie, error) { return l.similar(limited, ids[index]) })
 	})
 	work.Wait()
 
-	add := func(m movie) {
-		if _, ok := found.movies[m.ID]; !ok {
-			found.movies[m.ID] = m
-			found.place[m.ID] = len(found.place)
-		}
-	}
-	for _, m := range popular {
-		add(m)
-		found.popular = append(found.popular, m.ID)
-	}
-	for _, list := range more {
+	for _, list := range append(more, popular) {
 		for _, m := range list {
-			add(m)
+			found.movies[m.ID] = m
 		}
 	}
 	var unsure []movie
 	for index := range sources {
 		from := &sources[index]
-		for _, m := range from.found {
-			if used[m.ID] || m.tier() != bestTier || (genre != 0 && !m.hasGenre(genre)) {
+		counted := map[int]bool{}
+		for _, m := range like[slices.Index(ids, from.id)] {
+			if counted[m.ID] || used[m.ID] || m.Votes < knownVotes || m.Rating < goodRating || (genre != 0 && !m.hasGenre(genre)) {
 				continue
 			}
+			counted[m.ID] = true
 			if found.alike[m.ID] == nil {
 				found.alike[m.ID] = make([]float64, len(tastes))
 				if _, ok := found.movies[m.ID]; !ok && !l.isAway(m) {
@@ -332,31 +311,20 @@ func (l *library) collect(ctx, limited context.Context, tastes []taste, sources 
 			}
 		}
 	}
-	// TMDB's popular lists hold only what can be watched at home. It has to be asked about the others.
-	slices.SortStableFunc(unsure, func(a, b movie) int {
-		return cmp.Compare(found.worth(tastes, b), found.worth(tastes, a))
+	// Discovery already checks home availability. Limit extra checks for related titles.
+	slices.SortFunc(unsure, func(a, b movie) int {
+		return byScore(rank(a, found.liking(tastes, a)), rank(b, found.liking(tastes, b)))
 	})
-	home, _ := l.atHome(limited, unsure[:min(len(unsure), mostUnsure)], true)
+	home, failures := l.atHome(limited, unsure[:min(len(unsure), mostUnsure)], true)
 	for _, m := range home {
-		add(m)
+		found.movies[m.ID] = m
+	}
+	if failures > 0 {
+		problems = append(problems, errTMDB)
 	}
 	found.problem = errors.Join(problems...)
 	return found
 }
-
-// varied returns the popular movies in any genre, the best first. It leaves out what these people clearly don't
-// like, unless that is most of it: whoever turns down nearly everything would get only one kind of movie.
-func (c collection) varied(tastes []taste) []int {
-	all := c.order(slices.Values(c.popular), quality)
-	left := slices.DeleteFunc(slices.Clone(all), func(id int) bool { return c.liking(tastes, c.movies[id]) < clearDislike })
-	if len(left) < len(all)/2 {
-		return all
-	}
-	return left
-}
-
-// worth says how much these people are likely to enjoy a movie, by their taste and its rating.
-func (c collection) worth(tastes []taste, m movie) float64 { return c.liking(tastes, m) + quality(m) }
 
 // liking is the part of that which is their taste.
 func (c collection) liking(tastes []taste, m movie) float64 {
@@ -368,18 +336,6 @@ func (c collection) liking(tastes []taste, m movie) float64 {
 		}
 	}
 	return forAll(each)
-}
-
-// order puts these movies in order: tier by tier, and in each the one that is worth most first. What is popular
-// is a little ahead.
-func (c collection) order(ids iter.Seq[int], worth func(movie) float64) []int {
-	points := map[int]float64{}
-	for id := range ids {
-		points[id] = worth(c.movies[id]) - popularityLead*float64(c.place[id])/poolSize
-	}
-	return slices.SortedFunc(maps.Keys(points), func(a, b int) int {
-		return cmp.Or(cmp.Compare(c.movies[a].tier(), c.movies[b].tier()), cmp.Compare(points[b], points[a]), c.place[a]-c.place[b])
-	})
 }
 
 // likedGenres returns the genres that these people like best, if they like them enough.
@@ -397,32 +353,6 @@ func likedGenres(tastes []taste) []int {
 	maps.DeleteFunc(worth, func(_ int, one float64) bool { return one < likedGenre })
 	all := slices.SortedFunc(maps.Keys(worth), func(a, b int) int { return cmp.Or(cmp.Compare(worth[b], worth[a]), a-b) })
 	return all[:min(len(all), moreGenres)]
-}
-
-// mix deals from the first list, and at each place set by popularEvery the next one from the second. Each movie comes once.
-func mix(order, popular []int, count int) []int {
-	var dealt []int
-	used := map[int]bool{}
-	next := func(from *[]int) bool {
-		for len(*from) > 0 {
-			id := (*from)[0]
-			if *from = (*from)[1:]; !used[id] {
-				used[id] = true
-				dealt = append(dealt, id)
-				return true
-			}
-		}
-		return false
-	}
-	for len(dealt) < count {
-		if len(dealt)%popularEvery == popularEvery-1 && next(&popular) {
-			continue
-		}
-		if !next(&order) {
-			break
-		}
-	}
-	return dealt
 }
 
 // --- The questions about taste ---
