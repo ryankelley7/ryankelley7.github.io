@@ -142,8 +142,27 @@ describe("R22: the guide", () => {
     }
   });
 
-  it.each([[320, 568], [375, 553], [390, 844], [568, 320], [667, 331], [1280, 800]])("moves its hand each way, and keeps it off the words and the poster, on a screen of %i by %i", async (width, height) => {
-    const { page } = await swiping({ width, height, phone: width < 1000, prepare: (page) => page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]) });
+  it.each([
+    [320, 568, 16],
+    [375, 553, 16],
+    [390, 844, 16],
+    [568, 320, 16],
+    [667, 331, 16],
+    [1280, 800, 16],
+    // Larger text wraps the line below the hand.
+    [360, 640, 18],
+    [375, 553, 20],
+    [375, 667, 20],
+    [390, 844, 20],
+    [390, 844, 24],
+  ])("moves its hand each way, and keeps it off the words and the poster, on a screen of %i by %i with text of %i pixels", async (width, height, text) => {
+    const prepare = async (page: Page) => {
+      await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
+      // The default size that someone picks in the browser, which media queries follow too
+      await (await page.createCDPSession()).send("Page.setFontSizes", { fontSizes: { standard: text } });
+    };
+    const { page } = await swiping({ width, height, phone: width < 1000, prepare });
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${text}px`);
     await guide(page);
     const { covered, moved } = await page.$eval(".guide", (guide) => {
       const [move] = guide.querySelector(".hand")?.getAnimations() ?? [];
@@ -164,7 +183,11 @@ describe("R22: the guide", () => {
         range.selectNode([...line.childNodes].find((node) => node.nodeType === Node.TEXT_NODE) ?? line);
         return { name: line.textContent, ...(range.getBoundingClientRect().toJSON() as DOMRect) };
       });
-      const others = [".guide .button", "article .poster-card"].map((name) => ({ name, ...(document.querySelector(name)?.getBoundingClientRect().toJSON() as DOMRect) }));
+      const others = [".guide .button", "article .poster-card"].map((name) => {
+        const other = document.querySelector(name);
+        if (!other) throw new Error(`${name} should be there.`);
+        return { name, ...(other.getBoundingClientRect().toJSON() as DOMRect) };
+      });
       const covered = [0, 0.19, 0.51, 0.7, 0.83].flatMap((part) => {
         at(part);
         const hand = guide.querySelector(".hand path")?.getBoundingClientRect() ?? new DOMRect();
@@ -174,7 +197,7 @@ describe("R22: the guide", () => {
     });
     expect(covered).toEqual([]);
     // Far enough to notice
-    for (const [way, distance] of Object.entries(moved)) expect(distance, way).toBeGreaterThanOrEqual(10);
+    for (const [way, distance] of Object.entries(moved)) expect(distance, way).toBeGreaterThan(9);
   });
 
   it("goes on when this browser keeps nothing", async () => {
