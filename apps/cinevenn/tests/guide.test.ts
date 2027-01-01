@@ -142,8 +142,8 @@ describe("R22: the guide", () => {
     }
   });
 
-  it.each([[320, 568], [375, 553], [390, 844], [1280, 800]])("keeps its moving hand off the words, on a screen of %i by %i", async (width, height) => {
-    const { page } = await swiping({ width, height, phone: width < 500, prepare: (page) => page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]) });
+  it.each([[320, 568], [375, 553], [390, 844], [568, 320], [667, 331], [1280, 800]])("keeps its moving hand off the words, on a screen of %i by %i", async (width, height) => {
+    const { page } = await swiping({ width, height, phone: width < 1000, prepare: (page) => page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]) });
     await guide(page);
     // Where it is on its way right, left and up
     const covered = await page.$eval(".guide", (guide) => {

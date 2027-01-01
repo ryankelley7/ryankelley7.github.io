@@ -549,6 +549,7 @@ body:has(.app[hidden]) .genre {
   grid-area: 2 / 2;
   width: 2.25rem;
   height: 2.25rem;
+  margin-inline: 0.5rem; /* room for the moves below, so that it never covers the words */
   fill: var(--card);
   stroke: var(--text);
 }
@@ -723,7 +724,6 @@ body:has(.app[hidden]) .genre {
   }
 }
 
-/* The hand stops before the words around it. */
 @keyframes swipe-three-ways {
   0%,
   6%,
@@ -738,12 +738,12 @@ body:has(.app[hidden]) .genre {
 
   16%,
   22% {
-    transform: translateX(1rem) rotate(12deg);
+    transform: translateX(0.75rem) rotate(12deg);
   }
 
   48%,
   54% {
-    transform: translateX(-1rem) rotate(-12deg);
+    transform: translateX(-0.75rem) rotate(-12deg);
   }
 
   80%,
@@ -818,7 +818,7 @@ body:has(.app[hidden]) .genre {
   }
 
   .guide {
-    grid-template-columns: 1fr 2.5rem 1fr auto;
+    grid-template-columns: 1fr auto 1fr auto;
   }
 
   .guide-seen {
