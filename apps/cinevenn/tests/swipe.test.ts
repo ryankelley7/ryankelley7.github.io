@@ -35,8 +35,47 @@ describe("the card", () => {
     await press(page, "Skip");
     await shows(page, "Movie 02");
     const text = await textOf(page, "article");
-    for (const part of ["Movie 02", "1982", "Comedy", "★ 5.2", "What happens in movie 2."]) expect(text).toContain(part);
+    for (const part of ["Movie 02", "1982", "Comedy", "What happens in movie 2."]) expect(text).toContain(part);
+    expect(await page.$eval("article", (article) => article.textContent)).not.toMatch(/★|5\.2|Rated/);
     await page.waitForFunction(() => (document.querySelector("article img") as HTMLImageElement | null)?.naturalWidth === 500);
+  });
+
+  it("E31: missing and broken posters keep the placeholder, and absent metadata leaves no gaps", async () => {
+    for (const [index, poster] of [null, `${app.origin}/broken.svg`].entries()) {
+      Object.assign(app.api.movies[index] as object, { poster, year: null, genres: [], overview: "" });
+    }
+    const { page } = await swiping({ width: 320, height: 568 });
+    await press(page, "Got it");
+    for (const title of ["Movie 01", "Movie 02"]) {
+      await shows(page, title);
+      await page.waitForSelector("article img", { hidden: true });
+      await page.waitForSelector("article .no-poster", { visible: true });
+      expect(await page.$eval("article .facts", (facts) => facts.getBoundingClientRect().height)).toBe(0);
+      expect(await page.$("article .overview")).toBeNull();
+      expect(await count(page, "button", "More")).toBe(0);
+      await press(page, "Skip");
+    }
+  });
+
+  it("E31: an unusually long title is available in details even without a synopsis", async () => {
+    const title = "Beyond the Last Lighthouse ".repeat(6) + "Part Two";
+    Object.assign(app.api.movies[0] as object, { title, overview: "" });
+    const { page } = await swiping({ width: 320, height: 568 });
+    await press(page, "More");
+    expect(await textOf(page, "dialog h2")).toBe(title);
+    await press(page, "Close");
+    await shows(page, title);
+  });
+
+  it("R19: Genre is between the name and the switch only while swiping", async () => {
+    const { page } = await swiping({ width: 320, height: 568 });
+    await page.waitForSelector("header .site-app + .genre + .theme-switch");
+    await go(page, "My movies");
+    await page.waitForSelector("header select", { hidden: true });
+    expect(await page.$("header select")).toBeNull();
+    await go(page, "Swipe");
+    await shows(page, "Movie 01");
+    expect(await count(page, "combobox", "Genre")).toBe(1);
   });
 
   it("R6: can be brought back with Undo, which can't be used before there is something to take back", async () => {
@@ -241,13 +280,14 @@ describe("a swipe", () => {
 
 describe("a description", () => {
   it.each([
-    [390, 664, 5],
-    [320, 568, 4],
-    [667, 331, 3],
-    [1280, 800, 5],
-  ])("R18: has as many lines as the poster can spare, on a screen of %i by %i", async (width, height, lines) => {
+    [390, 844, 2],
+    [390, 664, 2],
+    [375, 553, 2],
+    [320, 568, 2],
+    [667, 331, 1],
+    [1280, 800, 2],
+  ])("R18: uses two lines in portrait and a shorter preview in landscape, on a screen of %i by %i", async (width, height, lines) => {
     const { page } = await swiping({ width, height });
-    // On a small screen the guide takes its place.
     await press(page, "Got it");
     expect(await page.$eval("article .overview", (words) => Math.round(words.clientHeight / parseFloat(getComputedStyle(words).lineHeight)))).toBe(lines);
   });
@@ -584,8 +624,13 @@ it.each([
   ["a small laptop", 1280, 720],
 ])("R18: fits %s without scrolling", async (_, width, height) => {
   const { page } = await swiping({ width, height });
-  const places = await page.$$eval("select, article, .action", (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
-  expect(places).toHaveLength(7);
+  const places = await page.$$eval("article, .action", (all) => all.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
+  expect(places).toHaveLength(6);
+  const filter = await page.$eval("header select", (el) => el.getBoundingClientRect().toJSON() as DOMRect);
+  expect(filter.left).toBeGreaterThanOrEqual(0);
+  expect(filter.right).toBeLessThanOrEqual(width);
+  expect(filter.top).toBeGreaterThanOrEqual(0);
+  expect(filter.bottom).toBeLessThanOrEqual(await page.$eval("header", (el) => el.getBoundingClientRect().bottom));
   const bar = await page.$eval(".bar", (bar) => bar.getBoundingClientRect().toJSON() as DOMRect);
   const [top, bottom] = bar.top > height / 2 ? [0, bar.top] : [bar.bottom, height];
   for (const place of places) {

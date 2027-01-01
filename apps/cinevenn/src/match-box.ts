@@ -3,6 +3,7 @@
 
 import type { Known, Movie } from "./api";
 import { el, newId, put, redraw } from "./dom";
+import { ICONS } from "./icons";
 import { poster } from "./movie";
 import { titleOf } from "./notices";
 import { some } from "./parties";
@@ -36,19 +37,20 @@ export function matchBox({ keep, all, say }: Options): MatchBox {
       const [first] = showing;
       if (!first) return;
       const who = others.length === 1 ? `You and ${others[0]?.name} both` : "All of you";
-      const words = `${who} want to watch ${some(showing.map(titleOf))}.`;
-      const heading = el("h2", { id: newId("match") }, "It's a match!");
+      const intro = `${who} want to watch `;
+      const titles = some(showing.map(titleOf));
+      const heading = el("h2", { id: newId("match") }, ICONS.match(), "It's a match!");
       redraw(
         element,
         el(
           "dialog",
           { class: "match-box", open: true, "aria-labelledby": heading.id },
           poster(first, "row"),
-          el("div", { class: "match-text" }, heading, el("p", {}, words)),
+          el("div", { class: "match-text" }, heading, el("p", {}, intro, el("strong", {}, titles), ".")),
           el("div", { class: "buttons" }, el("button", { type: "button", class: "button button-main", id: "keep", onclick: keep }, "Keep swiping"), el("button", { type: "button", class: "button", id: "all", onclick: all }, "See all matches")),
         ),
       );
-      say(`It's a match! ${words}`);
+      say(`It's a match! ${intro}${titles}.`);
     },
     close,
   };

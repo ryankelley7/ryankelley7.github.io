@@ -654,9 +654,9 @@ describe("a match", () => {
     await expect.poll(shows).toBe(true);
   });
 
-  it("R18, R30: offers the rest of a description that it makes shorter", async () => {
+  it("R18, R30: keeps the same two-line description and its full text available under match news", async () => {
     const { olive, ben } = four();
-    // Four lines or five, by the font.
+    // Too long to fit a two-line preview.
     for (const movie of app.api.movies) movie.overview = `${"A lighthouse keeper finds a door in the sea. ".repeat(3)}It is open.`;
     const page = await app.open({ as: olive, hash: `#/party/${app.api.start(olive, ben).id}`, first: hurry, width: 390, height: 844 });
     await go(page, "Swipe together");
@@ -665,11 +665,15 @@ describe("a match", () => {
     const first = await card(page);
     await press(page, "Skip");
     await expect.poll(() => card(page)).not.toBe(first);
-    expect(await count(page, "button", "More")).toBe(0);
+    const preview = () => page.$eval("article .overview", (el) => el.getBoundingClientRect().toJSON());
+    const before = await preview();
+    expect(await count(page, "button", "More")).toBe(1);
     app.api.mark(olive, "want", 30);
     app.api.mark(ben, "want", 30);
     await reads(page, "Movie 30", NEWS);
-    await find(page, "button", "More").wait();
+    expect(await preview()).toEqual(before);
+    await press(page, "More");
+    await reads(page, "It is open.", "dialog:modal");
   });
 
   it("E30: comes later when it can't be fetched, and the deck goes on", async () => {

@@ -185,6 +185,11 @@ describe("R22: the guide", () => {
     for (const font of ["own", "wider"]) {
       if (font === "wider") await wider(page);
       const { outside, overlaps, hand } = await layout(page);
+      expect(await page.$eval("article", (card) => {
+        const art = card.querySelector(".poster-card")!.getBoundingClientRect();
+        const guide = card.querySelector(".guide")!.getBoundingClientRect();
+        return art.top >= guide.bottom && art.height > 0;
+      }), font).toBe(true);
       expect({ outside, overlaps }, font).toEqual({ outside: [], overlaps: [] });
       expect(hand, font).toBeGreaterThanOrEqual(24);
     }
