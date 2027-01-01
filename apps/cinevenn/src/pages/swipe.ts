@@ -170,7 +170,7 @@ export function swipePage(session: Session): View {
         el("h2", {}, titleOf(movie)),
         details(),
         reason(movie),
-        el("div", { class: "overview-box" }, movie.overview && el("p", { class: "overview" }, movie.overview), el("p", { class: "question" }, "How was it?"), more),
+        el("div", { class: "overview-box" }, movie.overview && el("p", { class: "overview" }, el("span", {}, movie.overview)), el("p", { class: "question" }, "How was it?"), more),
       ),
     ];
   }
@@ -199,11 +199,13 @@ export function swipePage(session: Session): View {
   function cutShort(): void {
     const more = card?.querySelector<HTMLElement>(".more");
     if (!card || !more) return;
-    more.style.position = "absolute";
+    more.className = "more aside";
     // Font descenders can add a few pixels to scrollHeight even for one complete line.
     // A clamped line adds at least 16px.
-    more.hidden = ![...card.querySelectorAll("h2,.overview,.facts,.because")].some((part) => part.scrollHeight > part.clientHeight + 8);
-    more.style.position = "";
+    const cut = [...card.querySelectorAll("h2,.card-text p")].filter((part) => part.scrollHeight > part.clientHeight + 8);
+    more.hidden = !cut.length;
+    // The description is the last of them that can be too long.
+    more.className = cut.at(-1)?.matches(".overview") ? "more cut" : "more";
   }
   const sizes = new ResizeObserver(cutShort);
 

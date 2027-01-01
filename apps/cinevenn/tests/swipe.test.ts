@@ -57,6 +57,21 @@ describe("the card", () => {
     }
   });
 
+  it("E31: a small poster covers the placeholder behind it", async () => {
+    const { page } = await swiping({ width: 667, height: 331 });
+    await press(page, "Got it");
+    await page.waitForFunction(() => (document.querySelector("article img") as HTMLImageElement | null)?.naturalWidth === 500);
+    const { poster, circles } = await page.$eval("article", (article) => {
+      const lies = (selector: string) => [...article.querySelectorAll(selector)].map((one) => one.getBoundingClientRect()).map(({ left, right }) => ({ left, right }));
+      return { poster: lies("img")[0], circles: lies(".no-poster circle") };
+    });
+    expect(circles).toHaveLength(2);
+    for (const circle of circles) {
+      expect(circle.left).toBeGreaterThanOrEqual(poster?.left ?? Infinity);
+      expect(circle.right).toBeLessThanOrEqual(poster?.right ?? 0);
+    }
+  });
+
   it("R25, E31: More reveals a long source title even when the synopsis fits", async () => {
     const title = "The Long Journey Home ".repeat(5) + "Part One";
     app.api.because.set(2, { title, mark: "want" });
@@ -331,6 +346,33 @@ describe("a description", () => {
     const { page } = await swiping({ width, height });
     await press(page, "Got it");
     expect(await page.$eval("article .overview", (words) => Math.round(words.clientHeight / parseFloat(getComputedStyle(words).lineHeight)))).toBe(lines);
+  });
+
+  it.each([
+    [320, 568],
+    [375, 553],
+    [390, 844],
+    [1280, 800],
+  ])("R18: has More at the end of its second line, on a screen of %i by %i", async (width, height) => {
+    const { page } = await swiping({ width, height });
+    await press(page, "Got it");
+    await find(page, "button", "More").wait();
+    const { lines, more, box } = await page.$eval("article .overview", (words) => {
+      const lie = (element: Element | null | undefined) => {
+        const range = document.createRange();
+        if (element) range.selectNodeContents(element);
+        return [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, middle: (top + bottom) / 2 }));
+      };
+      const { top, bottom } = words.getBoundingClientRect();
+      // The lines that are cut off have a place too, below the others.
+      return { lines: lie(words.querySelector("span")).filter(({ middle }) => middle < bottom), more: lie(document.querySelector("article .more"))[0], box: { top, bottom } };
+    });
+    if (!more) throw new Error("More should be there.");
+    expect(more.middle).toBeGreaterThan((box.top + box.bottom) / 2);
+    expect(more.middle).toBeLessThan(box.bottom);
+    const second = lines.filter(({ middle }) => Math.abs(middle - more.middle) < 4);
+    expect(second.length).toBeGreaterThan(0);
+    for (const line of second) expect(line.right).toBeLessThanOrEqual(more.left);
   });
 
   it("R18: is cut short when it is long, and opens with a tap", async () => {
