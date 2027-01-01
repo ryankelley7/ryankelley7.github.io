@@ -730,7 +730,6 @@ body:has(.app[hidden]) .genre {
   32%,
   38%,
   64%,
-  70%,
   96%,
   100% {
     transform: none;
@@ -744,6 +743,11 @@ body:has(.app[hidden]) .genre {
   48%,
   54% {
     transform: translateX(-0.75rem) rotate(-12deg);
+  }
+
+  /* "Seen" stands close above it, so the hand starts its way up lower, in the free space below. */
+  70% {
+    transform: translateY(0.5rem);
   }
 
   80%,

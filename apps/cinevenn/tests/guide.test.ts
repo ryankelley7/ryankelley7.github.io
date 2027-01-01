@@ -142,29 +142,39 @@ describe("R22: the guide", () => {
     }
   });
 
-  it.each([[320, 568], [375, 553], [390, 844], [568, 320], [667, 331], [1280, 800]])("keeps its moving hand off the words, on a screen of %i by %i", async (width, height) => {
+  it.each([[320, 568], [375, 553], [390, 844], [568, 320], [667, 331], [1280, 800]])("moves its hand each way, and keeps it off the words and the poster, on a screen of %i by %i", async (width, height) => {
     const { page } = await swiping({ width, height, phone: width < 1000, prepare: (page) => page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]) });
     await guide(page);
-    // Where it is on its way right, left and up
-    const covered = await page.$eval(".guide", (guide) => {
+    const { covered, moved } = await page.$eval(".guide", (guide) => {
       const [move] = guide.querySelector(".hand")?.getAnimations() ?? [];
       if (!move) throw new Error("The hand should move.");
       move.pause();
-      return [0.19, 0.51, 0.83].flatMap((part) => {
+      const at = (part: number) => {
         move.currentTime = part * Number(move.effect?.getTiming().duration);
-        const hand = guide.querySelector(".hand path")?.getBoundingClientRect() ?? new DOMRect();
-        return [...guide.querySelectorAll(".guide-way")].flatMap((way) => {
-          // The words that are seen: "Right" and the like are only read out.
-          const text = [...way.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
-          const range = document.createRange();
-          range.selectNode(text ?? way);
-          const words = range.getBoundingClientRect();
-          const apart = hand.left >= words.right || hand.right <= words.left || hand.top >= words.bottom || hand.bottom <= words.top;
-          return apart ? [] : [`${way.textContent} at ${part}`];
-        });
+        return guide.querySelector(".hand")?.getBoundingClientRect() ?? new DOMRect();
+      };
+      const middle = (part: number) => {
+        const { left, top, width, height } = at(part);
+        return { x: left + width / 2, y: top + height / 2 };
+      };
+      const [rest, right, left, low, high] = [middle(0), middle(0.19), middle(0.51), middle(0.7), middle(0.83)];
+      // The words that are seen: "Right" and the like are only read out.
+      const words = [...guide.querySelectorAll(".guide-way, .guide-foot p")].map((line) => {
+        const range = document.createRange();
+        range.selectNode([...line.childNodes].find((node) => node.nodeType === Node.TEXT_NODE) ?? line);
+        return { name: line.textContent, ...(range.getBoundingClientRect().toJSON() as DOMRect) };
       });
+      const others = [".guide .button", "article .poster-card"].map((name) => ({ name, ...(document.querySelector(name)?.getBoundingClientRect().toJSON() as DOMRect) }));
+      const covered = [0, 0.19, 0.51, 0.7, 0.83].flatMap((part) => {
+        at(part);
+        const hand = guide.querySelector(".hand path")?.getBoundingClientRect() ?? new DOMRect();
+        return [...words, ...others].filter((one) => one.width > 0 && hand.left < one.right && hand.right > one.left && hand.top < one.bottom && hand.bottom > one.top).map(({ name }) => `${name} at ${part}`);
+      });
+      return { covered, moved: { right: right.x - rest.x, left: rest.x - left.x, up: low.y - high.y } };
     });
     expect(covered).toEqual([]);
+    // Far enough to notice
+    for (const [way, distance] of Object.entries(moved)) expect(distance, way).toBeGreaterThanOrEqual(10);
   });
 
   it("goes on when this browser keeps nothing", async () => {
