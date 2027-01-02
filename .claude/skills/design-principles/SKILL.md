@@ -31,7 +31,7 @@ These guide judgment and give no permission. Hard limits stay in CI and the perm
    - Confirmed by: instructions were cut only after a before and after run ([#46](https://github.com/ryankelley7/ryankelley7.github.io/pull/46)).
 6. **Let routine work run, and save Ryan's attention for the decision.**
    - Choice: have Ryan do or approve each step, or automate the steps and report.
-   - Automate what can be checked and undone, and report it where Ryan will see it. Ask once, at the merge, because frequent approvals stop being read.
+   - Automate what can be checked and undone, and report it where Ryan will see it. Ask once, at the merge, unless AGENTS.md says to ask sooner, because frequent approvals stop being read.
    - Confirmed by: no CI check waits for an approval, by Ryan's choice ([#19](https://github.com/ryankelley7/ryankelley7.github.io/pull/19)).
 7. **Put off bigger machinery until something needs it.**
    - Choice: build hosting, data or tooling for the likely future, or for today with a written trigger.

@@ -22,7 +22,7 @@ Adopt if:
 Reject if:
 Must not get worse:
 Time limit:                (60 minutes unless Ryan says otherwise)
-Usage limit:               (start nothing new above 85% of a limit)
+Usage limit:               (start nothing new above 85% of a limit, and ask Ryan before `agent-tests/run`)
 ```
 
 "Adopt if" and "Reject if" are results that could really happen. If no result would change our mind, don't test. Changing these lines after seeing a result starts a new test.
