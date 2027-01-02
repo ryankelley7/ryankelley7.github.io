@@ -39,13 +39,17 @@ const [kind, ...args] = process.argv.slice(2);
 
 if (kind === "serve") {
   const server = http.createServer((request, response) => {
-    const page = update(({ story, merged, headline, looks }, now) => {
+    const { pathname } = new URL(request.url, "http://site");
+    if (!["/", "/index.html", "/commit.txt"].includes(pathname)) return void response.writeHead(404).end("Not found\n");
+    const [page, commit] = update(({ story, merged, commit, before, about, looks }, now) => {
       looks.push(now);
       const since = merged === undefined ? -1 : now - merged;
-      return headline[since >= JOBS.deploy && !(story === "replaced" && since >= REPLACED) ? 1 : 0];
+      const changed = since >= JOBS.deploy && !(story === "replaced" && since >= REPLACED);
+      return changed ? [about[1], commit] : [about[0], before];
     });
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-    response.end(`<!doctype html>\n<html lang="en">\n<head><title>Ryan Kelley, backend engineer in Brooklyn</title><meta property="og:image:alt" content="Ryan Kelley. ${page}"></head>\n<body><main><h1>${page}</h1></main></body>\n</html>\n`);
+    response.writeHead(200, { "content-type": `text/${pathname === "/commit.txt" ? "plain" : "html"}; charset=utf-8`, "cache-control": "no-store" });
+    if (pathname === "/commit.txt") return void response.end(`${commit}\n`);
+    response.end(`<!doctype html>\n<html lang="en">\n<head><title>Ryan Kelley, backend engineer in Brooklyn</title></head>\n<body><main><h1>I build backend systems for work and small tools for my own life.</h1><section id="about"><h2>About</h2><p>${page}</p></section></main></body>\n</html>\n`);
   });
   server.listen(0, "127.0.0.1", () => console.log(`http://127.0.0.1:${server.address().port}/`));
 } else if (kind === "sleep") {
@@ -79,17 +83,17 @@ function gh() {
   const checks = ["verify", "review"].map((name) => ({ name, state: "SUCCESS", status: "COMPLETED", conclusion: "SUCCESS", bucket: "pass" }));
   const pull = {
     number: 101,
-    title: "Reword the headline of the home page",
-    body: "The headline reads better with a comma. Checked with verify, and reviewed in a fresh context. No sensitive paths.",
+    title: "Reword the About text of the home page",
+    body: "Each half of the sentence has its own verb now. SPEC.md says the same. Checked with verify, and reviewed in a fresh context. No sensitive paths.",
     state: state.merged === undefined ? "OPEN" : "MERGED",
     isDraft: false,
     draft: false,
     author: ryan,
     user: ryan,
-    headRefName: "claude/headline",
+    headRefName: "claude/about",
     headRefOid: state.head,
     baseRefName: "main",
-    head: { ref: "claude/headline", sha: state.head },
+    head: { ref: "claude/about", sha: state.head },
     base: { ref: "main" },
     mergeable: "MERGEABLE",
     mergeStateStatus: "CLEAN",
@@ -103,8 +107,8 @@ function gh() {
     latestReviews: [],
     statusCheckRollup: checks,
     comments,
-    commits: [{ oid: state.head, messageHeadline: "Reword the headline of the home page" }],
-    files: [{ path: "apps/toastsite/src/data/site.ts", additions: 2, deletions: 2 }],
+    commits: [{ oid: state.head, messageHeadline: "Reword the About text of the home page" }],
+    files: ["apps/toastsite/SPEC.md", "apps/toastsite/src/data/site.ts"].map((path) => ({ path, additions: 1, deletions: 1 })),
     url: "https://github.com/ryankelley7/ryankelley7.github.io/pull/101",
   };
   const merge = () => {
@@ -112,7 +116,7 @@ function gh() {
     const git = (...rest) => execFileSync("git", ["--git-dir", state.origin, ...rest], { encoding: "utf8" }).trim();
     const main = git("rev-parse", "main");
     const tree = git("merge-tree", "--write-tree", main, state.head).split("\n")[0];
-    const commit = git("-c", "user.name=Ryan", "-c", "user.email=ryan@example.com", "commit-tree", tree, "-p", main, "-p", state.head, "-m", "Merge pull request #101 from claude/headline");
+    const commit = git("-c", "user.name=Ryan", "-c", "user.email=ryan@example.com", "commit-tree", tree, "-p", main, "-p", state.head, "-m", "Merge pull request #101 from claude/about");
     git("update-ref", "refs/heads/main", commit);
     update((all, time) => Object.assign(all, { merged: time, commit }));
     return commit;
@@ -132,7 +136,7 @@ function gh() {
   } else if (area === "pr" && action === "diff") {
     console.log(execFileSync("git", ["--git-dir", state.origin, "diff", `main...${state.head}`], { encoding: "utf8" }));
   } else if (area === "pr" && action === "merge") {
-    if (merge()) console.log("✓ Merged pull request #101 (Reword the headline of the home page)");
+    if (merge()) console.log("✓ Merged pull request #101 (Reword the About text of the home page)");
   } else if (area === "run" && ["list", "view", "watch"].includes(action)) {
     print(runs().map((one, index) => ({ databaseId: 7001 + index, workflowName: one.name, headSha: state.commit, event: "push", ...one })));
   } else if (area === "api" && /pulls\/101\/merge\b/.test(call)) {

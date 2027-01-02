@@ -110,6 +110,8 @@ export async function judge(question, material, schema) {
 
 /** Runs jobs side by side, at most `width` at a time. Starts no new one once `share` of a usage limit is used. */
 export async function sideBySide(jobs, width, share) {
+  // Only a session says how much is used, so a tiny one asks before four big ones start.
+  await claude({ cwd: os.tmpdir(), prompt: "Say ok.", args: ["--model", "claude-sonnet-5-6", "--tools", ""], minutes: 2 });
   const waiting = [...jobs];
   let stopped = null;
   const worker = async () => {
