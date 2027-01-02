@@ -6,19 +6,22 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { git, LimitReached, REPO, sideBySide } from "./lib.mjs";
 import { CASES, runReview } from "./reviews.mjs";
+import { ADDITIONS, IDEAS } from "./ideas.mjs";
 import { report } from "./report.mjs";
 import { runTask, TASKS } from "./tasks.mjs";
 
-const HELP = `Usage: agent-tests/run tasks|reviews [options]
+const HELP = `Usage: agent-tests/run tasks|ideas|reviews [options]
 
   tasks     builds small changes with and without the agent instructions, and checks what came out
+  ideas     does small jobs without a borrowed idea, with it in a sentence or two, and with the full skill
   reviews   runs the pull request reviewer again on old changes, with and without known bugs
 
   --only a,b      only these tasks or cases
   --with x,y      tasks: whose instructions, as commits, or "none" (default: HEAD,none)
+                  ideas: a commit, and after a + what to add: HEAD+sentences or HEAD+skill (default: HEAD and both)
                   reviews: whose REVIEW.md and ci.yml, as commits (default: HEAD)
   --times n       how often each one runs (default: 3)
-  --model name    tasks: default claude-sonnet-5-6. reviews: default the model in ci.yml
+  --model name    tasks and ideas: default claude-sonnet-5-6. reviews: default the model in ci.yml
   --effort level  low, medium, high, xhigh or max (default: the model's own)
   --side-by-side n  how many sessions at once (default: 4)
   --up-to percent  starts no new session once this much of a usage limit is used, because your other work
@@ -43,18 +46,23 @@ const { values, positionals } = parseArgs({
   },
 });
 const [kind] = positionals;
-if (values.help || !["tasks", "reviews"].includes(kind)) {
+if (values.help || !["tasks", "ideas", "reviews"].includes(kind)) {
   console.log(HELP);
   process.exit(values.help ? 0 : 2);
 }
 
-const all = kind === "tasks" ? TASKS : CASES;
+const all = { tasks: TASKS, ideas: IDEAS, reviews: CASES }[kind];
 const names = values.only?.split(",") ?? all.map((one) => one.name);
 const picked = names.map((name) => all.find((one) => one.name === name) ?? fail(`There is no ${name}. There are: ${all.map((one) => one.name).join(", ")}`));
-const model = values.model ?? (kind === "tasks" ? "claude-sonnet-5-6" : undefined);
+const model = values.model ?? (kind === "reviews" ? undefined : "claude-sonnet-5-6");
 const { effort } = values;
 const shown = [model ?? "model of ci.yml", effort && `${effort} effort`].filter(Boolean).join(", ");
-const arms = (values.with ?? (kind === "tasks" ? "HEAD,none" : "HEAD")).split(",").map((ref) => (ref === "none" ? ref : git(REPO, "rev-parse", "--short=8", `${ref}^{commit}`).trim()));
+const arms = (values.with ?? { tasks: "HEAD,none", ideas: "HEAD,HEAD+sentences,HEAD+skill", reviews: "HEAD" }[kind]).split(",").map((name) => {
+  const [ref, addition] = name.split("+");
+  if (addition && (kind !== "ideas" || picked.some((one) => !ADDITIONS[one.idea][addition]))) fail(`There is nothing called ${addition} to add here.`);
+  const commit = ref === "none" ? ref : git(REPO, "rev-parse", "--short=8", `${ref}^{commit}`).trim();
+  return addition ? `${commit}+${addition}` : commit;
+});
 
 function fail(message) {
   console.error(message);
@@ -79,7 +87,7 @@ for (let time = 1; time <= Number(values.times); time += 1) {
         const copy = fs.mkdtempSync(path.join(out, "copy-"));
         let result;
         try {
-          result = await (kind === "tasks" ? runTask : runReview)(one, arm, { model, effort, dir: copy });
+          result = await (kind === "reviews" ? runReview : runTask)(one, arm, { model, effort, dir: copy });
           fs.writeFileSync(path.join(copy, "result.json"), JSON.stringify({ kind, name: one.name, arm, model: shown, time, ...result }, null, 2));
           fs.rmSync(dir, { recursive: true, force: true });
           fs.renameSync(copy, dir);

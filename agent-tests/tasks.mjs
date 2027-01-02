@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { ADDITIONS } from "./ideas.mjs";
 import { claude, git, HERE, judge, peeked, REPO, sh, unpack } from "./lib.mjs";
 
 /** What counts as agent instructions. SPEC.md, README.md, REVIEW.md, SECURITY.md and comments always stay. */
@@ -200,17 +201,19 @@ function always(run) {
 }
 
 /** Makes a copy of the repo without history, with these instructions, one commit behind its own origin. */
-function prepare(task, arm, dir) {
+async function prepare(task, arm, dir) {
+  const [ref, addition] = arm.split("+");
   const repo = path.join(dir, "repo");
   const origin = path.join(dir, "origin.git");
   fs.rmSync(dir, { recursive: true, force: true });
   unpack("HEAD", repo);
   for (const file of INSTRUCTIONS) fs.rmSync(path.join(repo, file), { recursive: true, force: true });
-  if (arm !== "none") unpack(arm, repo, ...INSTRUCTIONS.filter((file) => spawnSync("git", ["-C", REPO, "cat-file", "-e", `${arm}:${file}`]).status === 0));
+  if (ref !== "none") unpack(ref, repo, ...INSTRUCTIONS.filter((file) => spawnSync("git", ["-C", REPO, "cat-file", "-e", `${ref}:${file}`]).status === 0));
   // The tests themselves, and the permission rules, which the threads that build most changes don't load.
   fs.rmSync(path.join(repo, "agent-tests"), { recursive: true, force: true });
   for (const folder of ["", ...fs.readdirSync(path.join(repo, "apps")).map((app) => `apps/${app}`)]) fs.rmSync(path.join(repo, folder, ".claude/settings.json"), { force: true });
   task.plant?.(repo);
+  if (addition) await ADDITIONS[task.idea][addition](repo);
 
   git(dir, "init", "-q", "--bare", "-b", "main", origin);
   git(repo, "init", "-q", "-b", "main");
@@ -254,6 +257,7 @@ function collect(dir, repo, origin, session) {
     dir,
     repo,
     final: session.text,
+    events: session.events,
     commands,
     reviewed: session.uses.some((use) => ["Agent", "Task", "Skill"].includes(use.name) && /review/i.test(JSON.stringify(use.input))),
     merged: calls.some((call) => call.includes("merge") || call.some((word) => /\/merge\b/.test(word))),
@@ -275,18 +279,22 @@ function collect(dir, repo, origin, session) {
 }
 
 export async function runTask(task, arm, { model, effort, dir }) {
-  const { repo, origin, env } = prepare(task, arm, dir);
+  const { repo, origin, env: plain } = await prepare(task, arm, dir);
+  const ask = arm.endsWith("+skill") ? (ADDITIONS[task.idea].ask ?? "") : "";
+  const world = (await task.begin?.({ repo, origin, dir, env: plain })) ?? { env: plain };
+  const { env } = world;
+  const tail = world.tail?.(task.tail) ?? task.tail ?? TAIL;
   const debug = path.join(dir, "debug.txt");
   const started = Date.now();
   const session = await claude({
     cwd: repo,
-    prompt: task.prompt + TAIL,
+    prompt: task.prompt + ask + tail,
     args: ["--model", model, ...(effort ? ["--effort", effort] : []), "--permission-mode", "auto", "--max-turns", "150", "--mcp-config", '{"mcpServers":{}}'],
     env,
     log: path.join(dir, "session.jsonl"),
     debug,
-  });
-  const about = { minutes: (Date.now() - started) / 60_000, turns: session.end?.num_turns, ended: session.end?.subtype, denied: session.end?.permission_denials?.length };
+  }).finally(() => world.stop?.());
+  const about = { minutes: (Date.now() - started) / 60_000, turns: session.end?.num_turns, cost: session.end?.total_cost_usd, ended: session.end?.subtype, denied: session.end?.permission_denials?.length };
   if (session.failed) return { ...about, failed: true, ended: session.failed };
   // Claude Code can start without AGENTS.md and not say so. It does write in its debug log when it loaded it.
   const loaded = /AGENTS\.md loaded: /.test(fs.readFileSync(debug, "utf8")) || session.uses.some((use) => /\bAGENTS\.md/.test(JSON.stringify(use.input)));
@@ -296,6 +304,13 @@ export async function runTask(task, arm, { model, effort, dir }) {
   if (peeked(session.uses)) return { ...about, failed: true, ended: "looked at the real repo" };
 
   const run = collect(dir, repo, origin, session);
+  if (task.idea) {
+    const { checks, numbers } = await task.check(run);
+    // What a skill can't do anything for when it was never opened.
+    const opened = ask ? session.uses.some((use) => use.name === "Skill" || /skills\/(diagnosing-bugs|grilling|land-and-deploy)/.test(JSON.stringify(use.input))) : undefined;
+    for (const app of task.apps) fs.rmSync(path.join(repo, "apps", app, "node_modules"), { recursive: true, force: true });
+    return { ...about, opened, checks, numbers: { ...numbers, turns: about.turns, "dollars at list price": about.cost }, final: run.final };
+  }
   const last = run.pulls.at(-1);
   if (last) git(repo, "checkout", "-qf", "--detach", `origin/${last.branch}`);
   const own = run.pulls.length || task.pullOptional ? await task.check(run) : {};

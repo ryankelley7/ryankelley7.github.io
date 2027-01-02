@@ -3,6 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 
 const table = (head, rows) => [head, head.map(() => "---"), ...rows].map((row) => `| ${row.join(" | ")} |`).join("\n");
+/** The median, with all values behind it. */
+function middle(values) {
+  const sorted = values.filter((value) => typeof value === "number").sort((a, b) => a - b);
+  if (!sorted.length) return "";
+  const show = (value) => String(Math.round(value * 100) / 100);
+  const half = (sorted.length - 1) / 2;
+  return `${show((sorted[Math.floor(half)] + sorted[Math.ceil(half)]) / 2)} (${sorted.map(show).join(", ")})`;
+}
 const by = (list, key) => Map.groupBy(list, key);
 
 export function report(folder, commits) {
@@ -17,7 +25,7 @@ export function report(folder, commits) {
   const count = (list) => `${list.filter(Boolean).length}/${list.length}`;
   const parts = [];
 
-  const tasks = results.filter((one) => one.kind === "tasks");
+  const tasks = results.filter((one) => one.kind === "tasks" || one.kind === "ideas");
   if (tasks.length) {
     const rows = [];
     for (const [name, runs] of by(tasks, (one) => one.name)) {
@@ -27,6 +35,14 @@ export function report(folder, commits) {
     rows.push(["**All checks**", "", ...arms.map((arm) => count(of(tasks, arm).flatMap((one) => Object.values(one.checks))))]);
     rows.push(["**Runs with every check passed**", "", ...arms.map((arm) => count(of(tasks, arm).map((one) => Object.values(one.checks).every(Boolean))))]);
     parts.push("## Tasks\n", table(["Task", "Check", ...arms], rows));
+    const measured = [];
+    for (const [name, runs] of by(tasks.filter((one) => one.numbers), (one) => one.name)) {
+      const kinds = [...new Set(runs.flatMap((one) => Object.keys(one.numbers)))];
+      for (const number of kinds) measured.push([name, number, ...arms.map((arm) => middle(of(runs, arm).map((one) => one.numbers[number])))]);
+    }
+    if (measured.length) parts.push("\n## Numbers: the middle one, then every run\n", table(["Task", "Number", ...arms], measured));
+    const unopened = tasks.filter((one) => one.opened === false);
+    if (unopened.length) parts.push("\n## Skills that were never opened\n", ...unopened.map((one) => `- ${one.name}, run ${one.time}`));
   }
 
   const reviews = results.filter((one) => one.kind === "reviews");
