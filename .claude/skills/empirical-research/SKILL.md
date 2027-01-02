@@ -40,6 +40,6 @@ Usage limit:               (start nothing new above 85% of a limit, and ask Ryan
 - **Verdict**, in the first line, and the numbers with their sample size.
 - **What was written down before**, and any miss or surprise.
 - **Evidence**: what we tested, what others only claim, and what is our guess.
-- **Adopt**: the smallest change, as a draft pull request, and how to undo it.
+- **Adopt**: the smallest change to make, and how to undo it. Building it is a separate task that Ryan starts.
 - **Reject**: the reason, and what would reopen it.
 - **Not enough evidence**: the next test, what it costs, and what we do until then. That is what we do today.
